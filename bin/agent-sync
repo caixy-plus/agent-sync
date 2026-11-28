@@ -1,0 +1,96 @@
+#!/bin/bash
+# Unified CLI entrypoint for agent-sync (cross-agent instructions, rules, skills, subagents, hooks).
+# Pure Bash 3.2+ & POSIX tools — zero Python, jq, or Node.js dependencies.
+set -euo pipefail
+
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+  DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  case "$SOURCE" in
+    /*) ;;
+    *) SOURCE="$DIR/$SOURCE" ;;
+  esac
+done
+BIN_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+TOOL_DIR="$(cd -P "$BIN_DIR/.." && pwd)"
+export AGENT_SYNC_TOOL_DIR="$TOOL_DIR"
+
+VERSION="0.1.0"
+
+usage() {
+  cat <<'EOF'
+agent-sync — Single source of truth for Antigravity, Claude Code, Codex, Cursor, and OpenCode
+
+Usage:
+  agent-sync <command> [options]
+
+Commands:
+  init [--template minimal|standard] [--git] [--force]
+      Initialize ~/.agent-config/ from a starter template without overwriting existing files.
+
+  sync [--only all|links|rules|hooks|agents] [--adopt] [-v|-q]
+      Sync instructions, skills, bidirectional rules, subagents, and lifecycle hooks.
+
+  watch <install|uninstall|status> [--no-load]
+      Manage silent OS file watcher (macOS launchd WatchPaths / Linux systemd .path).
+
+  backup [--dry-run] [-m <msg>] [-y] [--no-sync] [--no-verify]
+      Optionally sync, check, commit, and push ~/.agent-config/ to your own git origin.
+
+  doctor [--agents-dir <dir>] [--home <dir>]
+      Verify 5-agent links, exclusions, hooks, and run budget/schema/link checks.
+
+  check | check-skills | check-links | audit-skips | classify ...
+      Run instruction budget, schema, link, or skip-marker validators.
+
+  hook <pre-tool-use|post-tool-use|pre-invocation|session-start|stop> --agent <name>
+      Lifecycle hook entrypoint invoked by agent hook configurations.
+
+  version | help
+      Show version or this help message.
+EOF
+}
+
+if [ $# -eq 0 ]; then
+  usage
+  exit 0
+fi
+
+SUBCMD="$1"
+shift
+
+case "$SUBCMD" in
+  init)
+    exec "${BASH:-bash}" "$TOOL_DIR/lib/init.sh" "$@"
+    ;;
+  sync)
+    exec "${BASH:-bash}" "$TOOL_DIR/lib/sync.sh" "$@"
+    ;;
+  watch)
+    exec "${BASH:-bash}" "$TOOL_DIR/lib/sync.sh" watch "$@"
+    ;;
+  backup)
+    exec "${BASH:-bash}" "$TOOL_DIR/lib/backup.sh" "$@"
+    ;;
+  doctor)
+    exec "${BASH:-bash}" "$TOOL_DIR/lib/doctor.sh" "$@"
+    ;;
+  check|check-skills|check-links|audit-skips|classify)
+    exec "${BASH:-bash}" "$TOOL_DIR/hooks/agents-md-hook.sh" "$SUBCMD" "$@"
+    ;;
+  hook)
+    exec "${BASH:-bash}" "$TOOL_DIR/hooks/agents-md-hook.sh" "$@"
+    ;;
+  version|--version|-V)
+    printf 'agent-sync %s\n' "$VERSION"
+    ;;
+  help|--help|-h)
+    usage
+    ;;
+  *)
+    echo "ERROR: unknown command: $SUBCMD" >&2
+    usage >&2
+    exit 1
+    ;;
+esac

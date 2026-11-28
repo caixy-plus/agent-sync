@@ -1,0 +1,8 @@
+# Enforce LF line endings across macOS, Linux, and Windows so Bash scripts and
+# SHA-256 rule hashes stay byte-identical regardless of git core.autocrlf.
+* text=auto eol=lf
+*.sh text eol=lf
+*.ps1 text eol=lf
+*.md text eol=lf
+*.mdc text eol=lf
+*.json text eol=lf

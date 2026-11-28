@@ -1,0 +1,21 @@
+# Whitelist .gitignore for personal agent config data (~/.agent-config/).
+/*
+!.gitignore
+!.gitattributes
+!README.md
+!global/
+!global/**
+!rules/
+!rules/**
+!skills/
+!skills/**
+!agents/
+!agents/**
+!experience/
+!experience/**
+
+.DS_Store
+*.log
+.generated/
+*.bak-*
+*.conflict-*
