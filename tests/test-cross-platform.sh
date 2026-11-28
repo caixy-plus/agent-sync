@@ -1,11 +1,12 @@
 #!/bin/bash
 # Isolated cross-platform E2E & privacy hygiene test suite for agent-sync.
 # Runs strictly inside temporary HOME directories — never touches live ~/.agent-config or OS schedulers.
-set -euo pipefail
+set -Eeuo pipefail
 
 REPO_SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CLI="$REPO_SRC/bin/agent-sync"
 TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/agent-sync-ci.XXXXXX")"
+trap 'echo "FAIL at tests/test-cross-platform.sh:${LINENO} (exit $?)" >&2' ERR
 trap 'rm -rf "$TMP_ROOT"' EXIT
 
 export AGENTS_NO_NOTIFY=1
@@ -92,15 +93,21 @@ grep -Fq 'model = "gpt-5"' "$STD_HOME/.codex/config.toml"
 # Subagents & decoupled hooks (pointing to REPO_SRC/hooks, NOT ~/.agent-config/hooks)
 [ -f "$STD_HOME/.gemini/config/plugins/agent-config-subagents/agents/diff-auditor.md" ]
 [ -f "$STD_HOME/.claude/agents/diff-auditor.md" ]
+EXPECTED_HOOK_PATH="$REPO_SRC/hooks/agents-md-hook.sh"
+if [ "$IS_WINDOWS" = true ] && command -v cygpath >/dev/null 2>&1; then
+  EXPECTED_HOOK_PATH="$(cygpath -m "$EXPECTED_HOOK_PATH")"
+fi
 for hf in \
   "$STD_HOME/.gemini/config/hooks.json" \
   "$STD_HOME/.claude/settings.json" \
   "$STD_HOME/.codex/hooks.json" \
   "$STD_HOME/.cursor/hooks.json"; do
   [ -f "$hf" ]
-  grep -Fq "$REPO_SRC/hooks/agents-md-hook.sh" "$hf"
+  grep -Fq "$EXPECTED_HOOK_PATH" "$hf"
 done
 [ -e "$STD_HOME/.config/opencode/plugins/agents-md-guard.js" ]
+HOME="$STD_HOME" bash "$CLI" sync --home "$STD_HOME" -q
+! find "$STD_HOME/.config/opencode/plugins" -maxdepth 1 -name '*.bak-*' | grep -q .
 pass "5-agent sync, exclusions, subagents, and decoupled hook paths"
 
 echo "=== [4/9] Doctor & Validators ==="
@@ -156,9 +163,16 @@ printf '%s\n' "$triage_out" | grep -Fq '<REDACTED>'
 ! printf '%s\n' "$triage_out" | grep -Fq "$tok_val"
 
 if command -v node >/dev/null 2>&1; then
-  oc_out="$(HOME="$STD_HOME" AGENTS_DIR="$TMP_ROOT/no_hooks_here" node -e '
-    import("'"$STD_HOME/.config/opencode/plugins/agents-md-guard.js"'").then(async m => {
-      const p = await m.AgentsMdGuardPlugin({ directory: "'"$STD_HOME"'" });
+  OC_PLUGIN_PATH="$STD_HOME/.config/opencode/plugins/agents-md-guard.js"
+  OC_WORKDIR="$STD_HOME"
+  if [ "$IS_WINDOWS" = true ] && command -v cygpath >/dev/null 2>&1; then
+    OC_PLUGIN_PATH="$(cygpath -m "$OC_PLUGIN_PATH")"
+    OC_WORKDIR="$(cygpath -m "$OC_WORKDIR")"
+  fi
+  oc_out="$(HOME="$STD_HOME" AGENTS_DIR="$TMP_ROOT/no_hooks_here" OC_PLUGIN_PATH="$OC_PLUGIN_PATH" OC_WORKDIR="$OC_WORKDIR" node -e '
+    import { pathToFileURL } from "node:url";
+    import(pathToFileURL(process.env.OC_PLUGIN_PATH).href).then(async m => {
+      const p = await m.AgentsMdGuardPlugin({ directory: process.env.OC_WORKDIR });
       try {
         await p["tool.execute.before"]({ tool: "bash" }, { args: { command: "npm test | tail" } });
         process.exit(1);
@@ -229,10 +243,14 @@ HOME="$INST_HOME" bash "$REPO_SRC/install.sh" \
   --from-local "$REPO_SRC" \
   --prefix "$INST_HOME/.local/share/agent-sync" \
   --bin-dir "$INST_HOME/.local/bin" >/dev/null
-[ -L "$INST_HOME/.local/bin/agent-sync" ]
+if [ "$IS_WINDOWS" != true ]; then
+  [ -L "$INST_HOME/.local/bin/agent-sync" ]
+fi
+[ -x "$INST_HOME/.local/bin/agent-sync" ]
 [ -f "$INST_HOME/.local/share/agent-sync/README.zh-CN.md" ]
 [ -f "$INST_HOME/.local/share/agent-sync/bin/agent-sync.cmd" ]
 [ "$(HOME="$INST_HOME" "$INST_HOME/.local/bin/agent-sync" version)" = "agent-sync 0.1.0" ]
+HOME="$INST_HOME" "$INST_HOME/.local/bin/agent-sync" doctor --help >/dev/null
 [ ! -e "$INST_HOME/.agent-config" ]
 
 # In-place install must not wipe source when --prefix resolves to source checkout

@@ -80,7 +80,16 @@ else
 fi
 
 chmod +x "$PREFIX/bin/agent-sync" "$PREFIX/lib/"*.sh "$PREFIX/hooks/agents-md-hook.sh" 2>/dev/null || true
-ln -sfn "$PREFIX/bin/agent-sync" "$BIN_DIR/agent-sync"
+MSYS="winsymlinks:nativestrict" ln -sfn "$PREFIX/bin/agent-sync" "$BIN_DIR/agent-sync" 2>/dev/null || true
+if [ ! -L "$BIN_DIR/agent-sync" ]; then
+  rm -f "$BIN_DIR/agent-sync"
+  esc_prefix="$(printf '%s' "$PREFIX" | sed 's/[\\"$`]/\\&/g')"
+  cat > "$BIN_DIR/agent-sync" <<EOF
+#!/bin/bash
+exec "$esc_prefix/bin/agent-sync" "\$@"
+EOF
+  chmod +x "$BIN_DIR/agent-sync"
+fi
 
 echo "OK — installed agent-sync into $PREFIX"
 echo "  CLI: $BIN_DIR/agent-sync -> $PREFIX/bin/agent-sync"

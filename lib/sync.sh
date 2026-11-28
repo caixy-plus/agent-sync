@@ -1793,8 +1793,31 @@ run_sync_hooks() {
   local oc_plugin_dst="$TARGET_HOME/.config/opencode/plugins/agents-md-guard.js"
   local oc_status="skipped"
   if [ -f "$oc_plugin_src" ]; then
-    safe_file_link "$oc_plugin_src" "$oc_plugin_dst" "$RUN_TS"
-    oc_status="linked ($oc_plugin_dst)"
+    local oc_bridge_marker="Managed by agent-sync (Windows non-symlink ESM bridge)"
+    if [ "$IS_WINDOWS" = true ] && command -v cygpath >/dev/null 2>&1; then
+      local oc_src_m oc_bridge_tmp
+      oc_src_m="$(cygpath -m "$oc_plugin_src" | sed 's/ /%20/g')"
+      oc_bridge_tmp="$TMP_WORK/opencode-bridge.js"
+      printf '// %s\nexport { AgentsMdGuardPlugin } from "file:///%s";\n' "$oc_bridge_marker" "$oc_src_m" > "$oc_bridge_tmp"
+      if [ -f "$oc_plugin_dst" ] && [ ! -L "$oc_plugin_dst" ] && grep -Fq "$oc_bridge_marker" "$oc_plugin_dst" 2>/dev/null; then
+        if ! cmp -s "$oc_bridge_tmp" "$oc_plugin_dst"; then
+          cp "$oc_bridge_tmp" "$oc_plugin_dst"
+        fi
+        oc_status="bridged ($oc_plugin_dst)"
+      else
+        safe_file_link "$oc_plugin_src" "$oc_plugin_dst" "$RUN_TS"
+        if [ ! -L "$oc_plugin_dst" ]; then
+          rm -f "$oc_plugin_dst"
+          cp "$oc_bridge_tmp" "$oc_plugin_dst"
+          oc_status="bridged ($oc_plugin_dst)"
+        else
+          oc_status="linked ($oc_plugin_dst)"
+        fi
+      fi
+    else
+      safe_file_link "$oc_plugin_src" "$oc_plugin_dst" "$RUN_TS"
+      oc_status="linked ($oc_plugin_dst)"
+    fi
   fi
 
   log_summary "OK — lifecycle hooks synced:"

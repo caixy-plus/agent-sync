@@ -33,7 +33,23 @@ function resolveHookScript() {
       return siblingHook;
     }
   } catch {
-    // Fall through to legacy AGENTS_DIR location.
+    // Fall through to tool-dir / default install locations.
+  }
+  const candidates = [];
+  if (process.env.AGENT_SYNC_TOOL_DIR) {
+    candidates.push(path.join(process.env.AGENT_SYNC_TOOL_DIR, "hooks", "agents-md-hook.sh"));
+  }
+  if (process.env.AGENT_SYNC_HOME) {
+    candidates.push(path.join(process.env.AGENT_SYNC_HOME, "hooks", "agents-md-hook.sh"));
+  }
+  if (process.platform === "win32" && process.env.LOCALAPPDATA) {
+    candidates.push(path.join(process.env.LOCALAPPDATA, "agent-sync", "hooks", "agents-md-hook.sh"));
+  }
+  candidates.push(path.join(os.homedir(), ".local", "share", "agent-sync", "hooks", "agents-md-hook.sh"));
+  for (const cand of candidates) {
+    if (existsSync(cand)) {
+      return cand;
+    }
   }
   const agentsDir = process.env.AGENTS_DIR || path.join(os.homedir(), ".agent-config");
   return path.join(agentsDir, "hooks", "agents-md-hook.sh");
