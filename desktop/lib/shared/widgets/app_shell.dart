@@ -21,12 +21,17 @@ class AppShell extends ConsumerStatefulWidget {
 }
 
 class _AppShellState extends ConsumerState<AppShell> {
+  static const _railWidth = 72.0;
+  static const _labelsMinWidth = 168.0;
   bool _sidebarExpanded = true;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final isMacOS = Theme.of(context).platform == TargetPlatform.macOS;
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 200);
     final activeTab = ref.watch(navigationProvider);
     final snapshot = ref.watch(workspaceControllerProvider);
 
@@ -38,15 +43,25 @@ class _AppShellState extends ConsumerState<AppShell> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              if (_sidebarExpanded)
-                _AppSidebar(activeTab: activeTab, snapshot: snapshot)
-              else
-                const SizedBox.shrink(),
+              AnimatedContainer(
+                duration: duration,
+                curve: Curves.easeOutCubic,
+                width: _sidebarExpanded ? AppMetrics.sidebarWidth : _railWidth,
+                child: LayoutBuilder(
+                  builder: (context, constraints) => _AppSidebar(
+                    activeTab: activeTab,
+                    snapshot: snapshot,
+                    compact: constraints.maxWidth < _labelsMinWidth,
+                  ),
+                ),
+              ),
               Expanded(
-                child: Padding(
+                child: AnimatedPadding(
+                  duration: duration,
+                  curve: Curves.easeOutCubic,
                   padding: const EdgeInsets.all(
                     AppMetrics.outerPadding,
-                  ).copyWith(top: _sidebarExpanded ? null : 44),
+                  ).copyWith(top: _sidebarExpanded ? null : 40),
                   child: widget.child,
                 ),
               ),
@@ -59,6 +74,7 @@ class _AppShellState extends ConsumerState<AppShell> {
             child: IconButton(
               tooltip: _sidebarExpanded ? '收起侧栏' : '展开侧栏',
               icon: const Icon(CupertinoIcons.sidebar_left),
+              isSelected: !_sidebarExpanded,
               iconSize: 18,
               style: IconButton.styleFrom(
                 foregroundColor: t.textSecondary,
@@ -82,17 +98,21 @@ class _AppShellState extends ConsumerState<AppShell> {
 }
 
 class _AppSidebar extends ConsumerWidget {
-  const _AppSidebar({required this.activeTab, required this.snapshot});
+  const _AppSidebar({
+    required this.activeTab,
+    required this.snapshot,
+    required this.compact,
+  });
 
   final AppTab activeTab;
   final WorkspaceSnapshot snapshot;
+  final bool compact;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = context.tokens;
 
     return Container(
-      width: AppMetrics.sidebarWidth,
       decoration: BoxDecoration(
         color: t.bgSidebar,
         border: Border(right: BorderSide(color: t.borderSubtle)),
@@ -102,10 +122,12 @@ class _AppSidebar extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          // 1. Brand Row
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
             child: Row(
+              mainAxisAlignment: compact
+                  ? MainAxisAlignment.center
+                  : MainAxisAlignment.start,
               children: <Widget>[
                 Container(
                   width: 24,
@@ -116,26 +138,28 @@ class _AppSidebar extends ConsumerWidget {
                   ),
                   child: const Icon(Icons.sync, size: 13, color: Colors.white),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'agent-sync',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: t.sans(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: t.textPrimary,
+                if (!compact) ...<Widget>[
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'agent-sync',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.sans(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: t.textPrimary,
+                      ),
                     ),
                   ),
-                ),
+                ],
               ],
             ),
           ),
           const SizedBox(height: 14),
 
           // 2. Active Profile + Branch Switcher Pill
-          _ProfileSwitcherPill(snapshot: snapshot),
+          _ProfileSwitcherPill(snapshot: snapshot, compact: compact),
           const SizedBox(height: 14),
 
           // 3. Scrollable Nav List
@@ -148,6 +172,7 @@ class _AppSidebar extends ConsumerWidget {
                     _SidebarNavItem(
                       tab: tab,
                       isActive: tab == activeTab,
+                      compact: compact,
                       badgeCount: tab == AppTab.diff
                           ? snapshot.diffBadgeCount
                           : 0,
@@ -160,10 +185,10 @@ class _AppSidebar extends ConsumerWidget {
               ),
             ),
           ),
-          const SizedBox(height: 10),
-
-          // 4. 3-line Sidebar Footer
-          _SidebarFooter(snapshot: snapshot),
+          if (!compact) ...<Widget>[
+            const SizedBox(height: 10),
+            _SidebarFooter(snapshot: snapshot),
+          ],
         ],
       ),
     );
@@ -171,9 +196,10 @@ class _AppSidebar extends ConsumerWidget {
 }
 
 class _ProfileSwitcherPill extends ConsumerWidget {
-  const _ProfileSwitcherPill({required this.snapshot});
+  const _ProfileSwitcherPill({required this.snapshot, required this.compact});
 
   final WorkspaceSnapshot snapshot;
+  final bool compact;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -273,44 +299,61 @@ class _ProfileSwitcherPill extends ConsumerWidget {
           borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
           border: Border.all(color: t.borderSubtle),
         ),
-        child: Row(
-          children: <Widget>[
-            Container(
-              width: 7,
-              height: 7,
-              decoration: BoxDecoration(
-                color: dotColor,
-                shape: BoxShape.circle,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+        child: compact
+            ? SizedBox(
+                height: 26,
+                child: Badge(
+                  smallSize: 7,
+                  backgroundColor: dotColor,
+                  alignment: AlignmentDirectional.topEnd,
+                  child: Icon(
+                    Icons.folder_outlined,
+                    size: 17,
+                    color: t.textSecondary,
+                  ),
+                ),
+              )
+            : Row(
                 children: <Widget>[
-                  Text(
-                    active?.name ?? '未选择配置套',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: t.sans(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: t.textPrimary,
+                  Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      color: dotColor,
+                      shape: BoxShape.circle,
                     ),
                   ),
-                  Text(
-                    branchLabel,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: t.tabularMono(fontSize: 10, color: t.textMuted),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          active?.name ?? '未选择配置套',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.sans(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: t.textPrimary,
+                          ),
+                        ),
+                        Text(
+                          branchLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.tabularMono(
+                            fontSize: 10,
+                            color: t.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
+                  const SizedBox(width: 4),
+                  Icon(Icons.unfold_more, size: 14, color: t.textMuted),
                 ],
               ),
-            ),
-            const SizedBox(width: 4),
-            Icon(Icons.unfold_more, size: 14, color: t.textMuted),
-          ],
-        ),
       ),
     );
   }
@@ -320,12 +363,14 @@ class _SidebarNavItem extends StatefulWidget {
   const _SidebarNavItem({
     required this.tab,
     required this.isActive,
+    required this.compact,
     required this.badgeCount,
     required this.onTap,
   });
 
   final AppTab tab;
   final bool isActive;
+  final bool compact;
   final int badgeCount;
   final VoidCallback onTap;
 
@@ -343,70 +388,98 @@ class _SidebarNavItemState extends State<_SidebarNavItem> {
         ? t.bgSurface
         : (_hovered ? t.bgMuted.withValues(alpha: 0.6) : Colors.transparent);
 
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 110),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
-            border: widget.isActive
-                ? Border.all(color: t.borderSubtle)
-                : Border.all(color: Colors.transparent),
-          ),
-          child: Row(
-            children: <Widget>[
-              Icon(
-                widget.tab.icon,
-                size: 15,
-                color: widget.isActive ? t.accentPrimary : t.textSecondary,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  widget.tab.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.sans(
-                    fontSize: 13,
-                    fontWeight: widget.isActive
-                        ? FontWeight.w600
-                        : FontWeight.w500,
-                    color: widget.isActive ? t.textPrimary : t.textSecondary,
-                  ),
-                ),
-              ),
-              if (widget.badgeCount > 0) ...<Widget>[
-                const SizedBox(width: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: t.statusWarningTint,
-                    borderRadius: BorderRadius.circular(AppMetrics.pillRadius),
-                  ),
-                  child: Text(
-                    '${widget.badgeCount}',
-                    style: t.tabularMono(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600,
-                      color: t.statusWarning,
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 110);
+    final icon = Icon(
+      widget.tab.icon,
+      size: widget.compact ? 18 : 15,
+      color: widget.isActive ? t.accentPrimary : t.textSecondary,
+    );
+
+    final item = AnimatedContainer(
+      duration: duration,
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
+        border: Border.all(
+          color: widget.isActive ? t.borderSubtle : Colors.transparent,
+        ),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
+          mouseCursor: SystemMouseCursors.click,
+          onHover: (hovered) => setState(() => _hovered = hovered),
+          onTap: widget.onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: widget.compact
+                ? Center(
+                    child: Badge(
+                      isLabelVisible: widget.badgeCount > 0,
+                      smallSize: 7,
+                      backgroundColor: t.statusWarning,
+                      child: icon,
                     ),
+                  )
+                : Row(
+                    children: <Widget>[
+                      icon,
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          widget.tab.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.sans(
+                            fontSize: 13,
+                            fontWeight: widget.isActive
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                            color: widget.isActive
+                                ? t.textPrimary
+                                : t.textSecondary,
+                          ),
+                        ),
+                      ),
+                      if (widget.badgeCount > 0) ...<Widget>[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: t.statusWarningTint,
+                            borderRadius: BorderRadius.circular(
+                              AppMetrics.pillRadius,
+                            ),
+                          ),
+                          child: Text(
+                            widget.badgeCount.toString(),
+                            style: t.tabularMono(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              color: t.statusWarning,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
-                ),
-              ],
-            ],
           ),
         ),
       ),
+    );
+
+    return Semantics(
+      selected: widget.isActive,
+      button: true,
+      child: widget.compact
+          ? Tooltip(message: widget.tab.label, child: item)
+          : item,
     );
   }
 }

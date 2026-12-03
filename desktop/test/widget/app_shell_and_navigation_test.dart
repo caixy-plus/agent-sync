@@ -35,7 +35,7 @@ void main() {
     );
 
     testWidgets(
-      'sidebar toggle expands the current page and restores its navigation',
+      'sidebar animates into a usable icon rail without replacing the current page',
       (tester) async {
         final sandbox = IsolatedWidgetSandbox.create(seedWorkspace: true);
         addTearDown(sandbox.dispose);
@@ -48,12 +48,20 @@ void main() {
         final expandedWidth = tester.getSize(settings).width;
 
         await tester.tap(find.byTooltip('收起侧栏'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 80));
+        final midTransitionWidth = tester.getSize(settings).width;
         await tester.pumpAndSettle();
 
+        expect(midTransitionWidth, greaterThan(expandedWidth));
+        final railWidth = tester.getSize(settings).width;
+        expect(midTransitionWidth, lessThan(railWidth));
         expect(find.text('agent-sync'), findsNothing);
         expect(find.text('总览'), findsNothing);
+        for (final tab in AppTab.values) {
+          expect(find.byTooltip(tab.label), findsOneWidget);
+        }
         expect(tester.element(settings), same(page));
-        expect(tester.getSize(settings).width, greaterThan(expandedWidth));
 
         await tester.tap(find.byTooltip('展开侧栏'));
         await tester.pumpAndSettle();
@@ -61,6 +69,13 @@ void main() {
         expect(find.text('总览'), findsOneWidget);
         expect(tester.element(settings), same(page));
         expect(tester.getSize(settings).width, expandedWidth);
+
+        await tester.tap(find.byTooltip('收起侧栏'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('总览'));
+        await tester.pumpAndSettle();
+        expect(find.text('多智能体配置总览'), findsOneWidget);
+        expect(find.byTooltip('展开侧栏'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
       variant: TargetPlatformVariant.only(TargetPlatform.macOS),

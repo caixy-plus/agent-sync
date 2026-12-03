@@ -24,6 +24,13 @@ class DoctorReportDrawer extends StatelessWidget {
   }) {
     return showDialog<void>(
       context: context,
+      animationStyle: MediaQuery.disableAnimationsOf(context)
+          ? AnimationStyle.noAnimation
+          : const AnimationStyle(
+              duration: Duration(milliseconds: 180),
+              reverseDuration: Duration(milliseconds: 120),
+              curve: Curves.easeOutCubic,
+            ),
       builder: (BuildContext dialogContext) => DoctorReportDrawer(
         report: report,
         onRerun: onRerun,
