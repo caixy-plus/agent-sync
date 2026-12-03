@@ -246,12 +246,28 @@ class _ProfileSwitcherPill extends ConsumerWidget {
 
     return PopupMenuButton<String>(
       tooltip: '切换配置套或管理分支',
-      offset: const Offset(0, 44),
+      position: PopupMenuPosition.under,
+      offset: const Offset(0, 6),
+      menuPadding: const EdgeInsets.all(4),
+      constraints: const BoxConstraints.tightFor(
+        width: AppMetrics.sidebarWidth - 2 * _sidebarInset - 1,
+      ),
       color: t.bgSurface,
+      surfaceTintColor: Colors.transparent,
+      elevation: 4,
+      shadowColor: const Color(0x40000000),
+      clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
+        borderRadius: BorderRadius.circular(9),
         side: BorderSide(color: t.borderSubtle),
       ),
+      popUpAnimationStyle: MediaQuery.disableAnimationsOf(context)
+          ? AnimationStyle.noAnimation
+          : const AnimationStyle(
+              duration: Duration(milliseconds: 140),
+              reverseDuration: Duration(milliseconds: 95),
+              curve: Curves.easeOutCubic,
+            ),
       onSelected: (String value) async {
         if (value == '__manage__') {
           await navigateWithGuard(context, ref, AppTab.profiles);
@@ -265,52 +281,68 @@ class _ProfileSwitcherPill extends ConsumerWidget {
             .switchProfile(value);
       },
       itemBuilder: (BuildContext ctx) {
-        final profiles = snapshot.registry.profiles;
         return <PopupMenuEntry<String>>[
-          for (final profile in profiles)
+          for (final profile in snapshot.registry.profiles)
             PopupMenuItem<String>(
               value: profile.id,
-              child: Row(
-                children: <Widget>[
-                  Icon(
-                    profile.id == active?.id
-                        ? Icons.check
-                        : Icons.folder_outlined,
-                    size: 14,
-                    color: profile.id == active?.id
-                        ? t.accentPrimary
-                        : t.textMuted,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      profile.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.sans(
-                        fontSize: 12,
-                        fontWeight: profile.id == active?.id
-                            ? FontWeight.w600
-                            : FontWeight.w400,
-                        color: profile.id == active?.id
-                            ? t.accentPrimary
-                            : t.textPrimary,
+              height: 32,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              child: Semantics(
+                selected: profile.id == active?.id,
+                child: Row(
+                  children: <Widget>[
+                    Icon(
+                      Icons.folder_outlined,
+                      size: 14,
+                      color: t.textSecondary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        profile.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.sans(
+                          fontSize: 12,
+                          fontWeight: profile.id == active?.id
+                              ? FontWeight.w600
+                              : FontWeight.w400,
+                          color: t.textPrimary,
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                    if (profile.id == active?.id)
+                      Icon(
+                        Icons.check_rounded,
+                        size: 15,
+                        color: t.accentPrimary,
+                      ),
+                  ],
+                ),
               ),
             ),
-          const PopupMenuDivider(),
+          PopupMenuDivider(
+            height: 7,
+            thickness: 1,
+            indent: 6,
+            endIndent: 6,
+            color: t.borderSubtle,
+          ),
           PopupMenuItem<String>(
             value: '__manage__',
+            height: 32,
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
             child: Row(
               children: <Widget>[
                 Icon(Icons.tune, size: 14, color: t.textSecondary),
                 const SizedBox(width: 8),
-                Text(
-                  '管理配置与分支...',
-                  style: t.sans(fontSize: 12, color: t.textPrimary),
+                Expanded(
+                  child: Text(
+                    '管理配置与分支…',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.sans(fontSize: 12, color: t.textPrimary),
+                  ),
                 ),
               ],
             ),
@@ -376,7 +408,11 @@ class _ProfileSwitcherPill extends ConsumerWidget {
                     ),
                   ),
                   const SizedBox(width: 4),
-                  Icon(Icons.unfold_more, size: 14, color: t.textMuted),
+                  Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    size: 15,
+                    color: t.textSecondary,
+                  ),
                 ],
               ),
       ),

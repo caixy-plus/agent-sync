@@ -7,6 +7,7 @@ import 'package:agent_sync_desktop/app/navigation.dart';
 import 'package:agent_sync_desktop/core/system/window_tray_coordinator.dart';
 import 'package:agent_sync_desktop/features/settings/settings_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -95,6 +96,32 @@ void main() {
       },
       variant: TargetPlatformVariant.only(TargetPlatform.macOS),
     );
+
+    testWidgets('profile menu uses compact rows below its desktop trigger', (
+      tester,
+    ) async {
+      final sandbox = IsolatedWidgetSandbox.create(seedWorkspace: true);
+      addTearDown(sandbox.dispose);
+      await setViewportSize(tester, const Size(980, 660));
+      await tester.pumpWidget(sandbox.buildApp());
+      await tester.pumpAndSettle();
+
+      final trigger = find.byTooltip('切换配置套或管理分支');
+      final triggerRect = tester.getRect(trigger);
+      await tester.tap(trigger);
+      await tester.pumpAndSettle();
+
+      final items = find.byType(PopupMenuItem<String>);
+      expect(items, findsAtLeastNWidgets(2));
+      final firstRow = tester.getRect(items.first);
+      expect(firstRow.top, greaterThan(triggerRect.bottom));
+      expect(firstRow.left - triggerRect.left, inInclusiveRange(0, 8));
+      expect(firstRow.height, lessThanOrEqualTo(36));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(items, findsNothing);
+    });
 
     for (final Size viewport in const <Size>[Size(980, 660), Size(840, 560)]) {
       for (final ThemeMode themeMode in const <ThemeMode>[
