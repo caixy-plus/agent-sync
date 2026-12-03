@@ -80,6 +80,7 @@ final directoryWatcherServiceProvider =
     engine: ref.watch(agentSyncEngineProvider),
     logService: ref.watch(appLogServiceProvider),
     watcherFactory: ref.watch(directoryWatcherFactoryProvider),
+    legacyWatcherLoaded: ref.watch(launchdWatcherHelperProvider).legacyWatcherLoaded,
     debounceDuration: Duration(milliseconds: debounceMs.clamp(100, 10000)),
   );
   ref.onDispose(() {

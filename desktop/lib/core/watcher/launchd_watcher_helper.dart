@@ -11,6 +11,7 @@ class LaunchdWatcherInfo {
     required this.matchesActiveProfile,
     required this.isLoaded,
     this.configuredAgentsDir,
+    this.legacyLoaded = false,
   });
 
   final String plistPath;
@@ -18,6 +19,7 @@ class LaunchdWatcherInfo {
   final String? configuredAgentsDir;
   final bool matchesActiveProfile;
   final bool isLoaded;
+  final bool legacyLoaded;
 }
 
 /// Inspects `<env.homeDir>/Library/LaunchAgents/com.agent-sync.auto-sync.plist`
@@ -75,26 +77,33 @@ class LaunchdWatcherHelper {
     final matchesProfile = configuredDir != null &&
         p.posix.normalize(configuredDir) == normalizedActive;
 
-    var isLoaded = false;
-    if (_isMacOS && !env.isIsolatedTestMode && exists) {
-      final uid = await _resolveUid();
-      if (uid != null && uid.isNotEmpty) {
-        final res = await _runner.run(
-          executable: 'launchctl',
-          arguments: <String>['print', 'gui/$uid/$watchLabel'],
-          timeout: const Duration(seconds: 5),
-        );
-        isLoaded = res.isSuccess;
-      }
-    }
-
     return LaunchdWatcherInfo(
       plistPath: plistPath,
       exists: exists,
       configuredAgentsDir: configuredDir,
       matchesActiveProfile: matchesProfile,
-      isLoaded: isLoaded,
+      isLoaded: exists && await _isLoaded(watchLabel),
+      legacyLoaded: await legacyWatcherLoaded(),
     );
+  }
+
+  Future<bool> legacyWatcherLoaded() async {
+    const label = 'com.agent-config.auto-sync';
+    if (!_isMacOS || env.isIsolatedTestMode) return false;
+    final file = File(p.join(env.homeDir, 'Library', 'LaunchAgents', '$label.plist'));
+    return file.existsSync() && await _isLoaded(label);
+  }
+
+  Future<bool> _isLoaded(String label) async {
+    if (!_isMacOS || env.isIsolatedTestMode) return false;
+    final uid = await _resolveUid();
+    if (uid == null || uid.isEmpty) return false;
+    final result = await _runner.run(
+      executable: 'launchctl',
+      arguments: <String>['print', 'gui/$uid/$label'],
+      timeout: const Duration(seconds: 5),
+    );
+    return result.isSuccess;
   }
 
   Future<String?> _resolveUid() async {

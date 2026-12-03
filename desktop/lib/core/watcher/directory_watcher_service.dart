@@ -47,6 +47,7 @@ class DirectoryWatcherService {
     required this.env,
     required this.engine,
     this.logService,
+    this.legacyWatcherLoaded,
     WatcherEventStreamFactory? watcherFactory,
     Duration debounceDuration = const Duration(milliseconds: 500),
     this.cooldownDuration = const Duration(seconds: 1),
@@ -66,6 +67,7 @@ class DirectoryWatcherService {
   final EnvContext env;
   final AgentSyncEngine engine;
   final AppLogService? logService;
+  final Future<bool> Function()? legacyWatcherLoaded;
   final WatcherEventStreamFactory _watcherFactory;
   Duration _debounceDuration;
   final Duration cooldownDuration;
@@ -133,6 +135,11 @@ class DirectoryWatcherService {
     if (_disposed) return;
     await stop();
 
+    if (await legacyWatcherLoaded?.call() == true) {
+      _log(LogLevel.info, LogCategory.watch, '旧版后台任务正在监听，已暂停桌面端自动同步');
+      return;
+    }
+    if (_disposed) return;
     final normalized = p.normalize(agentsDir);
     _agentsDir = normalized;
 

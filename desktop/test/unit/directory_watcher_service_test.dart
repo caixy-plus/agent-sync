@@ -142,6 +142,24 @@ void main() {
       );
     });
 
+    test('defers to the running legacy sync job and starts after it is unloaded', () async {
+      var legacyLoaded = true;
+      final service = DirectoryWatcherService(
+        env: env,
+        engine: engine,
+        watcherFactory: fakeWatcherFactory,
+        legacyWatcherLoaded: () async => legacyLoaded,
+      );
+      addTearDown(service.dispose);
+      await service.start(agentsDir: agentsDir);
+      expect(service.isRunning, isFalse);
+      expect(controllers, isEmpty);
+      legacyLoaded = false;
+      await service.start(agentsDir: agentsDir);
+      expect(service.isRunning, isTrue);
+      expect(controllers, contains(p.normalize(agentsDir)));
+    });
+
     test('debounces rapid canonical events into 1 sync (with acquireLock=false) and enforces cooldown', () async {
       var nowTime = DateTime(2026, 12, 3, 12, 0, 0);
       final service = DirectoryWatcherService(

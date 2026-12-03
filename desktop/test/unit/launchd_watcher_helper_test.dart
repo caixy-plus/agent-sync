@@ -95,6 +95,26 @@ void main() {
       expect(mismatched.matchesActiveProfile, isFalse);
     });
 
+    test('recognizes the loaded legacy sync job even without a new plist', () async {
+      final env = EnvContext.fromEnvironment(
+        homeDirOverride: homeDir,
+        isIsolatedTestModeOverride: false,
+      );
+      final runner = _RecordingRunner();
+      final helper = LaunchdWatcherHelper(
+        env: env,
+        processRunner: runner,
+        isMacOSOverride: true,
+        uidProvider: () async => '501',
+      );
+      File(p.join(homeDir, 'Library', 'LaunchAgents', 'com.agent-config.auto-sync.plist'))
+          .writeAsStringSync('<plist/>');
+      final info = await helper.inspect(activeAgentsDir: env.defaultAgentsDir);
+      expect(info.exists, isFalse);
+      expect(info.legacyLoaded, isTrue);
+      expect(runner.calls, 1);
+    });
+
     test('queries launchctl print only when not isolated on macOS', () async {
       final env = EnvContext.fromEnvironment(
         homeDirOverride: homeDir,

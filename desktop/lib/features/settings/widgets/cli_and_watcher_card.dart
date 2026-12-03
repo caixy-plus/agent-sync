@@ -195,6 +195,7 @@ class WatcherControlsCard extends StatelessWidget {
   String _osWatcherSummary() {
     if (launchdInfo != null) {
       final l = launchdInfo!;
+      if (l.legacyLoaded) return '旧版后台任务正在监听';
       if (!l.exists) return 'macOS launchd 未安装';
       final matchStr = l.matchesActiveProfile ? '匹配当前配置' : '指向其他配置';
       final loadStr = l.isLoaded ? '已加载' : '未加载';
