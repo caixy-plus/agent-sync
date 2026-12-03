@@ -113,6 +113,68 @@ void main() {
       expect(winCursor.resolvedPath?.toLowerCase(), winCursorCmd.toLowerCase());
     });
 
+    test('desktop PATH still detects OpenCode in its user install directory', () async {
+      final openCode = p.join(homeDir, '.opencode', 'bin', 'opencode');
+      final launcher = AgentCliLauncher(
+        env: env,
+        isWindowsOverride: false,
+        hostEnvOverride: const {'PATH': '/usr/bin:/bin:/usr/sbin:/sbin'},
+        isExecutableOverride: (path) => path == openCode,
+      );
+
+      final probe = await launcher.probeAgent(AgentKind.opencode);
+      expect(probe.resolvedPath, openCode);
+    });
+
+    test('desktop PATH finds the Cursor Agent CLI', () async {
+      final cursor = p.join(
+        fakeBinDir,
+        Platform.isWindows ? 'cursor-agent.exe' : 'cursor-agent',
+      );
+      final launcher = AgentCliLauncher(
+        env: env,
+        hostEnvOverride: {'PATH': fakeBinDir},
+        isExecutableOverride: (path) => path.toLowerCase() == cursor.toLowerCase(),
+      );
+
+      final probe = await launcher.probeAgent(AgentKind.cursor);
+      expect(probe.resolvedPath, cursor);
+      expect(probe.command, 'cursor');
+    });
+
+    if (!Platform.isWindows) {
+      test('Codex installed with NVM runs with its Node under a desktop PATH', () async {
+        final versions = p.join(homeDir, '.nvm', 'versions', 'node');
+        final oldBin = Directory(p.join(versions, 'v22.9.0', 'bin'))
+          ..createSync(recursive: true);
+        final newBin = Directory(p.join(versions, 'v22.23.4', 'bin'))
+          ..createSync(recursive: true);
+        for (final bin in [oldBin, newBin]) {
+          final codex = File(p.join(bin.path, 'codex'))
+            ..writeAsStringSync('#!/usr/bin/env node\n');
+          final node = File(p.join(bin.path, 'node'))
+            ..writeAsStringSync(
+              '#!/bin/sh\nprintf "%s\\n" "codex from ${p.basename(bin.parent.path)}"\n',
+            );
+          final chmod = Process.runSync('/bin/chmod', ['755', node.path, codex.path]);
+          expect(chmod.exitCode, 0);
+        }
+        final launcher = AgentCliLauncher(
+          env: env,
+          hostEnvOverride: const {'PATH': '/usr/bin:/bin:/usr/sbin:/sbin'},
+        );
+
+        final probe = await launcher.probeAgent(AgentKind.codex, probeVersion: true);
+        expect(probe.resolvedPath, p.join(newBin.path, 'codex'));
+        expect(probe.version, 'codex from v22.23.4');
+
+        final launch = await launcher.launch(
+          CliLaunchRequest(agent: AgentKind.codex, activeProfilePath: agentsDir),
+        );
+        expect(launch.engineResult?.stdout.trim(), 'codex from v22.23.4');
+      });
+    }
+
     test('launch executes CLI in activeProfilePath cwd with env.childEnv', () async {
       final claudeBin = File(p.join(fakeBinDir, Platform.isWindows ? 'claude.cmd' : 'claude'))
         ..writeAsStringSync('#!/bin/sh\necho ok\n');

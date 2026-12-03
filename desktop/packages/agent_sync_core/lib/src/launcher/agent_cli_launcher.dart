@@ -91,7 +91,7 @@ class AgentCliLauncher {
       final normalizedOverride = _contextForPath(override).normalize(override);
       if (_isExecutableFile(normalizedOverride)) {
         final version = probeVersion
-            ? await _probeVersion(normalizedOverride)
+            ? await _probeVersion(agent, normalizedOverride)
             : null;
         return CliProbeStatus(
           agent: agent,
@@ -123,7 +123,7 @@ class AgentCliLauncher {
       );
     }
 
-    final version = probeVersion ? await _probeVersion(resolved) : null;
+    final version = probeVersion ? await _probeVersion(agent, resolved) : null;
     return CliProbeStatus(
       agent: agent,
       command: command,
@@ -177,6 +177,10 @@ class AgentCliLauncher {
     }
 
     final cliExe = probe.resolvedPath!;
+    final nodeBin = _codexNodeBin(request.agent, cliExe);
+    if (nodeBin != null) {
+      childEnv['PATH'] = _pathWithNode(nodeBin);
+    }
     final cliArgs = <String>[
       ...request.extraArgs,
       if (request.prompt != null && request.prompt!.trim().isNotEmpty)
@@ -193,6 +197,7 @@ class AgentCliLauncher {
             cliExe: cliExe,
             cliArgs: cliArgs,
             cwd: request.activeProfilePath,
+            nodeBin: nodeBin,
           )
         : (cliExe, cliArgs);
 
@@ -358,14 +363,17 @@ class AgentCliLauncher {
       if (standardSearchDirsOverride != null) {
         candidates.addAll(standardSearchDirsOverride!);
       } else {
-        candidates.addAll(_defaultStandardDirs());
+        candidates.addAll(_defaultStandardDirs(agent));
       }
     }
 
-    final exts = _executableExtensions(cmd);
+    final executableNames = <String>[
+      if (agent == AgentKind.cursor) ..._executableExtensions('cursor-agent'),
+      ..._executableExtensions(cmd),
+    ];
     for (final dir in candidates) {
       final dirCtx = _contextForPath(dir);
-      for (final fileName in exts) {
+      for (final fileName in executableNames) {
         final candidate = dirCtx.join(dir, fileName);
         if (_isExecutableFile(candidate)) {
           return dirCtx.normalize(candidate);
@@ -374,6 +382,10 @@ class AgentCliLauncher {
     }
 
     if (probeStandardLocations && standardSearchDirsOverride == null) {
+      if (!_isWindows && agent == AgentKind.codex) {
+        final nvmCodex = _findNvmCodex();
+        if (nvmCodex != null) return nvmCodex;
+      }
       for (final bundlePath in _defaultMacAppBundleBinaries(agent)) {
         if (_isExecutableFile(bundlePath)) {
           return _contextForPath(bundlePath).normalize(bundlePath);
@@ -399,7 +411,7 @@ class AgentCliLauncher {
     ];
   }
 
-  List<String> _defaultStandardDirs() {
+  List<String> _defaultStandardDirs(AgentKind agent) {
     if (_isWindows) {
       final localAppData = _hostEnv['LOCALAPPDATA'];
       final appData = _hostEnv['APPDATA'];
@@ -425,8 +437,58 @@ class AgentCliLauncher {
       p.join(env.homeDir, '.local', 'bin'),
       p.join(env.homeDir, '.npm-global', 'bin'),
       p.join(env.homeDir, '.bun', 'bin'),
+      if (agent == AgentKind.opencode) p.join(env.homeDir, '.opencode', 'bin'),
     ];
   }
+
+  String get _nvmNodeVersions => p.join(
+        _hostEnv['NVM_DIR'] ?? p.join(env.homeDir, '.nvm'),
+        'versions',
+        'node',
+      );
+
+  String? _findNvmCodex() {
+    final versions = Directory(_nvmNodeVersions);
+    if (!versions.existsSync()) return null;
+
+    try {
+      final installed = <(List<int>, String)>[];
+      final nodeVersion = RegExp(r'^v(\d+)\.(\d+)\.(\d+)$');
+      for (final entry in versions.listSync()) {
+        if (entry is! Directory) continue;
+        final match = nodeVersion.firstMatch(p.basename(entry.path));
+        if (match == null) continue;
+        final bin = p.join(entry.path, 'bin');
+        final codex = p.join(bin, 'codex');
+        if (_isExecutableFile(codex) && _isExecutableFile(p.join(bin, 'node'))) {
+          final version = [for (var i = 1; i <= 3; i++) int.parse(match[i]!)];
+          installed.add((version, codex));
+        }
+      }
+      installed.sort((a, b) {
+        for (var i = 0; i < 3; i++) {
+          final order = b.$1[i].compareTo(a.$1[i]);
+          if (order != 0) return order;
+        }
+        return 0;
+      });
+      return installed.firstOrNull?.$2;
+    } on FileSystemException {
+      return null;
+    }
+  }
+
+  String? _codexNodeBin(AgentKind agent, String executable) {
+    if (_isWindows || agent != AgentKind.codex) return null;
+    final bin = p.dirname(executable);
+    return p.isWithin(_nvmNodeVersions, bin) &&
+            _isExecutableFile(p.join(bin, 'node'))
+        ? bin
+        : null;
+  }
+
+  String _pathWithNode(String bin) =>
+      '$bin:${_hostEnv['PATH'] ?? '/usr/bin:/bin'}';
 
   List<String> _defaultMacAppBundleBinaries(AgentKind agent) {
     if (!_isMacOS) return const <String>[];
@@ -457,12 +519,16 @@ class AgentCliLauncher {
     }
   }
 
-  Future<String?> _probeVersion(String resolvedPath) async {
+  Future<String?> _probeVersion(AgentKind agent, String resolvedPath) async {
     try {
+      final nodeBin = _codexNodeBin(agent, resolvedPath);
       final res = await _runner.run(
         executable: resolvedPath,
         arguments: const <String>['--version'],
-        environment: _hostEnv,
+        environment: <String, String>{
+          ..._hostEnv,
+          if (nodeBin != null) 'PATH': _pathWithNode(nodeBin),
+        },
         timeout: const Duration(seconds: 3),
       );
       if (!res.isSuccess) return null;
@@ -482,10 +548,14 @@ class AgentCliLauncher {
     required String cliExe,
     required List<String> cliArgs,
     required String cwd,
+    String? nodeBin,
   }) {
     final fullCmd =
         <String>[cliExe, ...cliArgs].map(_shellQuotePosix).join(' ');
-    final script = 'cd ${_shellQuotePosix(cwd)} && $fullCmd';
+    final pathPrefix = nodeBin == null
+        ? ''
+        : 'env PATH=${_shellQuotePosix(nodeBin)}:"\$PATH" ';
+    final script = 'cd ${_shellQuotePosix(cwd)} && $pathPrefix$fullCmd';
 
     if (_isWindows) {
       switch (terminal) {
@@ -542,6 +612,10 @@ class AgentCliLauncher {
               '--args',
               '--working-directory=$cwd',
               '-e',
+              if (nodeBin != null) ...[
+                '/usr/bin/env',
+                'PATH=${_pathWithNode(nodeBin)}',
+              ],
               cliExe,
               ...cliArgs,
             ],
