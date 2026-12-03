@@ -223,14 +223,8 @@ final diffControllerProvider =
 /// still copy the unredacted absolute path on clipboard actions.
 String abbreviateHomePath(String rawPath, String homeDir) {
   if (rawPath.trim().isEmpty || homeDir.trim().isEmpty) return rawPath;
-  final normPath = p.normalize(rawPath);
-  final normHome = p.normalize(homeDir);
-  if (normPath == normHome) return '~';
-  if (normPath.startsWith('$normHome/')) {
-    return '~${normPath.substring(normHome.length)}';
-  }
-  if (normPath.startsWith('$normHome\\')) {
-    return '~${normPath.substring(normHome.length)}';
-  }
-  return rawPath;
+  if (p.equals(rawPath, homeDir)) return '~';
+  if (!p.isWithin(homeDir, rawPath)) return rawPath;
+  final relativePath = p.relative(rawPath, from: homeDir);
+  return '~/${p.split(relativePath).join('/')}';
 }

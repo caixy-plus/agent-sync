@@ -325,30 +325,15 @@ void main() {
     testWidgets('AgentSyncApp pumps cleanly in Light & Dark modes without native plugins', (
       WidgetTester tester,
     ) async {
-      final env = _testEnv(isolated: true);
+      final sandbox = IsolatedWidgetSandbox.create(seedWorkspace: false);
+      addTearDown(sandbox.dispose);
 
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            envContextProvider.overrideWithValue(env),
-            themeModeProvider.overrideWithValue(ThemeMode.light),
-          ],
-          child: const AgentSyncApp(),
-        ),
-      );
+      await tester.pumpWidget(sandbox.buildApp(themeMode: ThemeMode.light));
       await tester.pump();
       expect(find.text('欢迎使用 agent-sync'), findsOneWidget);
-      expect(find.widgetWithText(TextField, env.defaultAgentsDir), findsOneWidget);
+      expect(find.widgetWithText(TextField, sandbox.defaultAgentsDir), findsOneWidget);
 
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            envContextProvider.overrideWithValue(env),
-            themeModeProvider.overrideWithValue(ThemeMode.dark),
-          ],
-          child: const AgentSyncApp(),
-        ),
-      );
+      await tester.pumpWidget(sandbox.buildApp(themeMode: ThemeMode.dark));
       await tester.pump();
       expect(find.text('agent-sync'), findsOneWidget);
       expect(find.text('欢迎使用 agent-sync'), findsOneWidget);
