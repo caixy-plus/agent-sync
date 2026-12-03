@@ -9,6 +9,10 @@ import '../../app/navigation.dart';
 import '../../app/providers/workspace_providers.dart';
 import '../../app/theme/app_theme.dart';
 
+const _railWidth = 72.0;
+const _sidebarInset = 12.0;
+const _railContentWidth = _railWidth - 2 * _sidebarInset - 1; // Right divider.
+
 /// Main application frame matching `.pen` `m2oay` (`216px` left sidebar +
 /// `24px` padded canvas) with `840x560` overflow safeguards.
 class AppShell extends ConsumerStatefulWidget {
@@ -21,7 +25,6 @@ class AppShell extends ConsumerStatefulWidget {
 }
 
 class _AppShellState extends ConsumerState<AppShell> {
-  static const _railWidth = 72.0;
   static const _labelsMinWidth = 168.0;
   bool _sidebarExpanded = true;
 
@@ -118,48 +121,70 @@ class _AppSidebar extends ConsumerWidget {
         border: Border(right: BorderSide(color: t.borderSubtle)),
       ),
       // Keep the brand below the window controls and sidebar toggle.
-      padding: const EdgeInsets.fromLTRB(12, 36, 12, 16),
+      padding: const EdgeInsets.fromLTRB(_sidebarInset, 36, _sidebarInset, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-            child: Row(
-              mainAxisAlignment: compact
-                  ? MainAxisAlignment.center
-                  : MainAxisAlignment.start,
-              children: <Widget>[
-                Container(
-                  width: 24,
-                  height: 24,
-                  decoration: BoxDecoration(
-                    color: t.accentPrimary,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: const Icon(Icons.sync, size: 13, color: Colors.white),
-                ),
-                if (!compact) ...<Widget>[
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'agent-sync',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.sans(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: t.textPrimary,
+          Align(
+            alignment: Alignment.centerLeft,
+            child: SizedBox(
+              width: compact ? _railContentWidth : double.infinity,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                child: Row(
+                  mainAxisAlignment: compact
+                      ? MainAxisAlignment.center
+                      : MainAxisAlignment.start,
+                  children: <Widget>[
+                    Container(
+                      width: 24,
+                      height: 24,
+                      decoration: BoxDecoration(
+                        color: t.accentPrimary,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: const Icon(
+                        Icons.sync,
+                        size: 13,
+                        color: Colors.white,
                       ),
                     ),
-                  ),
-                ],
-              ],
+                    if (!compact) ...<Widget>[
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'agent-sync',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.sans(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: t.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ),
           ),
           const SizedBox(height: 14),
 
           // 2. Active Profile + Branch Switcher Pill
-          _ProfileSwitcherPill(snapshot: snapshot, compact: compact),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: SizedBox(
+              width: compact ? _railContentWidth : double.infinity,
+              child: Semantics(
+                label: compact ? '切换配置套或管理分支' : null,
+                child: _ProfileSwitcherPill(
+                  snapshot: snapshot,
+                  compact: compact,
+                ),
+              ),
+            ),
+          ),
           const SizedBox(height: 14),
 
           // 3. Scrollable Nav List
@@ -416,12 +441,19 @@ class _SidebarNavItemState extends State<_SidebarNavItem> {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             child: widget.compact
-                ? Center(
-                    child: Badge(
-                      isLabelVisible: widget.badgeCount > 0,
-                      smallSize: 7,
-                      backgroundColor: t.statusWarning,
-                      child: icon,
+                ? Align(
+                    alignment: Alignment.centerLeft,
+                    child: SizedBox(
+                      width:
+                          _railContentWidth - 22, // Item padding and borders.
+                      child: Center(
+                        child: Badge(
+                          isLabelVisible: widget.badgeCount > 0,
+                          smallSize: 7,
+                          backgroundColor: t.statusWarning,
+                          child: icon,
+                        ),
+                      ),
                     ),
                   )
                 : Row(
@@ -477,8 +509,13 @@ class _SidebarNavItemState extends State<_SidebarNavItem> {
     return Semantics(
       selected: widget.isActive,
       button: true,
+      label: widget.compact ? widget.tab.label : null,
       child: widget.compact
-          ? Tooltip(message: widget.tab.label, child: item)
+          ? Tooltip(
+              message: widget.tab.label,
+              excludeFromSemantics: true,
+              child: item,
+            )
           : item,
     );
   }

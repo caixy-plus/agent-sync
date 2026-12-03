@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show SemanticsAction;
 
 import 'package:agent_sync_core/agent_sync_core.dart';
 import 'package:agent_sync_desktop/app/app.dart';
@@ -58,8 +59,22 @@ void main() {
         expect(midTransitionWidth, lessThan(railWidth));
         expect(find.text('agent-sync'), findsNothing);
         expect(find.text('总览'), findsNothing);
-        for (final tab in AppTab.values) {
-          expect(find.byTooltip(tab.label), findsOneWidget);
+        final semantics = tester.ensureSemantics();
+        try {
+          for (final tab in AppTab.values) {
+            expect(find.byTooltip(tab.label), findsOneWidget);
+            final button = find.bySemanticsLabel(tab.label);
+            expect(button, findsOneWidget);
+            expect(
+              tester
+                  .getSemantics(button)
+                  .getSemanticsData()
+                  .hasAction(SemanticsAction.tap),
+              isTrue,
+            );
+          }
+        } finally {
+          semantics.dispose();
         }
         expect(tester.element(settings), same(page));
 
