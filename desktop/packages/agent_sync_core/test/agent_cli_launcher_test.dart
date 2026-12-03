@@ -40,7 +40,7 @@ void main() {
     });
 
     test('probes PATH deterministically, respects cliOverrides, ignores non-executable POSIX files, and supports Windows .cmd', () async {
-      final claudeBin = File(p.join(fakeBinDir, 'claude'))
+      final claudeBin = File(p.join(fakeBinDir, Platform.isWindows ? 'claude.cmd' : 'claude'))
         ..writeAsStringSync('#!/bin/sh\necho claude 1.0\n');
       final nonExecCodex = File(p.join(fakeBinDir, 'codex'))
         ..writeAsStringSync('#!/bin/sh\necho codex\n');
@@ -114,7 +114,7 @@ void main() {
     });
 
     test('launch executes CLI in activeProfilePath cwd with env.childEnv', () async {
-      final claudeBin = File(p.join(fakeBinDir, 'claude'))
+      final claudeBin = File(p.join(fakeBinDir, Platform.isWindows ? 'claude.cmd' : 'claude'))
         ..writeAsStringSync('#!/bin/sh\necho ok\n');
       if (!Platform.isWindows) {
         Process.runSync('chmod', <String>['755', claudeBin.path]);
@@ -148,11 +148,8 @@ void main() {
       final launcher = AgentCliLauncher(
         env: env,
         processRunner: runner,
-        isMacOSOverride: true,
-        isWindowsOverride: false,
         hostEnvOverride: <String, String>{'PATH': fakeBinDir},
         probeStandardLocations: false,
-        isExecutableOverride: (candidate) => candidate == claudeBin.path,
       );
 
       final res = await launcher.launch(
@@ -182,8 +179,15 @@ void main() {
       expect(missingRes.launched, isFalse);
       expect(missingRes.errorMessage, isNotEmpty);
 
-      // Terminal wrapping on macOS (iTerm2) & Windows (wt.exe + explorer.exe exit 1).
-      final termRes = await launcher.launch(
+      final macLauncher = AgentCliLauncher(
+        env: env,
+        processRunner: runner,
+        isMacOSOverride: true,
+        isWindowsOverride: false,
+        probeStandardLocations: false,
+        isExecutableOverride: (candidate) => candidate == claudeBin.path,
+      );
+      final termRes = await macLauncher.launch(
         CliLaunchRequest(
           agent: AgentKind.claude,
           activeProfilePath: agentsDir,
@@ -191,6 +195,7 @@ void main() {
           inTerminal: true,
           terminalOverride: TerminalKind.iterm2,
         ),
+        settings: DesktopSettings(cliOverrides: {'claude': claudeBin.path}),
       );
       expect(termRes.launched, isTrue);
       expect(capturedExe, 'osascript');
