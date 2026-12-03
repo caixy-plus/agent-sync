@@ -12,3 +12,5 @@ PRODUCT_BUNDLE_IDENTIFIER = com.agentsync.agentSyncDesktop
 
 // The copyright displayed in application information
 PRODUCT_COPYRIGHT = Copyright © 2026 com.agentsync. All rights reserved.
+
+ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon

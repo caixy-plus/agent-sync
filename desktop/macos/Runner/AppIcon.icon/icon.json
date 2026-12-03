@@ -1,0 +1,9 @@
+{
+  "fill": {"automatic-gradient": "extended-srgb:0.16078,0.38824,0.94510,1.00000"},
+  "groups": [{
+    "layers": [{"name": "Sync", "image-name": "Relay.svg"}],
+    "name": "Sync",
+    "translucency": {"enabled": false,"value":0.5}
+  }],
+  "supported-platforms": {"squares": ["macOS"]}
+}

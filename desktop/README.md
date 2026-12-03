@@ -4,7 +4,7 @@ Agent Sync Desktop manages agent-sync profiles on macOS, Windows, and Linux. Use
 
 ## Run from source
 
-Use the Flutter SDK selected in the [desktop workflow](../.github/workflows/desktop.yml), with Xcode and CocoaPods on macOS Visual Studio with the C++ desktop workload on Windows, or the GTK and AppIndicator development libraries on Linux. Windows sync operations also require Git for Windows.
+Use the Flutter SDK selected in the [desktop workflow](../.github/workflows/desktop.yml), with Xcode 26 or later and CocoaPods on macOS Visual Studio with the C++ desktop workload on Windows, or the GTK and AppIndicator development libraries on Linux. Windows sync operations also require Git for Windows.
 
 From the desktop directory, run `flutter pub get`, then `flutter run -d macos` `flutter run -d windows`, or `flutter run -d linux`. To build the native application, run `flutter build macos --release` `flutter build windows --release`, or `flutter build linux --release`.
 

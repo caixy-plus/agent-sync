@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 """Generate CR-byte-free desktop tray and app icon assets.
 
-Ensures zero 0x0d bytes across all generated .pdf, .ico, and .icns files so
+Xcode compiles AppIcon.icon into native macOS resources at build time.
+Ensures zero 0x0d bytes across all generated .pdf and .ico files so
 strict repository hygiene checks (grep -l $'\\r') pass cleanly.
 """
 
 from __future__ import annotations
 
 import math
-import os
+import subprocess
 import struct
 from pathlib import Path
-from typing import Callable, Iterable
+from typing import Callable
 
 
 def sanitize_byte(value: int) -> int:
@@ -24,10 +25,6 @@ def sanitize_bytes(data: bytearray | bytes) -> bytes:
 
 def pack_u32_le(value: int) -> bytes:
     return struct.pack("<I", value)
-
-
-def pack_u32_be(value: int) -> bytes:
-    return struct.pack(">I", value)
 
 
 def has_cr(data: bytes) -> bool:
@@ -54,16 +51,6 @@ def coverage_from_dist(dist: float, half_width: float, aa: float = 0.055) -> flo
     if dist >= half_width + aa:
         return 0.0
     return (half_width + aa - dist) / (2.0 * aa)
-
-
-def rounded_rect_sdf(
-    px: float, py: float, cx: float, cy: float, half_w: float, half_h: float, r: float
-) -> float:
-    qx = abs(px - cx) - (half_w - r)
-    qy = abs(py - cy) - (half_h - r)
-    out = math.hypot(max(qx, 0.0), max(qy, 0.0))
-    inside = min(max(qx, qy), 0.0)
-    return out + inside - r
 
 
 def sample_sync_glyph(u: float, v: float) -> float:
@@ -152,38 +139,6 @@ def render_tray_rgba(size: int, state: str, monochrome: bool) -> bytes:
             b_byte = sanitize_byte(fg[2]) if a_byte else 0
             buf.extend((r_byte, g_byte, b_byte, a_byte))
 
-    return bytes(buf)
-
-
-def render_app_icon_rgba(size: int) -> bytes:
-    """Render rounded-square brand app icon (#2563EB background + white sync glyph)."""
-    buf = bytearray()
-    for y in range(size):
-        for x in range(size):
-            u = (x + 0.5) / size
-            v = (y + 0.5) / size
-            sdf = rounded_rect_sdf(u, v, 0.5, 0.5, 0.44, 0.44, 0.19)
-            bg_a = coverage_from_dist(sdf, 0.0, aa=0.028)
-            glyph_a = sample_sync_glyph((u - 0.5) / 0.86 + 0.5, (v - 0.5) / 0.86 + 0.5)
-
-            # Blend white glyph over #2563EB -> subtle #1D4ED8 gradient
-            bg_r = 0x25 - int(round(0x08 * v))
-            bg_g = 0x63 - int(round(0x15 * v))
-            bg_b = 0xEB - int(round(0x13 * v))
-
-            r = int(round(bg_r * (1.0 - glyph_a) + 255 * glyph_a))
-            g = int(round(bg_g * (1.0 - glyph_a) + 255 * glyph_a))
-            b = int(round(bg_b * (1.0 - glyph_a) + 255 * glyph_a))
-            a = int(round(bg_a * 255))
-
-            buf.extend(
-                (
-                    sanitize_byte(r),
-                    sanitize_byte(g),
-                    sanitize_byte(b),
-                    sanitize_byte(a),
-                )
-            )
     return bytes(buf)
 
 
@@ -296,150 +251,24 @@ def build_ico(sizes: list[int], renderer: Callable[[int], bytes]) -> bytes:
     return result
 
 
-def packbits_cr_free(raw: bytes) -> bytes:
-    """Encode raw bytes into PackBits literal chunks avoiding any 0x0d byte."""
-    # Split into chunks of <= 12 bytes (header byte 0..11 < 0x0d)
-    chunks: list[bytes] = []
-    i = 0
-    n = len(raw)
-    while i < n:
-        step = min(12, n - i)
-        chunks.append(sanitize_bytes(raw[i : i + step]))
-        i += step
+def windows_app_icon(svg_path: Path) -> bytes:
+    """Render the shared vector onto a blue tile. Asset generation uses ImageMagick 7."""
+    artwork = f'''<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024">
+      <rect x="48" y="48" width="928" height="928" rx="208" fill="#3266EF"/>
+      {svg_path.read_text()}
+    </svg>'''
 
-    def render(chks: list[bytes]) -> bytes:
-        buf = bytearray()
-        for c in chks:
-            hdr = len(c) - 1
-            assert hdr != 0x0D
-            buf.append(hdr)
-            buf.extend(c)
-        return bytes(buf)
+    def render(size: int) -> bytes:
+        pixels = subprocess.run(
+            ["magick", "-background", "none", "svg:-", "-resize", f"{size}x{size}",
+             "-depth", "8", "rgba:-"],
+            input=artwork.encode(), stdout=subprocess.PIPE, check=True,
+        ).stdout
+        if len(pixels) != size * size * 4:
+            raise ValueError(f"Unexpected RGBA buffer for {size}px icon")
+        return sanitize_bytes(pixels)
 
-    encoded = render(chunks)
-    # If length + 8 or length + 12 contains 0x0d, split a chunk to adjust length
-    while any(has_cr(pack_u32_be(len(encoded) + pad)) for pad in (8, 12)):
-        for idx, c in enumerate(chunks):
-            if len(c) > 2:
-                chunks[idx : idx + 1] = [c[: len(c) // 2], c[len(c) // 2 :]]
-                break
-        encoded = render(chunks)
-    return encoded
-
-
-def build_icns(renderer: Callable[[int], bytes]) -> bytes:
-    """Build classic macOS .icns (is32/il32/ih32/it32 + masks) with zero 0x0d bytes."""
-    specs = [
-        (16, b"is32", b"s8mk", False),
-        (32, b"il32", b"l8mk", False),
-        (48, b"ih32", b"h8mk", False),
-        (128, b"it32", b"t8mk", True),
-    ]
-
-    blocks: list[tuple[bytes, bytes]] = []
-    for size, rgb_tag, mask_tag, has_zero_prefix in specs:
-        rgba = renderer(size)
-        r_ch = bytearray()
-        g_ch = bytearray()
-        b_ch = bytearray()
-        a_ch = bytearray()
-        for idx in range(0, len(rgba), 4):
-            r_ch.append(rgba[idx])
-            g_ch.append(rgba[idx + 1])
-            b_ch.append(rgba[idx + 2])
-            a_ch.append(rgba[idx + 3])
-
-        rgb_stream = (
-            packbits_cr_free(bytes(r_ch))
-            + packbits_cr_free(bytes(g_ch))
-            + packbits_cr_free(bytes(b_ch))
-        )
-        # Ensure block length has no 0x0d
-        prefix = b"\x00\x00\x00\x00" if has_zero_prefix else b""
-        while has_cr(pack_u32_be(8 + len(prefix) + len(rgb_stream))):
-            # Append a 1-byte NOP/split by re-encoding last 2 pixels? Easier: adjust last channel
-            rgb_stream = (
-                packbits_cr_free(bytes(r_ch))
-                + packbits_cr_free(bytes(g_ch))
-                + packbits_cr_free(bytes(b_ch))
-            )
-            # Force length increment by splitting a 12-byte chunk
-            # Since packbits_cr_free already ensures len+8 and len+12 don't have CR for 1 ch,
-            # for 3 channels we add a dummy pad chunk? No, PackBits decoder stops at exact pixel count;
-            # splitting a chunk inside b_ch preserves exact decoded pixel count!
-            # We implement split inline here:
-            b_chunks = [sanitize_bytes(bytes(b_ch)[k : k + 12]) for k in range(0, len(b_ch), 12)]
-            while has_cr(
-                pack_u32_be(
-                    8
-                    + len(prefix)
-                    + len(packbits_cr_free(bytes(r_ch)))
-                    + len(packbits_cr_free(bytes(g_ch)))
-                    + sum(1 + len(c) for c in b_chunks)
-                )
-            ):
-                for j, c in enumerate(b_chunks):
-                    if len(c) > 2:
-                        b_chunks[j : j + 1] = [c[: len(c) // 2], c[len(c) // 2 :]]
-                        break
-            b_enc = bytearray()
-            for c in b_chunks:
-                b_enc.append(len(c) - 1)
-                b_enc.extend(c)
-            rgb_stream = (
-                packbits_cr_free(bytes(r_ch))
-                + packbits_cr_free(bytes(g_ch))
-                + bytes(b_enc)
-            )
-            break
-
-        rgb_payload = prefix + rgb_stream
-        mask_payload = sanitize_bytes(bytes(a_ch))
-        blocks.append((rgb_tag, rgb_payload))
-        blocks.append((mask_tag, mask_payload))
-
-    # Ensure total ICNS length avoids 0x0d by splitting chunks in last RGB block if needed
-    def serialize(blks: list[tuple[bytes, bytes]]) -> bytes:
-        total = 8 + sum(8 + len(payload) for _, payload in blks)
-        buf = bytearray(b"icns")
-        buf.extend(pack_u32_be(total))
-        for tag, payload in blks:
-            buf.extend(tag)
-            buf.extend(pack_u32_be(8 + len(payload)))
-            buf.extend(payload)
-        return bytes(buf)
-
-    # Check total length and adjust last block if 0x0d appears in total length
-    last_idx = len(blocks) - 2  # it32
-    last_tag, last_payload = blocks[last_idx]
-    total_len = 8 + sum(8 + len(p) for _, p in blocks)
-    if has_cr(pack_u32_be(total_len)):
-        rgba_128 = renderer(128)
-        r_ch = bytes(rgba_128[0::4])
-        g_ch = bytes(rgba_128[1::4])
-        b_ch = bytes(rgba_128[2::4])
-        b_chunks = [sanitize_bytes(b_ch[k : k + 12]) for k in range(0, len(b_ch), 12)]
-        rg_enc = packbits_cr_free(r_ch) + packbits_cr_free(g_ch)
-        other_len = sum(8 + len(p) for i, (_, p) in enumerate(blocks) if i != last_idx)
-        while True:
-            b_enc_len = sum(1 + len(c) for c in b_chunks)
-            blk_len = 8 + 4 + len(rg_enc) + b_enc_len
-            cand_total = 8 + other_len + blk_len
-            if not has_cr(pack_u32_be(blk_len)) and not has_cr(pack_u32_be(cand_total)):
-                break
-            for j, c in enumerate(b_chunks):
-                if len(c) > 2:
-                    b_chunks[j : j + 1] = [c[: len(c) // 2], c[len(c) // 2 :]]
-                    break
-        b_enc = bytearray()
-        for c in b_chunks:
-            b_enc.append(len(c) - 1)
-            b_enc.extend(c)
-        blocks[last_idx] = (last_tag, b"\x00\x00\x00\x00" + rg_enc + bytes(b_enc))
-
-    result = serialize(blocks)
-    assert not has_cr(result), "ICNS output unexpectedly contains 0x0d"
-    return result
+    return build_ico([16, 24, 32, 48, 64, 128, 256], render)
 
 
 def main() -> None:
@@ -458,16 +287,14 @@ def main() -> None:
         ico_path = icons_dir / f"tray_{state}.ico"
         ico_path.write_bytes(ico_data)
 
-    icns_path = root / "macos" / "Runner" / "AppIcon.icns"
-    icns_path.write_bytes(build_icns(render_app_icon_rgba))
+    artwork = root / "macos" / "Runner" / "AppIcon.icon" / "Assets" / "Relay.svg"
 
     win_icon_path = root / "windows" / "runner" / "resources" / "app_icon.ico"
-    win_icon_path.write_bytes(build_ico([16, 24, 32, 48], render_app_icon_rgba))
+    win_icon_path.write_bytes(windows_app_icon(artwork))
 
     generated = [
         *(icons_dir / f"tray_{s}.pdf" for s in states),
         *(icons_dir / f"tray_{s}.ico" for s in states),
-        icns_path,
         win_icon_path,
     ]
     for path in generated:

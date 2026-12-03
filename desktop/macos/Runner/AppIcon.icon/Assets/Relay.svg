@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="1024" height="1024" viewBox="0 0 256 256">
+  <defs>
+    <path id="arrow" d="M57 136v-8c0-32 26-58 58-58h39l-13-13a7 7 0 0 1 10-10l25 25a7 7 0 0 1 0 10l-25 25a7 7 0 0 1-10-10l13-13h-39c-24 0-44 20-44 44v8a7 7 0 0 1-14 0Z"/>
+  </defs>
+  <g fill="#fff">
+    <use xlink:href="#arrow"/>
+    <use xlink:href="#arrow" transform="rotate(180 128 128)"/>
+  </g>
+</svg>
