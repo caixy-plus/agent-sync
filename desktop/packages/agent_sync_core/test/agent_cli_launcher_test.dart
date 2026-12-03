@@ -148,8 +148,11 @@ void main() {
       final launcher = AgentCliLauncher(
         env: env,
         processRunner: runner,
+        isMacOSOverride: true,
+        isWindowsOverride: false,
         hostEnvOverride: <String, String>{'PATH': fakeBinDir},
         probeStandardLocations: false,
+        isExecutableOverride: (candidate) => candidate == claudeBin.path,
       );
 
       final res = await launcher.launch(

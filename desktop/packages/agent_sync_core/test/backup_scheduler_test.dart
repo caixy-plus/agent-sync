@@ -206,7 +206,7 @@ void main() {
       // Restore valid instructions and simulate diverged bare remote from another clone.
       instrFile.writeAsStringSync('$originalInstr\n# Local edit\n');
       final secondClone = p.join(tempRoot.path, 'second_clone');
-      _run('git', <String>['clone', bareRemoteDir, secondClone]);
+      _run('git', <String>['clone', '--branch', 'main', bareRemoteDir, secondClone]);
       _run('git', <String>['-C', secondClone, 'config', 'user.email', 'other@example.com']);
       _run('git', <String>['-C', secondClone, 'config', 'user.name', 'Other']);
       File(p.join(secondClone, 'README.md')).writeAsStringSync('# Remote divergence\n');

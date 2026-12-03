@@ -101,8 +101,9 @@ run_hygiene_gate() {
     fi
   done
 
+  # Keep the CR match inside Git on Windows, where a literal CR argument can be translated.
   local cr_files
-  cr_files="$(find "$E2E_DIR" -type f ! -name ".DS_Store" -exec grep -l $'\r' {} + 2>/dev/null || true)"
+  cr_files="$(git -C "$E2E_DIR" grep --no-index -l -P '\r' -- . ':!.DS_Store' || [ "$?" -eq 1 ])"
   if [ -n "$cr_files" ]; then
     echo "FAIL: CRLF line endings detected in $E2E_DIR:" >&2
     printf '%s\n' "$cr_files" >&2
