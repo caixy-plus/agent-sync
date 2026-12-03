@@ -155,8 +155,10 @@ class LocalArchiveExporter {
   }
 
   /// Inspects [zipPath] safely in memory without writing to disk.
-  Future<ArchiveInspectionResult> inspectArchive(String zipPath) async {
-    final decoded = _decodeAndValidateEntries(zipPath);
+  Future<ArchiveInspectionResult> inspectArchive(String zipPath) async =>
+      _withZipEntries(zipPath, _inspectEntries);
+
+  ArchiveInspectionResult _inspectEntries(List<_ValidatedEntry> decoded) {
     _validateNoEntryCollisions(decoded);
     var totalBytes = 0;
     var hasGlobalInstructions = false;
@@ -250,7 +252,17 @@ class LocalArchiveExporter {
       );
     }
 
-    final validated = _decodeAndValidateEntries(zipPath);
+    return _withZipEntries(
+      zipPath,
+      (entries) => _extractEntries(entries, normalizedTarget, bundleProfileSlug),
+    );
+  }
+
+  ArchiveImportResult _extractEntries(
+    List<_ValidatedEntry> validated,
+    String normalizedTarget,
+    String? bundleProfileSlug,
+  ) {
     _validateNoEntryCollisions(validated);
     final isBundle = validated.any(
       (e) => !e.isDirectory && e.segments.join('/') == 'agent-sync-bundle.json',
@@ -525,15 +537,27 @@ class LocalArchiveExporter {
     }
   }
 
-  List<_ValidatedEntry> _decodeAndValidateEntries(String zipPath) {
+  T _withZipEntries<T>(
+    String zipPath,
+    T Function(List<_ValidatedEntry>) useEntries,
+  ) {
     final zipFile = File(_pathCtx.normalize(zipPath));
     if (!zipFile.existsSync()) {
       throw ArchiveImportException('Archive file does not exist: $zipPath');
     }
 
+    final input = InputFileStream(zipFile.path);
+    try {
+      // ZIP entries decompress lazily from the shared file stream.
+      return useEntries(_decodeAndValidateEntries(input));
+    } finally {
+      input.closeSync();
+    }
+  }
+
+  List<_ValidatedEntry> _decodeAndValidateEntries(InputFileStream input) {
     final Archive archive;
     final entryNames = <String>[];
-    final input = InputFileStream(zipFile.path);
     try {
       archive = ZipDecoder().decodeStream(
         input,
@@ -549,8 +573,6 @@ class LocalArchiveExporter {
       throw ArchiveImportException('Truncated zip archive: $e');
     } catch (e) {
       throw ArchiveImportException('Failed to read zip archive: $e');
-    } finally {
-      input.closeSync();
     }
 
     validateArchiveDirectory(entryNames, maxEntries: maxEntries);

@@ -36,7 +36,8 @@ class SyncLock {
 
   bool _held = false;
 
-  String get lockPath => p.join(agentsDir, '.generated', 'sync.lock');
+  String get lockPath =>
+      p.normalize(p.join(agentsDir, '.generated', 'sync.lock'));
   bool get isHeldByThisInstance => _held;
 
   /// Returns whether the lock directory currently exists on disk.
@@ -84,7 +85,7 @@ class SyncLock {
   /// idempotent and succeeds on existing directories.
   static bool _tryAtomicMkdir(String path) {
     final result = Platform.isWindows
-        ? Process.runSync('cmd', <String>['/c', 'mkdir', path])
+        ? Process.runSync('cmd', <String>['/d', '/c', 'mkdir', path])
         : Process.runSync('/bin/mkdir', <String>[path]);
     return result.exitCode == 0;
   }

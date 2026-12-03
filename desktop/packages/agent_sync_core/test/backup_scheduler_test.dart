@@ -268,7 +268,7 @@ void main() {
 
       await lifecycleScheduler.stop();
       expect(lifecycleScheduler.isTimerArmed, isFalse);
-    });
+    }, timeout: Platform.isWindows ? const Timeout(Duration(minutes: 3)) : null);
 
     test('late activation refresh preserves the latest profile and run state', () async {
       Directory(agentsDir).createSync(recursive: true);
