@@ -1,0 +1,231 @@
+name: Desktop CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    env:
+      AGENTS_NO_NOTIFY: '1'
+      AGENTS_NO_SCHEDULE_LOAD: '1'
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # Run repo-wide hygiene and CLI tests BEFORE generating Flutter/Xcode/CMake build artifacts.
+      - name: Run CLI cross-platform suite and repo hygiene gate
+        shell: bash
+        run: |
+          bash tests/test-cross-platform.sh
+          bash desktop/test/e2e/run_e2e.sh --hygiene-only
+
+      - name: Install Linux build and headless test dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libayatana-appindicator3-dev xvfb xauth xdotool dbus-x11
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.41.x'
+          channel: 'stable'
+          cache: true
+
+      - name: Core package analyze and unit tests
+        shell: bash
+        working-directory: desktop/packages/agent_sync_core
+        run: |
+          dart pub get
+          dart analyze
+          dart test --reporter expanded
+
+      - name: Desktop app analyze and unit/widget tests
+        shell: bash
+        working-directory: desktop
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test test/unit test/widget --reporter expanded
+
+      - name: Build macOS release bundle for the runner architecture
+        if: runner.os == 'macOS'
+        shell: bash
+        working-directory: desktop
+        run: |
+          arch="$(uname -m)"
+          printf 'ARCHS = %s\nONLY_ACTIVE_ARCH = YES\n' "$arch" > "$RUNNER_TEMP/desktop.xcconfig"
+          XCODE_XCCONFIG_FILE="$RUNNER_TEMP/desktop.xcconfig" flutter build macos --release
+          echo "INSTALLER_NAME=Agent-Sync-macOS-$arch" >> "$GITHUB_ENV"
+
+      - name: Build Windows x64 release bundle
+        if: runner.os == 'Windows'
+        shell: bash
+        working-directory: desktop
+        run: flutter build windows --release
+
+      - name: Build Linux x64 release bundle
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        run: flutter build linux --release
+
+      - name: Verify and exercise bundled engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            bundles=(desktop/build/windows/x64/runner/Release/data/agent-sync)
+          elif [[ "$RUNNER_OS" == macOS ]]; then
+            bundles=(desktop/build/macos/Build/Products/Release/*.app/Contents/Resources/agent-sync)
+          else
+            bundles=(desktop/build/linux/x64/release/bundle/data/agent-sync)
+          fi
+          test "${#bundles[@]}" -eq 1
+          engine="$(cd "${bundles[0]}" && pwd)"
+          if [[ "$RUNNER_OS" == macOS ]]; then test "$(stat -f %Lp "$engine")" = 755; fi
+          isolated_home="$(mktemp -d)"
+          trap 'rm -rf "$isolated_home"' EXIT
+
+          git ls-files -- bin lib hooks templates LICENSE THIRD_PARTY_NOTICES.md | LC_ALL=C sort > "$isolated_home/expected"
+          (cd "$engine" && find . -type f | sed 's,^\./,,') | LC_ALL=C sort > "$isolated_home/actual"
+          diff -u "$isolated_home/expected" "$isolated_home/actual"
+          while IFS= read -r file; do
+            cmp "$file" "$engine/$file"
+            if [[ "$RUNNER_OS" != Windows && -x "$file" ]]; then test -x "$engine/$file"; fi
+          done < "$isolated_home/expected"
+
+          cd "$isolated_home"
+          export HOME="$isolated_home"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            native_home="$(cygpath -am "$isolated_home")"
+            powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -aw "$engine/bin/agent-sync.ps1")" init --template minimal --home "$native_home"
+          else
+            "$engine/bin/agent-sync" init --template minimal --home "$HOME"
+          fi
+          test -f "$isolated_home/.agent-config/.gitignore"
+
+      - name: Run desktop E2E tiers
+        if: runner.os != 'Windows'
+        shell: bash
+        run: bash desktop/test/e2e/run_e2e.sh --tier=all
+
+      - name: Package and verify macOS disk image
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          MAC_CSC_LINK: ${{ github.event_name == 'push' && secrets.MAC_CSC_LINK || '' }}
+          MAC_CSC_KEY_PASSWORD: ${{ github.event_name == 'push' && secrets.MAC_CSC_KEY_PASSWORD || '' }}
+        run: |
+          set -euo pipefail
+          app=desktop/build/macos/Build/Products/Release/agent_sync_desktop.app
+          lipo -verify_arch "$(uname -m)" "$app/Contents/MacOS/agent_sync_desktop"
+          stage="$(mktemp -d)"
+          export MAC_SIGNING_KEYCHAIN="$stage/desktop-signing.keychain-db"
+          trap 'if [ -f "$MAC_SIGNING_KEYCHAIN" ]; then security delete-keychain "$MAC_SIGNING_KEYCHAIN"; fi; rm -rf "$stage"' EXIT
+          mkdir "$stage/volume"
+          identity=-
+          if [ -n "$MAC_CSC_LINK" ] || [ -n "$MAC_CSC_KEY_PASSWORD" ]; then
+            test -n "$MAC_CSC_LINK" && test -n "$MAC_CSC_KEY_PASSWORD"
+            printf '%s' "$MAC_CSC_LINK" | base64 --decode > "$stage/identity.p12"
+            keychain_password="$(openssl rand -hex 32)"
+            security create-keychain -p "$keychain_password" "$MAC_SIGNING_KEYCHAIN"
+            security unlock-keychain -p "$keychain_password" "$MAC_SIGNING_KEYCHAIN"
+            security import "$stage/identity.p12" -P "$MAC_CSC_KEY_PASSWORD" -f pkcs12 -T /usr/bin/codesign -k "$MAC_SIGNING_KEYCHAIN"
+            security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$MAC_SIGNING_KEYCHAIN" >/dev/null
+            identity="$(security find-identity -v -p codesigning "$MAC_SIGNING_KEYCHAIN" | awk '/Developer ID Application/ { print $2 }')"
+            [[ "$identity" =~ ^[0-9A-F]{40}$ ]]
+          else
+            echo "Developer ID credentials were not supplied. Producing an ad hoc signed build."
+          fi
+          ditto "$app" "$stage/volume/Agent Sync Desktop.app"
+          bash desktop/tool/sign_macos_app.sh "$stage/volume/Agent Sync Desktop.app" "$identity"
+          ln -s /Applications "$stage/volume/Applications"
+          mkdir -p desktop/build/installers
+          image="desktop/build/installers/$INSTALLER_NAME.dmg"
+          hdiutil create -volname "Agent Sync Desktop" -srcfolder "$stage/volume" -format UDZO "$image"
+          if [ "$identity" != - ]; then
+            codesign --sign "$identity" --keychain "$MAC_SIGNING_KEYCHAIN" --timestamp "$image"
+            codesign --verify "$image"
+          fi
+          hdiutil verify "$image"
+
+      - name: Package and verify Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+          if (!(Test-Path $compiler)) {
+            winget install --exact --id JRSoftware.InnoSetup --version 6.5.3 --source winget --scope machine --silent --accept-source-agreements --accept-package-agreements
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          ./desktop/windows/package_installer.ps1 -Compiler $compiler
+          $installer = Resolve-Path 'desktop/build/installers/Agent-Sync-Windows-x64.exe'
+          $destination = Join-Path $env:RUNNER_TEMP 'Agent Sync Install Check'
+          $process = Start-Process $installer -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$destination`"" -Wait -PassThru
+          if ($process.ExitCode) { throw "Installer returned $($process.ExitCode)" }
+          foreach ($item in 'agent_sync_desktop.exe', 'flutter_windows.dll', 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'data/app.so', 'data/agent-sync/bin/agent-sync.ps1') {
+            if (!(Test-Path (Join-Path $destination $item) -PathType Leaf)) { throw "Missing installed file: $item" }
+          }
+          $trialHome = Join-Path $env:RUNNER_TEMP 'Installed Profile Check'
+          New-Item -ItemType Directory -Path $trialHome | Out-Null
+          & (Join-Path $destination 'data/agent-sync/bin/agent-sync.ps1') init --template minimal --home ($trialHome.Replace('\', '/'))
+          if ($LASTEXITCODE -or !(Test-Path (Join-Path $trialHome '.agent-config/.gitignore'))) {
+            throw 'Installed engine failed to initialize the starter template'
+          }
+          'INSTALLER_NAME=Agent-Sync-Windows-x64' >> $env:GITHUB_ENV
+
+      - name: Package and smoke-test Linux bundle
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          name=Agent-Sync-Linux-x64
+          bundle=desktop/build/linux/x64/release/bundle
+          stage="$(mktemp -d)"
+          trap 'rm -rf "$stage"' EXIT
+          mkdir -p desktop/build/installers "$stage/package/$name" "$stage/extracted" "$stage/home" "$stage/state"
+          cp -a "$bundle/." "$stage/package/$name/"
+          archive="$PWD/desktop/build/installers/$name.tar.gz"
+          tar -C "$stage/package" -czf "$archive" "$name"
+          tar -C "$stage/extracted" -xf "$archive"
+
+          cd "$stage"
+          export HOME="$stage/home"
+          export AGENTS_DIR="$HOME/.agent-config"
+          export AGENT_SYNC_DESKTOP_STATE_DIR="$stage/state"
+          app="$stage/extracted/$name/agent_sync_desktop"
+          "$stage/extracted/$name/data/agent-sync/bin/agent-sync" init --template minimal --home "$HOME"
+
+          dbus-run-session -- xvfb-run -a bash -e -c '
+            "$1" > linux-app.log 2>&1 &
+            pid=$!
+            trap "kill $pid 2>/dev/null || true; wait $pid 2>/dev/null || true" EXIT
+            for ((i=0; i<60; i++)); do
+              if ! kill -0 "$pid" 2>/dev/null; then break; fi
+              if test -s "$AGENT_SYNC_DESKTOP_STATE_DIR/profiles.json" &&
+                 xdotool search --onlyvisible --name "^Agent Sync$" >/dev/null; then
+                exit 0
+              fi
+              sleep 0.5
+            done
+            cat linux-app.log >&2
+            exit 1
+          ' smoke "$app"
+          echo "INSTALLER_NAME=$name" >> "$GITHUB_ENV"
+
+      - name: Upload tested installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.INSTALLER_NAME }}
+          path: desktop/build/installers/${{ env.INSTALLER_NAME }}.*
+          if-no-files-found: error

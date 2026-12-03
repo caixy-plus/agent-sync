@@ -4,3 +4,22 @@
 tmp/
 *.bak-*
 *.conflict-*
+
+# Flutter / Dart / Xcode / CocoaPods generated artifacts
+desktop/.dart_tool/
+desktop/.flutter-plugins-dependencies
+desktop/.packages
+desktop/.pub-cache/
+desktop/.pub/
+desktop/build/
+desktop/coverage/
+desktop/.idea/
+desktop/*.iml
+desktop/packages/**/.dart_tool/
+desktop/packages/**/.packages
+desktop/macos/Flutter/ephemeral/
+desktop/macos/Pods/
+desktop/macos/Podfile.lock
+desktop/macos/Runner.xcodeproj/xcuserdata/
+desktop/macos/Runner.xcworkspace/xcuserdata/
+desktop/windows/flutter/ephemeral/

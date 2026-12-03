@@ -1,0 +1,173 @@
+import 'dart:io';
+
+import 'package:agent_sync_core/agent_sync_core.dart';
+import 'package:agent_sync_desktop/app/app.dart';
+import 'package:agent_sync_desktop/app/navigation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+
+import 'test_harness.dart';
+
+void main() {
+  group('DiffScreen (04 / 04b)', () {
+    for (final Size viewport in const <Size>[
+      Size(980, 660),
+      Size(840, 560),
+    ]) {
+      for (final ThemeMode themeMode in const <ThemeMode>[
+        ThemeMode.light,
+        ThemeMode.dark,
+      ]) {
+        for (final double scale in const <double>[1.0, 1.5]) {
+          testWidgets(
+            'renders populated Diff Center without overflow at ${viewport.width.toInt()}x${viewport.height.toInt()} ($themeMode, ${scale}x)',
+            (WidgetTester tester) async {
+              final sandbox = IsolatedWidgetSandbox.create(seedWorkspace: true);
+              addTearDown(sandbox.dispose);
+
+              // Seed unmanaged skill with scripts + conflict with canonical
+              final conflictSkillDir =
+                  p.join(sandbox.homeDir, '.claude', 'skills', 'code-review');
+              Directory(p.join(conflictSkillDir, 'scripts'))
+                  .createSync(recursive: true);
+              File(p.join(conflictSkillDir, 'SKILL.md')).writeAsStringSync(
+                '---\nname: code-review\ndescription: Local conflicting copy\n---\nBody\n',
+              );
+              File(p.join(conflictSkillDir, 'scripts', 'run.sh'))
+                  .writeAsStringSync('#!/bin/sh\necho hi\n');
+
+              // Seed content drift on Cursor global/rule
+              final cursorRulesDir = p.join(sandbox.homeDir, '.cursor', 'rules');
+              Directory(cursorRulesDir).createSync(recursive: true);
+              File(p.join(cursorRulesDir, 'tool-guidance.mdc'))
+                  .writeAsStringSync(
+                '---\ndescription: Modified locally\nalwaysApply: false\n---\n# Changed locally\n',
+              );
+
+              await setViewportSize(tester, viewport);
+              await tester.pumpWidget(
+                MediaQuery(
+                  data: MediaQueryData(
+                    size: viewport,
+                    textScaler: TextScaler.linear(scale),
+                  ),
+                  child: sandbox.buildApp(
+                    themeMode: themeMode,
+                    initialTab: AppTab.diff,
+                  ),
+                ),
+              );
+              await tester.pumpAndSettle();
+
+              expect(tester.takeException(), isNull);
+              expect(find.text('技能探测与跨智能体 Diff 检查'), findsOneWidget);
+              expect(find.text('code-review'), findsOneWidget);
+              expect(find.text('SSOT 同名冲突'), findsOneWidget);
+              expect(find.text('含脚本'), findsOneWidget);
+              expect(find.text('只读对比 · 不自动修改'), findsOneWidget);
+              // Read-only invariant: zero adopt button
+              expect(find.textContaining('立即纳管'), findsNothing);
+              expect(find.textContaining('自动纳管'), findsNothing);
+              expect(find.textContaining('--adopt'), findsNothing);
+            },
+          );
+        }
+      }
+    }
+
+    testWidgets(
+      'renders 04b clean EmptyStateView when synced while keeping AiHandoffCard interactive, and opens dir read-only',
+      (WidgetTester tester) async {
+        final sandbox = IsolatedWidgetSandbox.create(seedWorkspace: false);
+        addTearDown(sandbox.dispose);
+
+        await tester.runAsync(() async {
+          final realEngine = CliEngineAdapter(env: sandbox.env);
+          await realEngine.initConfig(
+            targetDir: sandbox.defaultAgentsDir,
+            template: TemplateKind.minimal,
+          );
+          await realEngine.sync(agentsDir: sandbox.defaultAgentsDir);
+        });
+        sandbox.addUnmanagedSkillToHome('local-helper');
+
+        await setViewportSize(tester, const Size(980, 660));
+        await tester.pumpWidget(
+          sandbox.buildApp(initialTab: AppTab.diff),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('5 个智能体配置完全一致'), findsOneWidget);
+        expect(find.text('local-helper'), findsOneWidget);
+
+        // Read-only open directory button
+        await tester.tap(find.text('打开目录'));
+        await tester.pumpAndSettle();
+        expect(
+          sandbox.opener.openedDirs,
+          contains(p.join(sandbox.homeDir, '.claude', 'skills', 'local-helper')),
+        );
+        expect(sandbox.engine.syncCalls, 0);
+
+        // Switch preset task chip to 3D budget trimming
+        await tester.tap(find.text('精简 3D 预算'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('3D instruction budget'), findsOneWidget);
+
+        // Missing CLI button navigates to Settings after snackbar CTA or shows snackbar
+        await tester.tap(find.text('Claude Code'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('未检测到 claude CLI'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'UnifiedDiffPanel clears visible search input when active profile switches',
+      (WidgetTester tester) async {
+        final sandbox = IsolatedWidgetSandbox.create(seedWorkspace: true);
+        addTearDown(sandbox.dispose);
+
+        final secondDir = p.join(sandbox.homeDir, 'profile-two');
+        seedCanonicalDir(secondDir);
+        final manager = ProfileManager(
+          env: sandbox.env,
+          engine: sandbox.engine,
+        );
+        await manager.loadRegistry(autoDiscoverDefault: true);
+        final second = await manager.registerExistingProfile(
+          name: 'profile-two',
+          path: secondDir,
+          setActive: false,
+        );
+        await manager.dispose();
+
+        // Seed 3 drift files so the search bar (>2 drifts) is rendered.
+        final cursorRules = p.join(sandbox.homeDir, '.cursor', 'rules');
+        Directory(cursorRules).createSync(recursive: true);
+        for (final name in <String>['tool-guidance.mdc', 'frontend-ui.mdc', 'extra-a.mdc']) {
+          File(p.join(cursorRules, name)).writeAsStringSync('drifted $name\n');
+        }
+
+        await setViewportSize(tester, const Size(980, 660));
+        await tester.pumpWidget(sandbox.buildApp(initialTab: AppTab.diff));
+        await tester.pumpAndSettle();
+
+        final searchField = find.widgetWithText(TextFormField, '筛选 Agent 或文件...');
+        expect(searchField, findsOneWidget);
+        await tester.enterText(searchField, 'frontend');
+        await tester.pumpAndSettle();
+        expect(find.text('frontend'), findsOneWidget);
+
+        final container = ProviderScope.containerOf(
+          tester.element(find.text('技能探测与跨智能体 Diff 检查')),
+        );
+        await container.read(workspaceControllerProvider.notifier).switchProfile(second.id);
+        await tester.pumpAndSettle();
+
+        expect(find.text('frontend'), findsNothing);
+      },
+    );
+  });
+}

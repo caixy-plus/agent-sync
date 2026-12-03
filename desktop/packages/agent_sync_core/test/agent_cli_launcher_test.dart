@@ -1,0 +1,528 @@
+import 'dart:io';
+
+import 'package:agent_sync_core/agent_sync_core.dart';
+import 'package:path/path.dart' as p;
+import 'package:test/test.dart';
+
+void main() {
+  group('AgentCliLauncher & SettingsStore & SecretRedactor', () {
+    late Directory tempRoot;
+    late String homeDir;
+    late String agentsDir;
+    late String appDataDir;
+    late String fakeBinDir;
+    late EnvContext env;
+
+    setUp(() {
+      tempRoot = Directory.systemTemp.createTempSync('agent_sync_launch_test_');
+      homeDir = p.join(tempRoot.path, 'home');
+      agentsDir = p.join(homeDir, '.agent-config');
+      appDataDir = p.join(tempRoot.path, 'app_data');
+      fakeBinDir = p.join(tempRoot.path, 'fake_bin');
+      Directory(homeDir).createSync(recursive: true);
+      Directory(agentsDir).createSync(recursive: true);
+      Directory(appDataDir).createSync(recursive: true);
+      Directory(fakeBinDir).createSync(recursive: true);
+
+      env = EnvContext.fromEnvironment(
+        homeDirOverride: homeDir,
+        defaultAgentsDirOverride: agentsDir,
+        appDataDirOverride: appDataDir,
+        toolDirOverride: tempRoot.path,
+        isIsolatedTestModeOverride: true,
+      );
+    });
+
+    tearDown(() {
+      if (tempRoot.existsSync()) {
+        tempRoot.deleteSync(recursive: true);
+      }
+    });
+
+    test('probes PATH deterministically, respects cliOverrides, ignores non-executable POSIX files, and supports Windows .cmd', () async {
+      final claudeBin = File(p.join(fakeBinDir, 'claude'))
+        ..writeAsStringSync('#!/bin/sh\necho claude 1.0\n');
+      final nonExecCodex = File(p.join(fakeBinDir, 'codex'))
+        ..writeAsStringSync('#!/bin/sh\necho codex\n');
+      if (!Platform.isWindows) {
+        Process.runSync('chmod', <String>['755', claudeBin.path]);
+        Process.runSync('chmod', <String>['644', nonExecCodex.path]);
+      }
+
+      final customAgy = File(p.join(tempRoot.path, 'custom-agy'))
+        ..writeAsStringSync('#!/bin/sh\necho agy\n');
+      if (!Platform.isWindows) {
+        Process.runSync('chmod', <String>['755', customAgy.path]);
+      }
+
+      final launcher = AgentCliLauncher(
+        env: env,
+        hostEnvOverride: <String, String>{'PATH': fakeBinDir},
+        probeStandardLocations: false,
+      );
+
+      await launcher.saveSettings(
+        DesktopSettings(
+          themePreference: AppThemePreference.dark,
+          defaultTerminal: TerminalKind.iterm2,
+          cliOverrides: <String, String>{'agy': customAgy.path},
+        ),
+      );
+      expect(File(p.join(appDataDir, 'settings.json')).existsSync(), isTrue);
+
+      final loaded = await launcher.loadSettings();
+      expect(loaded.themePreference, AppThemePreference.dark);
+      expect(loaded.defaultTerminal, TerminalKind.iterm2);
+      expect(loaded.cliOverrides['agy'], customAgy.path);
+
+      final statuses = await launcher.probeAll(settings: loaded);
+      final byAgent = <AgentKind, CliProbeStatus>{
+        for (final s in statuses) s.agent: s,
+      };
+
+      expect(byAgent[AgentKind.agy]!.isAvailable, isTrue);
+      expect(byAgent[AgentKind.agy]!.isCustomOverride, isTrue);
+      expect(byAgent[AgentKind.agy]!.resolvedPath, p.normalize(customAgy.path));
+
+      expect(byAgent[AgentKind.claude]!.isAvailable, isTrue);
+      expect(byAgent[AgentKind.claude]!.resolvedPath, p.normalize(claudeBin.path));
+
+      if (!Platform.isWindows) {
+        // Non-executable codex file on POSIX must not be reported available.
+        expect(byAgent[AgentKind.codex]!.isAvailable, isFalse);
+      }
+      expect(byAgent[AgentKind.opencode]!.isAvailable, isFalse);
+
+      // Windows .cmd probing with isWindowsOverride: true
+      const winBin = r'C:\sandbox\win_bin';
+      final winCursorCmd = p.windows.join(winBin, 'cursor.cmd');
+      final winLauncher = AgentCliLauncher(
+        env: env,
+        isWindowsOverride: true,
+        isMacOSOverride: false,
+        hostEnvOverride: <String, String>{
+          'PATH': winBin,
+          'PATHEXT': '.COM;.EXE;.BAT;.CMD',
+        },
+        probeStandardLocations: false,
+        isExecutableOverride: (candidate) =>
+            candidate.toLowerCase() == winCursorCmd.toLowerCase(),
+      );
+      final winCursor = await winLauncher.probeAgent(AgentKind.cursor);
+      expect(winCursor.isAvailable, isTrue);
+      expect(winCursor.resolvedPath?.toLowerCase(), winCursorCmd.toLowerCase());
+    });
+
+    test('launch executes CLI in activeProfilePath cwd with env.childEnv', () async {
+      final claudeBin = File(p.join(fakeBinDir, 'claude'))
+        ..writeAsStringSync('#!/bin/sh\necho ok\n');
+      if (!Platform.isWindows) {
+        Process.runSync('chmod', <String>['755', claudeBin.path]);
+      }
+
+      String? capturedExe;
+      List<String>? capturedArgs;
+      String? capturedCwd;
+      Map<String, String>? capturedEnv;
+
+      final runner = _FakeProcessRunner((
+        exe,
+        args,
+        environment,
+        workingDir,
+      ) {
+        capturedExe = exe;
+        capturedArgs = args;
+        capturedCwd = workingDir;
+        capturedEnv = environment;
+        return EngineResult(
+          exitCode: 0,
+          stdout: 'launched',
+          stderr: '',
+          duration: Duration.zero,
+          executable: exe,
+          arguments: args,
+        );
+      });
+
+      final launcher = AgentCliLauncher(
+        env: env,
+        processRunner: runner,
+        hostEnvOverride: <String, String>{'PATH': fakeBinDir},
+        probeStandardLocations: false,
+      );
+
+      final res = await launcher.launch(
+        CliLaunchRequest(
+          agent: AgentKind.claude,
+          activeProfilePath: agentsDir,
+          prompt: 'Fix drift cleanly',
+          promptArgMode: PromptArgMode.printFlag,
+        ),
+      );
+
+      expect(res.launched, isTrue);
+      expect(capturedExe, p.normalize(claudeBin.path));
+      expect(capturedArgs, <String>['--print', 'Fix drift cleanly']);
+      expect(capturedCwd, agentsDir);
+      expect(capturedEnv?['HOME'], homeDir);
+      expect(capturedEnv?['AGENTS_DIR'], p.normalize(agentsDir));
+      expect(capturedEnv?['AGENTS_NO_NOTIFY'], '1');
+
+      // Unavailable CLI returns launched: false without throwing.
+      final missingRes = await launcher.launch(
+        CliLaunchRequest(
+          agent: AgentKind.opencode,
+          activeProfilePath: agentsDir,
+        ),
+      );
+      expect(missingRes.launched, isFalse);
+      expect(missingRes.errorMessage, isNotEmpty);
+
+      // Terminal wrapping on macOS (iTerm2) & Windows (wt.exe + explorer.exe exit 1).
+      final termRes = await launcher.launch(
+        CliLaunchRequest(
+          agent: AgentKind.claude,
+          activeProfilePath: agentsDir,
+          prompt: 'Check drift',
+          inTerminal: true,
+          terminalOverride: TerminalKind.iterm2,
+        ),
+      );
+      expect(termRes.launched, isTrue);
+      expect(capturedExe, 'osascript');
+      expect(capturedArgs!.last, contains('iTerm'));
+
+      final winLauncher = AgentCliLauncher(
+        env: env,
+        processRunner: _FakeProcessRunner((exe, args, _, _) {
+          capturedExe = exe;
+          capturedArgs = args;
+          return EngineResult(
+            exitCode: exe == 'explorer.exe' ? 1 : 0,
+            stdout: '',
+            stderr: '',
+            duration: Duration.zero,
+            executable: exe,
+            arguments: args,
+          );
+        }),
+        isWindowsOverride: true,
+        isMacOSOverride: false,
+        hostEnvOverride: <String, String>{
+          'PATH': fakeBinDir,
+          'PATHEXT': '.EXE;.CMD',
+        },
+        probeStandardLocations: false,
+        isExecutableOverride: (p0) => p0 == p.join(fakeBinDir, 'claude.exe'),
+      );
+      final wtRes = await winLauncher.launch(
+        CliLaunchRequest(
+          agent: AgentKind.claude,
+          activeProfilePath: agentsDir,
+          inTerminal: true,
+          terminalOverride: TerminalKind.windowsTerminal,
+        ),
+      );
+      expect(wtRes.launched, isTrue);
+      expect(capturedExe, 'wt.exe');
+
+      // PowerShell terminal wrapping forwards quoted cliArgs and cwd safely.
+      final psRes = await winLauncher.launch(
+        CliLaunchRequest(
+          agent: AgentKind.claude,
+          activeProfilePath: agentsDir,
+          extraArgs: const <String>['--verbose'],
+          prompt: "Check 'drift' & \$env:VAR",
+          promptArgMode: PromptArgMode.printFlag,
+          inTerminal: true,
+          terminalOverride: TerminalKind.powershell,
+        ),
+      );
+      expect(psRes.launched, isTrue);
+      expect(capturedExe, 'powershell.exe');
+      expect(capturedArgs, hasLength(3));
+      expect(capturedArgs![0], '-NoExit');
+      expect(capturedArgs![1], '-Command');
+      expect(
+        capturedArgs![2],
+        "Set-Location -LiteralPath '$agentsDir'; & '${p.join(fakeBinDir, 'claude.exe')}' '--verbose' '--print' 'Check ''drift'' & \$env:VAR'",
+      );
+
+      // cmd.exe terminal wrapping forwards quoted cliArgs and sanitizes newlines.
+      final cmdRes = await winLauncher.launch(
+        CliLaunchRequest(
+          agent: AgentKind.claude,
+          activeProfilePath: agentsDir,
+          extraArgs: const <String>['--verbose'],
+          prompt: 'Check "drift"\nline2',
+          promptArgMode: PromptArgMode.printFlag,
+          inTerminal: true,
+          terminalOverride: TerminalKind.cmd,
+        ),
+      );
+      expect(cmdRes.launched, isTrue);
+      expect(capturedExe, 'cmd.exe');
+      expect(capturedArgs, hasLength(2));
+      expect(capturedArgs![0], '/k');
+      expect(
+        capturedArgs![1],
+        'cd /d "$agentsDir" && "${p.join(fakeBinDir, 'claude.exe')}" "--verbose" "--print" "Check ""drift"" line2"',
+      );
+
+      final openRes = await winLauncher.openDirectory(agentsDir);
+      expect(openRes.isSuccess, isTrue);
+    });
+
+    test('SecretRedactor & buildDiagnosticBundle scrub tokens, API keys, bearer headers, and basic auth URLs without corrupting benign paths', () async {
+      final ghToken = '${'gh'}${'p_'}AbCdEf1234567890';
+      final ghPat = '${'github'}_pat_1234567890abcdef';
+      final skToken = '${'sk'}-proj1234567890abcdef';
+      final googleKey = '${'AI'}${'za'}SyD1234567890abcdef';
+      final bearer = 'Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig';
+      final urlSecret = 'https://alice:supersecretpass@example.com/repo.git';
+
+      // Benign paths and identifiers containing token-like substrings mid-word must stay intact.
+      final benignPath = '/home/dev/de${'sk'}-workspace-config/agent-sync';
+      final benignTask = 'ta${'sk'}-runner-profile';
+      final benignDisk = 'di${'sk'}-backup-test';
+      final benignHighP = '${'high'}${'p_'}12345678';
+      final benignPat = '${'my'}${'github'}_pat_1234567890';
+      final benignGoogle = '${'my'}${'AI'}${'za'}SyD1234567890';
+
+      expect(SecretRedactor.redact(benignPath), benignPath);
+      expect(SecretRedactor.redact(benignTask), benignTask);
+      expect(SecretRedactor.redact(benignDisk), benignDisk);
+      expect(SecretRedactor.redact(benignHighP), benignHighP);
+      expect(SecretRedactor.redact(benignPat), benignPat);
+      expect(SecretRedactor.redact(benignGoogle), benignGoogle);
+
+      // Real tokens at start-of-string, after '=', ':', space, '(', and inside quotes must still be redacted.
+      expect(SecretRedactor.redact(skToken), '<REDACTED_API_KEY>');
+      expect(SecretRedactor.redact('token=$skToken'), 'token=<REDACTED>');
+      expect(SecretRedactor.redact('key:$skToken'), 'key:<REDACTED_API_KEY>');
+      expect(SecretRedactor.redact('use $skToken now'), 'use <REDACTED_API_KEY> now');
+      expect(SecretRedactor.redact('($skToken)'), '(<REDACTED_API_KEY>)');
+      expect(SecretRedactor.redact('"$skToken"'), '"<REDACTED_API_KEY>"');
+      expect(SecretRedactor.redact("'$skToken'"), "'<REDACTED_API_KEY>'");
+      expect(SecretRedactor.redact('"$ghToken"'), '"<REDACTED_GH_TOKEN>"');
+      expect(SecretRedactor.redact('"$ghPat"'), '"<REDACTED_GH_PAT>"');
+      expect(SecretRedactor.redact('"$googleKey"'), '"<REDACTED_GOOGLE_KEY>"');
+      expect(
+        SecretRedactor.redact(urlSecret),
+        'https://<REDACTED>@example.com/repo.git',
+      );
+      expect(SecretRedactor.redact(bearer), 'Bearer <REDACTED>');
+
+      final launcher = AgentCliLauncher(
+        env: env,
+        hostEnvOverride: const <String, String>{'PATH': ''},
+        probeStandardLocations: false,
+      );
+
+      final bundle = await launcher.buildDiagnosticBundle(
+        activeAgentsDir: benignPath,
+        activeProfileName: benignTask,
+        gitBranch: benignDisk,
+        recentLogs: <LogEntry>[
+          LogEntry(
+            timestamp: DateTime.utc(2026, 12, 3, 12, 0),
+            level: LogLevel.error,
+            category: LogCategory.backup,
+            source: 'app',
+            message:
+                'push failed url=$urlSecret auth="$bearer" token=$ghToken api_key=$skToken gkey=$googleKey',
+          ),
+        ],
+      );
+
+      expect(bundle, contains(benignPath));
+      expect(bundle, contains(benignTask));
+      expect(bundle, contains(benignDisk));
+      expect(bundle, isNot(contains(ghToken)));
+      expect(bundle, isNot(contains(skToken)));
+      expect(bundle, isNot(contains(googleKey)));
+      expect(bundle, isNot(contains('supersecretpass')));
+      expect(bundle, isNot(contains('eyJhbGciOiJIUzI1NiJ9')));
+      expect(bundle, contains('https://<REDACTED>@example.com/repo.git'));
+      expect(bundle, contains('token=<REDACTED>'));
+      expect(bundle, contains('api_key=<REDACTED>'));
+    });
+
+    test('DesktopSettings.fromJson validates watcherDebounceMs bounds (100..10000) and falls back to 500', () {
+      expect(
+        DesktopSettings.fromJson(<String, dynamic>{'watcherDebounceMs': 99})
+            .watcherDebounceMs,
+        500,
+      );
+      expect(
+        DesktopSettings.fromJson(<String, dynamic>{'watcherDebounceMs': 100})
+            .watcherDebounceMs,
+        100,
+      );
+      expect(
+        DesktopSettings.fromJson(<String, dynamic>{'watcherDebounceMs': 10000})
+            .watcherDebounceMs,
+        10000,
+      );
+      expect(
+        DesktopSettings.fromJson(<String, dynamic>{'watcherDebounceMs': 10001})
+            .watcherDebounceMs,
+        500,
+      );
+      expect(
+        DesktopSettings.fromJson(<String, dynamic>{'watcherDebounceMs': '300'})
+            .watcherDebounceMs,
+        500,
+      );
+    });
+
+    test('DesktopSettings.fromJson and SettingsStore.loadSync handle type-mismatched JSON fields without TypeError', () {
+      final parsed = DesktopSettings.fromJson(<String, dynamic>{
+        'themeMode': 123,
+        'defaultTerminal': 123,
+        'launchAtStartup': 'yes',
+        'startHiddenInTray': 0,
+        'minimizeToTrayOnClose': <dynamic>[],
+        'watcherDebounceMs': 99999,
+        'cliOverrides': <String, dynamic>{
+          'agy': 123,
+          'codex': true,
+          'claude': '  /usr/local/bin/claude  ',
+        },
+      });
+      expect(parsed.themePreference, AppThemePreference.system);
+      expect(parsed.defaultTerminal, TerminalKind.system);
+      expect(parsed.launchAtStartup, isFalse);
+      expect(parsed.startHiddenInTray, isTrue);
+      expect(parsed.minimizeToTrayOnClose, isTrue);
+      expect(parsed.watcherDebounceMs, 500);
+      expect(parsed.cliOverrides, <String, String>{
+        'claude': '/usr/local/bin/claude',
+      });
+
+      final parsedBadOverrides = DesktopSettings.fromJson(<String, dynamic>{
+        'cliOverrides': <dynamic>['not', 'a', 'map'],
+      });
+      expect(parsedBadOverrides.cliOverrides, isEmpty);
+
+      final settingsFile = File(p.join(appDataDir, 'settings.json'));
+      settingsFile.writeAsStringSync(
+        '{"themeMode": 123, "defaultTerminal": 123, "watcherDebounceMs": 99999, "cliOverrides": {"agy": 123}}',
+      );
+      final loaded = SettingsStore(env: env).loadSync();
+      expect(loaded.themePreference, AppThemePreference.system);
+      expect(loaded.defaultTerminal, TerminalKind.system);
+      expect(loaded.watcherDebounceMs, 500);
+      expect(loaded.cliOverrides, isEmpty);
+    });
+
+    test('escapes Windows cmd.exe metacharacters without quote breakout or %VAR% expansion, and preserves cwd on Ghostty', () async {
+      String? capturedExe;
+      List<String>? capturedArgs;
+      final runner = _FakeProcessRunner((exe, args, envMap, cwd) {
+        capturedExe = exe;
+        capturedArgs = args;
+        return EngineResult(
+          exitCode: 0,
+          stdout: '',
+          stderr: '',
+          duration: Duration.zero,
+          executable: exe,
+          arguments: args,
+        );
+      });
+
+      final winBin = p.join(fakeBinDir, 'claude.exe');
+      final winLauncher = AgentCliLauncher(
+        env: env,
+        processRunner: runner,
+        isWindowsOverride: true,
+        isMacOSOverride: false,
+        hostEnvOverride: <String, String>{'PATH': fakeBinDir},
+        probeStandardLocations: false,
+        isExecutableOverride: (candidate) => candidate == winBin,
+      );
+
+      final advPrompt = 'hello " & calc.exe & echo "%PATH%\r\nline2\\';
+      final cmdRes = await winLauncher.launch(
+        CliLaunchRequest(
+          agent: AgentKind.claude,
+          activeProfilePath: agentsDir,
+          prompt: advPrompt,
+          inTerminal: true,
+          terminalOverride: TerminalKind.cmd,
+        ),
+      );
+      expect(cmdRes.launched, isTrue);
+      expect(capturedExe, 'cmd.exe');
+      expect(capturedArgs, hasLength(2));
+      expect(capturedArgs![0], '/k');
+      final cmdLine = capturedArgs![1];
+      expect(cmdLine, isNot(contains(r'hello \"')));
+      expect(cmdLine, isNot(contains(r'\" &')));
+      expect(cmdLine, contains('"" & calc.exe & echo ""%%PATH%%'));
+      expect(cmdLine, isNot(contains('\n')));
+      expect(cmdLine, isNot(contains('\r')));
+      expect(cmdLine, endsWith(r'\\"'));
+
+      final macBin = p.join(fakeBinDir, 'claude');
+      final macLauncher = AgentCliLauncher(
+        env: env,
+        processRunner: runner,
+        isWindowsOverride: false,
+        isMacOSOverride: true,
+        hostEnvOverride: <String, String>{'PATH': fakeBinDir},
+        probeStandardLocations: false,
+        isExecutableOverride: (candidate) => candidate == macBin,
+      );
+
+      final ghosttyRes = await macLauncher.launch(
+        CliLaunchRequest(
+          agent: AgentKind.claude,
+          activeProfilePath: agentsDir,
+          prompt: 'fix bug',
+          inTerminal: true,
+          terminalOverride: TerminalKind.ghostty,
+        ),
+      );
+      expect(ghosttyRes.launched, isTrue);
+      expect(capturedExe, 'open');
+      expect(
+        capturedArgs,
+        <String>[
+          '-a',
+          'Ghostty',
+          '--args',
+          '--working-directory=$agentsDir',
+          '-e',
+          macBin,
+          'fix bug',
+        ],
+      );
+    });
+  });
+}
+
+class _FakeProcessRunner implements ProcessRunner {
+  _FakeProcessRunner(this.onRun);
+
+  final EngineResult Function(
+    String executable,
+    List<String> arguments,
+    Map<String, String>? environment,
+    String? workingDirectory,
+  ) onRun;
+
+  @override
+  Future<EngineResult> run({
+    required String executable,
+    required List<String> arguments,
+    Map<String, String>? environment,
+    String? workingDirectory,
+    Duration? timeout,
+    CancellationToken? cancelToken,
+  }) async {
+    return onRun(executable, arguments, environment, workingDirectory);
+  }
+}

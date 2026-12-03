@@ -4,6 +4,8 @@
 
 面向 **Antigravity (AGY)**、**Claude Code**、**Codex**、**Cursor** 和 **OpenCode** 的单源跨平台同步与护栏工具：一份配置同步 5 个编码助手的全局指令、模块化规则、Skills、只读子代理与生命周期 Hooks。支持 **macOS / Linux / WSL2 / Windows**，核心同步与校验**零 Python / Node.js / jq 依赖**。
 
+macOS、Windows 和 Linux 桌面端提供同步面板、配置切换和备份。详见[桌面端运行与验证指南](desktop/README.md)。
+
 ## 核心设计：工具引擎与个人数据解耦
 
 - **工具引擎（`agent-sync`）**：安装在 `~/.local/share/agent-sync`，只包含 CLI、同步脚本、Hook 引擎与可选模板；升级引擎零冲突。

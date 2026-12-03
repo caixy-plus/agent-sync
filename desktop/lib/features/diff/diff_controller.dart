@@ -1,0 +1,236 @@
+import 'package:agent_sync_core/agent_sync_core.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
+
+import '../../app/providers/core_providers.dart';
+import '../../app/providers/workspace_providers.dart';
+
+class DiffPageState {
+  const DiffPageState({
+    this.selectedDriftId,
+    this.searchQuery = '',
+    this.selectedFocus = HandoffTaskFocus.reconcileDiffAndSkills,
+    this.customNote = '',
+    this.editedPrompt,
+    this.isRescanning = false,
+    this.launchingAgent,
+    this.lastError,
+  });
+
+  final String? selectedDriftId;
+  final String searchQuery;
+  final HandoffTaskFocus selectedFocus;
+  final String customNote;
+  final String? editedPrompt;
+  final bool isRescanning;
+  final AgentKind? launchingAgent;
+  final String? lastError;
+
+  DiffPageState copyWith({
+    String? selectedDriftId,
+    bool clearSelectedDriftId = false,
+    String? searchQuery,
+    HandoffTaskFocus? selectedFocus,
+    String? customNote,
+    String? editedPrompt,
+    bool clearEditedPrompt = false,
+    bool? isRescanning,
+    AgentKind? launchingAgent,
+    bool clearLaunchingAgent = false,
+    String? lastError,
+    bool clearLastError = false,
+  }) {
+    return DiffPageState(
+      selectedDriftId: clearSelectedDriftId
+          ? null
+          : (selectedDriftId ?? this.selectedDriftId),
+      searchQuery: searchQuery ?? this.searchQuery,
+      selectedFocus: selectedFocus ?? this.selectedFocus,
+      customNote: customNote ?? this.customNote,
+      editedPrompt:
+          clearEditedPrompt ? null : (editedPrompt ?? this.editedPrompt),
+      isRescanning: isRescanning ?? this.isRescanning,
+      launchingAgent:
+          clearLaunchingAgent ? null : (launchingAgent ?? this.launchingAgent),
+      lastError: clearLastError ? null : (lastError ?? this.lastError),
+    );
+  }
+}
+
+/// Coordinates read-only diff selection, search filtering, and AI handoff
+/// prompt generation/delegation. Never invokes `--adopt` or mutates SSOT.
+class DiffController extends Notifier<DiffPageState> {
+  bool _disposed = false;
+
+  @override
+  DiffPageState build() {
+    _disposed = false;
+    ref.onDispose(() => _disposed = true);
+    ref.watch(
+      workspaceControllerProvider.select(
+        (WorkspaceSnapshot s) => s.activeProfile?.path,
+      ),
+    );
+    return const DiffPageState();
+  }
+
+  Future<void> rescan() async {
+    if (_disposed || state.isRescanning) return;
+    state = state.copyWith(isRescanning: true, clearLastError: true);
+    try {
+      await ref.read(workspaceControllerProvider.notifier).refreshSnapshotOnly();
+    } catch (err) {
+      if (_disposed) return;
+      state = state.copyWith(lastError: '重新扫描差异失败：$err');
+    } finally {
+      if (!_disposed) {
+        state = state.copyWith(isRescanning: false);
+      }
+    }
+  }
+
+  void selectDrift(String? driftId) {
+    state = state.copyWith(selectedDriftId: driftId);
+  }
+
+  void setSearchQuery(String query) {
+    state = state.copyWith(searchQuery: query);
+  }
+
+  void setFocus(HandoffTaskFocus focus) {
+    if (state.selectedFocus == focus) return;
+    state = state.copyWith(
+      selectedFocus: focus,
+      clearEditedPrompt: true,
+    );
+  }
+
+  void setCustomNote(String note) {
+    if (state.customNote == note) return;
+    state = state.copyWith(
+      customNote: note,
+      clearEditedPrompt: true,
+    );
+  }
+
+  void setEditedPrompt(String value) {
+    state = state.copyWith(editedPrompt: value);
+  }
+
+  void resetPrompt() {
+    state = state.copyWith(clearEditedPrompt: true);
+  }
+
+  void clearError() {
+    state = state.copyWith(clearLastError: true);
+  }
+
+  HandoffPromptResult buildPrompt(WorkspaceSnapshot snapshot) {
+    final active = snapshot.activeProfile;
+    final builder = ref.read(agentHandoffPromptBuilderProvider);
+    final env = ref.read(envContextProvider);
+    return builder.build(
+      activeProfilePath: active?.path ?? env.defaultAgentsDir,
+      activeProfileName: active?.name,
+      gitBranch: snapshot.activeGitStatus?.currentBranch,
+      diffOverview: snapshot.diffOverview,
+      budgetMetrics: snapshot.budgetMetrics,
+      doctorReport: snapshot.lastDoctorReport,
+      agentStatuses: snapshot.agentStatuses,
+      focus: state.selectedFocus,
+      customNote: state.customNote,
+    );
+  }
+
+  String effectivePrompt(WorkspaceSnapshot snapshot) {
+    return state.editedPrompt ?? buildPrompt(snapshot).prompt;
+  }
+
+  List<DiffFile> filterDrifts(List<DiffFile> drifts) {
+    final q = state.searchQuery.trim().toLowerCase();
+    if (q.isEmpty) return drifts;
+    return drifts.where((DiffFile file) {
+      final hay =
+          '${file.agent.displayName} ${file.targetPath} ${file.canonicalPath} ${file.summary} ${file.driftKind.name}'
+              .toLowerCase();
+      return hay.contains(q);
+    }).toList();
+  }
+
+  DiffFile? resolveSelectedDrift(List<DiffFile> drifts) {
+    if (drifts.isEmpty) return null;
+    if (state.selectedDriftId != null) {
+      for (final d in drifts) {
+        if (d.id == state.selectedDriftId) return d;
+      }
+    }
+    return drifts.first;
+  }
+
+  Future<EngineResult> openUnmanagedSkillDir(String path) {
+    return ref.read(desktopOpenerProvider).openDirectory(path);
+  }
+
+  Future<EngineResult> openFileReadOnly(String path) {
+    return ref.read(desktopOpenerProvider).openFile(path);
+  }
+
+  Future<CliLaunchResult?> launchHandoff(AgentKind agent) async {
+    if (_disposed) return null;
+    final snapshot = ref.read(workspaceControllerProvider);
+    final active = snapshot.activeProfile;
+    if (active == null) {
+      state = state.copyWith(lastError: '当前没有已激活的配置套目录，无法启动智能体 CLI。');
+      return null;
+    }
+
+    final prompt = effectivePrompt(snapshot);
+    state = state.copyWith(launchingAgent: agent, clearLastError: true);
+    try {
+      final launcher = ref.read(agentCliLauncherProvider);
+      final result = await launcher.launch(
+        CliLaunchRequest(
+          agent: agent,
+          activeProfilePath: active.path,
+          prompt: prompt,
+          inTerminal: true,
+        ),
+      );
+      if (_disposed) return result;
+      if (!result.launched) {
+        state = state.copyWith(
+          lastError: result.errorMessage ?? '启动 ${agent.displayName} 失败。',
+        );
+      }
+      return result;
+    } catch (err) {
+      if (!_disposed) {
+        state = state.copyWith(lastError: '启动 ${agent.displayName} 异常：$err');
+      }
+      return null;
+    } finally {
+      if (!_disposed) {
+        state = state.copyWith(clearLaunchingAgent: true);
+      }
+    }
+  }
+}
+
+final diffControllerProvider =
+    NotifierProvider<DiffController, DiffPageState>(DiffController.new);
+
+/// Abbreviates [homeDir] prefix to `~` purely for visual display while callers
+/// still copy the unredacted absolute path on clipboard actions.
+String abbreviateHomePath(String rawPath, String homeDir) {
+  if (rawPath.trim().isEmpty || homeDir.trim().isEmpty) return rawPath;
+  final normPath = p.normalize(rawPath);
+  final normHome = p.normalize(homeDir);
+  if (normPath == normHome) return '~';
+  if (normPath.startsWith('$normHome/')) {
+    return '~${normPath.substring(normHome.length)}';
+  }
+  if (normPath.startsWith('$normHome\\')) {
+    return '~${normPath.substring(normHome.length)}';
+  }
+  return rawPath;
+}

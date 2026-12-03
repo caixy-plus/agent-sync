@@ -1,0 +1,619 @@
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+
+import '../engine/process_runner.dart';
+import '../env/env_context.dart';
+import '../models/agent_target_models.dart';
+import '../models/budget_models.dart';
+import '../models/engine_models.dart';
+import '../models/enums.dart';
+import '../models/launcher_models.dart';
+import '../models/log_models.dart';
+import 'secret_redactor.dart';
+import 'settings_store.dart';
+
+/// Probes AI CLI binaries (`agy`, `claude`, `opencode`, `codex`, `cursor`),
+/// manages `<appDataDir>/settings.json`, launches CLIs in `cwd = activeProfile`,
+/// and builds redacted diagnostic bundles.
+class AgentCliLauncher {
+  AgentCliLauncher({
+    required this.env,
+    ProcessRunner? processRunner,
+    SettingsStore? settingsStore,
+    bool? isWindowsOverride,
+    bool? isMacOSOverride,
+    Map<String, String>? hostEnvOverride,
+    this.probeStandardLocations = true,
+    this.standardSearchDirsOverride,
+    bool Function(String path)? isExecutableOverride,
+  })  : _runner = processRunner ?? const DartIoProcessRunner(),
+        _isWindows = isWindowsOverride ?? Platform.isWindows,
+        _isMacOS = isMacOSOverride ?? Platform.isMacOS,
+        _hostEnv = hostEnvOverride ?? Platform.environment,
+        _isExecutableOverride = isExecutableOverride,
+        _settingsStore = settingsStore ??
+            SettingsStore(env: env, isWindowsOverride: isWindowsOverride);
+
+  final EnvContext env;
+  final ProcessRunner _runner;
+  final SettingsStore _settingsStore;
+  final bool _isWindows;
+  final bool _isMacOS;
+  final Map<String, String> _hostEnv;
+  final bool probeStandardLocations;
+  final List<String>? standardSearchDirsOverride;
+  final bool Function(String path)? _isExecutableOverride;
+
+  p.Context _contextForPath(String path) {
+    if (_isWindows && (path.contains('\\') || RegExp(r'^[A-Za-z]:').hasMatch(path))) {
+      return p.windows;
+    }
+    return p.context;
+  }
+
+  Future<DesktopSettings> loadSettings() => _settingsStore.load();
+
+  Future<void> saveSettings(DesktopSettings settings) =>
+      _settingsStore.save(settings);
+
+  /// Probes all 5 supported coding agent CLIs in canonical order.
+  Future<List<CliProbeStatus>> probeAll({
+    DesktopSettings? settings,
+    bool probeVersions = false,
+  }) async {
+    final resolvedSettings = settings ?? await loadSettings();
+    final results = <CliProbeStatus>[];
+    for (final agent in AgentKind.values) {
+      results.add(
+        await probeAgent(
+          agent,
+          settings: resolvedSettings,
+          probeVersion: probeVersions,
+        ),
+      );
+    }
+    return List<CliProbeStatus>.unmodifiable(results);
+  }
+
+  /// Probes a single [agent] binary across `cliOverrides`, `PATH`, and optional
+  /// platform standard install locations.
+  Future<CliProbeStatus> probeAgent(
+    AgentKind agent, {
+    DesktopSettings? settings,
+    bool probeVersion = false,
+  }) async {
+    final resolvedSettings = settings ?? await loadSettings();
+    final command = agent.cliCommand;
+    final override = resolvedSettings.cliOverrides[command]?.trim();
+
+    if (override != null && override.isNotEmpty) {
+      final normalizedOverride = _contextForPath(override).normalize(override);
+      if (_isExecutableFile(normalizedOverride)) {
+        final version = probeVersion
+            ? await _probeVersion(normalizedOverride)
+            : null;
+        return CliProbeStatus(
+          agent: agent,
+          command: command,
+          isAvailable: true,
+          resolvedPath: normalizedOverride,
+          isCustomOverride: true,
+          overridePath: normalizedOverride,
+          version: version,
+        );
+      }
+      return CliProbeStatus(
+        agent: agent,
+        command: command,
+        isAvailable: false,
+        isCustomOverride: true,
+        overridePath: normalizedOverride,
+        overrideError:
+            'Custom path does not exist or is not executable: $normalizedOverride',
+      );
+    }
+
+    final resolved = _findInPathOrStandardLocations(agent);
+    if (resolved == null) {
+      return CliProbeStatus(
+        agent: agent,
+        command: command,
+        isAvailable: false,
+      );
+    }
+
+    final version = probeVersion ? await _probeVersion(resolved) : null;
+    return CliProbeStatus(
+      agent: agent,
+      command: command,
+      isAvailable: true,
+      resolvedPath: resolved,
+      version: version,
+    );
+  }
+
+  /// Launches an AI CLI inside `cwd = request.activeProfilePath` with
+  /// `env.childEnv(agentsDir: request.activeProfilePath)`.
+  Future<CliLaunchResult> launch(
+    CliLaunchRequest request, {
+    DesktopSettings? settings,
+  }) async {
+    final resolvedSettings = settings ?? await loadSettings();
+    final childEnv = env.childEnv(
+      agentsDir: request.activeProfilePath,
+      isWindowsOverride: _isWindows,
+    );
+
+    if (!Directory(request.activeProfilePath).existsSync()) {
+      return CliLaunchResult(
+        agent: request.agent,
+        launched: false,
+        executable: request.agent.cliCommand,
+        arguments: const <String>[],
+        workingDirectory: request.activeProfilePath,
+        environment: childEnv,
+        errorMessage:
+            'Active profile directory does not exist: ${request.activeProfilePath}',
+      );
+    }
+
+    final probe = await probeAgent(
+      request.agent,
+      settings: resolvedSettings,
+      probeVersion: false,
+    );
+    if (!probe.isAvailable || probe.resolvedPath == null) {
+      return CliLaunchResult(
+        agent: request.agent,
+        launched: false,
+        executable: request.agent.cliCommand,
+        arguments: const <String>[],
+        workingDirectory: request.activeProfilePath,
+        environment: childEnv,
+        errorMessage: probe.overrideError ??
+            'CLI "${request.agent.cliCommand}" not found on PATH.',
+      );
+    }
+
+    final cliExe = probe.resolvedPath!;
+    final cliArgs = <String>[
+      ...request.extraArgs,
+      if (request.prompt != null && request.prompt!.trim().isNotEmpty)
+        ...switch (request.promptArgMode) {
+          PromptArgMode.positional => <String>[request.prompt!],
+          PromptArgMode.printFlag => <String>['--print', request.prompt!],
+        },
+    ];
+
+    final terminal = request.terminalOverride ?? resolvedSettings.defaultTerminal;
+    final (launchExe, launchArgs) = request.inTerminal
+        ? _wrapInTerminal(
+            terminal: terminal,
+            cliExe: cliExe,
+            cliArgs: cliArgs,
+            cwd: request.activeProfilePath,
+          )
+        : (cliExe, cliArgs);
+
+    final result = await _runner.run(
+      executable: launchExe,
+      arguments: launchArgs,
+      workingDirectory: request.activeProfilePath,
+      environment: childEnv,
+      timeout: const Duration(seconds: 30),
+    );
+
+    return CliLaunchResult(
+      agent: request.agent,
+      launched: result.isSuccess,
+      executable: launchExe,
+      arguments: List<String>.unmodifiable(launchArgs),
+      workingDirectory: request.activeProfilePath,
+      environment: Map<String, String>.unmodifiable(childEnv),
+      engineResult: result,
+      errorMessage: result.isSuccess ? null : result.combinedOutput,
+    );
+  }
+
+  /// Opens [path] in the native file manager.
+  Future<EngineResult> openDirectory(String path) async {
+    final normalized = p.normalize(path);
+    final executable = _isWindows
+        ? 'explorer.exe'
+        : (_isMacOS ? 'open' : 'xdg-open');
+    final result = await _runner.run(
+      executable: executable,
+      arguments: <String>[normalized],
+      environment: env.childEnv(
+        agentsDir: env.defaultAgentsDir,
+        isWindowsOverride: _isWindows,
+      ),
+      timeout: const Duration(seconds: 10),
+    );
+    if (_isWindows &&
+        result.exitCode == 1 &&
+        Directory(normalized).existsSync() &&
+        !result.timedOut &&
+        !result.cancelled) {
+      return EngineResult(
+        exitCode: 0,
+        stdout: result.stdout,
+        stderr: result.stderr,
+        duration: result.duration,
+        executable: result.executable,
+        arguments: result.arguments,
+      );
+    }
+    return result;
+  }
+
+  /// Builds a copyable diagnostic summary redacted through [SecretRedactor].
+  Future<String> buildDiagnosticBundle({
+    required String activeAgentsDir,
+    String? activeProfileName,
+    String? gitBranch,
+    DoctorReport? doctorReport,
+    BudgetMetrics? budgetMetrics,
+    List<AgentTargetStatus>? agentStatuses,
+    List<CliProbeStatus>? cliStatuses,
+    List<LogEntry> recentLogs = const <LogEntry>[],
+    String? appVersion,
+  }) async {
+    final probed = cliStatuses ?? await probeAll();
+    final buf = StringBuffer()
+      ..writeln('=== agent-sync Diagnostic Bundle ===')
+      ..writeln('App Version: ${appVersion ?? 'unknown'}')
+      ..writeln(
+        'Platform: ${_isWindows ? 'windows' : (_isMacOS ? 'macos' : Platform.operatingSystem)}',
+      )
+      ..writeln('Active Profile: ${activeProfileName ?? '(none)'}')
+      ..writeln('Active AGENTS_DIR: $activeAgentsDir')
+      ..writeln('Git Branch: ${gitBranch ?? '(none)'}')
+      ..writeln('App Data Dir: ${env.appDataDir}')
+      ..writeln('Tool Dir: ${env.toolDir}')
+      ..writeln();
+
+    buf.writeln('--- AI CLI Probes ---');
+    for (final cli in probed) {
+      final status = cli.isAvailable ? 'available' : 'missing';
+      final pathInfo = cli.resolvedPath ?? cli.overrideError ?? '-';
+      final ver = cli.version != null ? ' (${cli.version})' : '';
+      buf.writeln('- ${cli.command}: $status [$pathInfo]$ver');
+    }
+    buf.writeln();
+
+    if (budgetMetrics != null) {
+      buf.writeln('--- 3D Instruction Budget ---');
+      buf.writeln('Overall Status: ${budgetMetrics.overallStatus.name}');
+      if (budgetMetrics.primaryFile != null) {
+        final pf = budgetMetrics.primaryFile!;
+        buf.writeln(
+          '- Primary: ${pf.lines}/${pf.maxLines} lines, ${pf.bytes}/${pf.maxBytes} bytes, max line ${pf.maxLineChars}/${pf.maxAllowedLineChars} chars',
+        );
+      }
+      buf.writeln(
+        '- Rules Total: ${budgetMetrics.rulesTotalBytes}/${budgetMetrics.rulesTotalCapBytes} bytes (${budgetMetrics.ruleFiles.length} files)',
+      );
+      if (budgetMetrics.violations.isNotEmpty) {
+        for (final v in budgetMetrics.violations) {
+          buf.writeln('  ! $v');
+        }
+      }
+      buf.writeln();
+    }
+
+    if (agentStatuses != null && agentStatuses.isNotEmpty) {
+      buf.writeln('--- Agent Sync Targets ---');
+      for (final st in agentStatuses) {
+        buf.writeln(
+          '- ${st.displayName}: ${st.health.name} (${st.instructionState.name}) | ${st.summaryLine}',
+        );
+        for (final issue in st.issues) {
+          buf.writeln('  ! $issue');
+        }
+      }
+      buf.writeln();
+    }
+
+    if (doctorReport != null) {
+      buf.writeln('--- Doctor Summary ---');
+      buf.writeln(
+        'OK: ${doctorReport.okCount}, WARN: ${doctorReport.warningCount}, FAIL: ${doctorReport.failureCount}',
+      );
+      for (final item in doctorReport.items) {
+        if (item.status != DoctorItemStatus.ok) {
+          buf.writeln('- [${item.status.name.toUpperCase()}] ${item.section}: ${item.message}');
+        }
+      }
+      buf.writeln();
+    }
+
+    if (recentLogs.isNotEmpty) {
+      buf.writeln('--- Recent Logs (${recentLogs.length}) ---');
+      for (final entry in recentLogs) {
+        buf.writeln(
+          '[${entry.timestamp.toUtc().toIso8601String()}] [${entry.level.name.toUpperCase()}] [${entry.category.name}] ${entry.message}',
+        );
+      }
+    }
+
+    return SecretRedactor.redact(buf.toString().trimRight());
+  }
+
+  String? _findInPathOrStandardLocations(AgentKind agent) {
+    final cmd = agent.cliCommand;
+    final candidates = <String>[];
+
+    final pathEnv = _hostEnv['PATH'] ?? _hostEnv['Path'] ?? '';
+    final sep = _isWindows ? ';' : ':';
+    for (final dir in pathEnv.split(sep)) {
+      final trimmed = dir.trim();
+      if (trimmed.isNotEmpty) {
+        candidates.add(trimmed);
+      }
+    }
+
+    if (probeStandardLocations) {
+      if (standardSearchDirsOverride != null) {
+        candidates.addAll(standardSearchDirsOverride!);
+      } else {
+        candidates.addAll(_defaultStandardDirs());
+      }
+    }
+
+    final exts = _executableExtensions(cmd);
+    for (final dir in candidates) {
+      final dirCtx = _contextForPath(dir);
+      for (final fileName in exts) {
+        final candidate = dirCtx.join(dir, fileName);
+        if (_isExecutableFile(candidate)) {
+          return dirCtx.normalize(candidate);
+        }
+      }
+    }
+
+    if (probeStandardLocations && standardSearchDirsOverride == null) {
+      for (final bundlePath in _defaultMacAppBundleBinaries(agent)) {
+        if (_isExecutableFile(bundlePath)) {
+          return _contextForPath(bundlePath).normalize(bundlePath);
+        }
+      }
+    }
+
+    return null;
+  }
+
+  List<String> _executableExtensions(String cmd) {
+    if (!_isWindows) return <String>[cmd];
+    if (cmd.contains('.')) return <String>[cmd];
+    final pathExtRaw = _hostEnv['PATHEXT'] ?? '.COM;.EXE;.BAT;.CMD';
+    final exts = pathExtRaw
+        .split(';')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    return <String>[
+      for (final ext in exts) '$cmd${ext.toLowerCase()}',
+      for (final ext in exts) '$cmd${ext.toUpperCase()}',
+    ];
+  }
+
+  List<String> _defaultStandardDirs() {
+    if (_isWindows) {
+      final localAppData = _hostEnv['LOCALAPPDATA'];
+      final appData = _hostEnv['APPDATA'];
+      return <String>[
+        if (localAppData != null && localAppData.isNotEmpty)
+          p.windows.join(
+            localAppData,
+            'Programs',
+            'cursor',
+            'resources',
+            'app',
+            'bin',
+          ),
+        if (appData != null && appData.isNotEmpty)
+          p.windows.join(appData, 'npm'),
+        p.join(env.homeDir, '.local', 'bin'),
+      ];
+    }
+
+    return <String>[
+      '/opt/homebrew/bin',
+      '/usr/local/bin',
+      p.join(env.homeDir, '.local', 'bin'),
+      p.join(env.homeDir, '.npm-global', 'bin'),
+      p.join(env.homeDir, '.bun', 'bin'),
+    ];
+  }
+
+  List<String> _defaultMacAppBundleBinaries(AgentKind agent) {
+    if (!_isMacOS) return const <String>[];
+    return switch (agent) {
+      AgentKind.agy => const <String>[
+          '/Applications/Antigravity.app/Contents/Resources/app/bin/agy',
+          '/Applications/Antigravity.app/Contents/MacOS/agy',
+        ],
+      AgentKind.cursor => const <String>[
+          '/Applications/Cursor.app/Contents/Resources/app/bin/cursor',
+        ],
+      _ => const <String>[],
+    };
+  }
+
+  bool _isExecutableFile(String path) {
+    if (_isExecutableOverride != null) {
+      return _isExecutableOverride(path);
+    }
+    final type = FileSystemEntity.typeSync(path, followLinks: true);
+    if (type != FileSystemEntityType.file) return false;
+    if (_isWindows) return true;
+    try {
+      final mode = File(path).statSync().mode;
+      return (mode & 0x49) != 0;
+    } on FileSystemException {
+      return false;
+    }
+  }
+
+  Future<String?> _probeVersion(String resolvedPath) async {
+    try {
+      final res = await _runner.run(
+        executable: resolvedPath,
+        arguments: const <String>['--version'],
+        environment: _hostEnv,
+        timeout: const Duration(seconds: 3),
+      );
+      if (!res.isSuccess) return null;
+      final firstLine = res.stdout
+          .replaceAll('\r', '')
+          .split('\n')
+          .map((l) => l.trim())
+          .firstWhere((l) => l.isNotEmpty, orElse: () => '');
+      return firstLine.isEmpty ? null : firstLine;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  (String, List<String>) _wrapInTerminal({
+    required TerminalKind terminal,
+    required String cliExe,
+    required List<String> cliArgs,
+    required String cwd,
+  }) {
+    final fullCmd =
+        <String>[cliExe, ...cliArgs].map(_shellQuotePosix).join(' ');
+    final script = 'cd ${_shellQuotePosix(cwd)} && $fullCmd';
+
+    if (_isWindows) {
+      switch (terminal) {
+        case TerminalKind.windowsTerminal:
+          return ('wt.exe', <String>['-d', cwd, cliExe, ...cliArgs]);
+        case TerminalKind.powershell:
+          final psArgs = cliArgs.isEmpty
+              ? ''
+              : ' ${cliArgs.map(_quotePowerShell).join(' ')}';
+          return (
+            'powershell.exe',
+            <String>[
+              '-NoExit',
+              '-Command',
+              'Set-Location -LiteralPath ${_quotePowerShell(cwd)}; & ${_quotePowerShell(cliExe)}$psArgs',
+            ],
+          );
+        case TerminalKind.cmd:
+        case TerminalKind.system:
+        default:
+          final cmdArgs =
+              cliArgs.isEmpty ? '' : ' ${cliArgs.map(_quoteCmd).join(' ')}';
+          return (
+            'cmd.exe',
+            <String>[
+              '/k',
+              'cd /d ${_quoteCmd(cwd)} && ${_quoteCmd(cliExe)}$cmdArgs',
+            ],
+          );
+      }
+    }
+
+    if (_isMacOS) {
+      switch (terminal) {
+        case TerminalKind.iterm2:
+          return (
+            'osascript',
+            <String>[
+              '-e',
+              'tell application "iTerm" to create window with default profile command "${_appleScriptEscape(script)}"',
+            ],
+          );
+        case TerminalKind.warp:
+          // Warp does not support passing arbitrary CLI commands/args via
+          // `open -a Warp --args` or `warp://` without ~/.warp launch configs;
+          // open the profile working directory directly.
+          return ('open', <String>['-a', 'Warp', cwd]);
+        case TerminalKind.ghostty:
+          return (
+            'open',
+            <String>[
+              '-a',
+              'Ghostty',
+              '--args',
+              '--working-directory=$cwd',
+              '-e',
+              cliExe,
+              ...cliArgs,
+            ],
+          );
+        case TerminalKind.terminalApp:
+        case TerminalKind.system:
+        default:
+          return (
+            'osascript',
+            <String>[
+              '-e',
+              'tell application "Terminal" to do script "${_appleScriptEscape(script)}"',
+            ],
+          );
+      }
+    }
+
+    if (Platform.isLinux) {
+      // The terminal process outlives the desktop command request.
+      return (
+        '/bin/sh',
+        <String>[
+          '-c',
+          r"""
+if command -v xdg-terminal-exec >/dev/null; then
+  xdg-terminal-exec "$@" </dev/null >/dev/null 2>&1 &
+elif command -v x-terminal-emulator >/dev/null; then
+  x-terminal-emulator -e "$@" </dev/null >/dev/null 2>&1 &
+else
+  printf '%s\n' 'No desktop terminal found. Install xdg-terminal-exec or x-terminal-emulator.' >&2
+  exit 127
+fi
+""",
+          'agent-sync',
+          cliExe,
+          ...cliArgs,
+        ],
+      );
+    }
+
+    return (cliExe, cliArgs);
+  }
+
+  static String _shellQuotePosix(String value) {
+    return "'${value.replaceAll("'", "'\\''")}'";
+  }
+
+  static String _quotePowerShell(String value) {
+    return "'${value.replaceAll("'", "''")}'";
+  }
+
+  static String _quoteCmd(String value) {
+    // Strip/replace control chars (`\r`, `\n`, `\x00`) that split commands,
+    // double `"` (`""`) so cmd.exe keeps quote parity (unlike `\"` which breaks
+    // out of quotes in cmd.exe), and escape `%` as `%%` to prevent `%VAR%`
+    // expansion. Also double trailing backslashes before closing `"` for
+    // Windows CommandLineToArgvW parity.
+    final normalized = value
+        .replaceAll('\r\n', ' ')
+        .replaceAll('\r', ' ')
+        .replaceAll('\n', ' ')
+        .replaceAll('\x00', '')
+        .replaceAll('"', '""')
+        .replaceAll('%', '%%');
+    final trailingBackslashes = RegExp(r'(\\+)$').firstMatch(normalized);
+    final escaped = trailingBackslashes == null
+        ? normalized
+        : '$normalized${trailingBackslashes.group(1)}';
+    return '"$escaped"';
+  }
+
+  static String _appleScriptEscape(String value) {
+    return value.replaceAll(r'\', r'\\').replaceAll('"', r'\"');
+  }
+}

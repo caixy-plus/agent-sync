@@ -1,0 +1,511 @@
+import 'dart:async';
+
+import 'package:agent_sync_core/agent_sync_core.dart';
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../app/navigation.dart';
+import '../../app/providers/workspace_providers.dart';
+import '../../app/theme/app_theme.dart';
+
+/// Main application frame matching `.pen` `m2oay` (`216px` left sidebar +
+/// `24px` padded canvas) with `840x560` overflow safeguards.
+class AppShell extends ConsumerStatefulWidget {
+  const AppShell({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  ConsumerState<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends ConsumerState<AppShell> {
+  bool _sidebarExpanded = true;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final isMacOS = Theme.of(context).platform == TargetPlatform.macOS;
+    final activeTab = ref.watch(navigationProvider);
+    final snapshot = ref.watch(workspaceControllerProvider);
+
+    return Scaffold(
+      backgroundColor: t.bgCanvas,
+      body: Stack(
+        fit: StackFit.expand,
+        children: <Widget>[
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              if (_sidebarExpanded)
+                _AppSidebar(activeTab: activeTab, snapshot: snapshot)
+              else
+                const SizedBox.shrink(),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.all(
+                    AppMetrics.outerPadding,
+                  ).copyWith(top: _sidebarExpanded ? null : 44),
+                  child: widget.child,
+                ),
+              ),
+            ],
+          ),
+          Positioned(
+            top: 2,
+            // On macOS the full-size content view starts behind the window buttons.
+            left: isMacOS ? 82 : 10,
+            child: IconButton(
+              tooltip: _sidebarExpanded ? '收起侧栏' : '展开侧栏',
+              icon: const Icon(CupertinoIcons.sidebar_left),
+              iconSize: 18,
+              style: IconButton.styleFrom(
+                foregroundColor: t.textSecondary,
+                fixedSize: const Size(32, 28),
+                minimumSize: Size.zero,
+                padding: EdgeInsets.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
+                ),
+              ),
+              onPressed: () {
+                setState(() => _sidebarExpanded = !_sidebarExpanded);
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AppSidebar extends ConsumerWidget {
+  const _AppSidebar({required this.activeTab, required this.snapshot});
+
+  final AppTab activeTab;
+  final WorkspaceSnapshot snapshot;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = context.tokens;
+
+    return Container(
+      width: AppMetrics.sidebarWidth,
+      decoration: BoxDecoration(
+        color: t.bgSidebar,
+        border: Border(right: BorderSide(color: t.borderSubtle)),
+      ),
+      // Keep the brand below the window controls and sidebar toggle.
+      padding: const EdgeInsets.fromLTRB(12, 36, 12, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          // 1. Brand Row
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+            child: Row(
+              children: <Widget>[
+                Container(
+                  width: 24,
+                  height: 24,
+                  decoration: BoxDecoration(
+                    color: t.accentPrimary,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: const Icon(Icons.sync, size: 13, color: Colors.white),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'agent-sync',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.sans(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: t.textPrimary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // 2. Active Profile + Branch Switcher Pill
+          _ProfileSwitcherPill(snapshot: snapshot),
+          const SizedBox(height: 14),
+
+          // 3. Scrollable Nav List
+          Expanded(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  for (final tab in AppTab.values) ...<Widget>[
+                    _SidebarNavItem(
+                      tab: tab,
+                      isActive: tab == activeTab,
+                      badgeCount: tab == AppTab.diff
+                          ? snapshot.diffBadgeCount
+                          : 0,
+                      onTap: () =>
+                          unawaited(navigateWithGuard(context, ref, tab)),
+                    ),
+                    const SizedBox(height: 4),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+
+          // 4. 3-line Sidebar Footer
+          _SidebarFooter(snapshot: snapshot),
+        ],
+      ),
+    );
+  }
+}
+
+class _ProfileSwitcherPill extends ConsumerWidget {
+  const _ProfileSwitcherPill({required this.snapshot});
+
+  final WorkspaceSnapshot snapshot;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = context.tokens;
+    final active = snapshot.activeProfile;
+    final git = snapshot.activeGitStatus;
+    final dotColor = switch (snapshot.overallHealth) {
+      HealthSeverity.healthy => t.statusHealthy,
+      HealthSeverity.syncing => t.statusSyncing,
+      HealthSeverity.warning => t.statusWarning,
+      HealthSeverity.error => t.statusError,
+    };
+
+    final branchLabel = git == null || !git.isGitRepo
+        ? '无 Git'
+        : git.detachedHead
+        ? 'detached'
+        : 'branch: ${git.currentBranch ?? 'main'}';
+
+    return PopupMenuButton<String>(
+      tooltip: '切换配置套或管理分支',
+      offset: const Offset(0, 44),
+      color: t.bgSurface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
+        side: BorderSide(color: t.borderSubtle),
+      ),
+      onSelected: (String value) async {
+        if (value == '__manage__') {
+          await navigateWithGuard(context, ref, AppTab.profiles);
+          return;
+        }
+        if (value == active?.id) return;
+        final canProceed = await confirmUnsavedChangesIfNeeded(context, ref);
+        if (!canProceed) return;
+        await ref
+            .read(workspaceControllerProvider.notifier)
+            .switchProfile(value);
+      },
+      itemBuilder: (BuildContext ctx) {
+        final profiles = snapshot.registry.profiles;
+        return <PopupMenuEntry<String>>[
+          for (final profile in profiles)
+            PopupMenuItem<String>(
+              value: profile.id,
+              child: Row(
+                children: <Widget>[
+                  Icon(
+                    profile.id == active?.id
+                        ? Icons.check
+                        : Icons.folder_outlined,
+                    size: 14,
+                    color: profile.id == active?.id
+                        ? t.accentPrimary
+                        : t.textMuted,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      profile.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.sans(
+                        fontSize: 12,
+                        fontWeight: profile.id == active?.id
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                        color: profile.id == active?.id
+                            ? t.accentPrimary
+                            : t.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          const PopupMenuDivider(),
+          PopupMenuItem<String>(
+            value: '__manage__',
+            child: Row(
+              children: <Widget>[
+                Icon(Icons.tune, size: 14, color: t.textSecondary),
+                const SizedBox(width: 8),
+                Text(
+                  '管理配置与分支...',
+                  style: t.sans(fontSize: 12, color: t.textPrimary),
+                ),
+              ],
+            ),
+          ),
+        ];
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: t.bgSurface,
+          borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
+          border: Border.all(color: t.borderSubtle),
+        ),
+        child: Row(
+          children: <Widget>[
+            Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(
+                color: dotColor,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    active?.name ?? '未选择配置套',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.sans(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: t.textPrimary,
+                    ),
+                  ),
+                  Text(
+                    branchLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.tabularMono(fontSize: 10, color: t.textMuted),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 4),
+            Icon(Icons.unfold_more, size: 14, color: t.textMuted),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SidebarNavItem extends StatefulWidget {
+  const _SidebarNavItem({
+    required this.tab,
+    required this.isActive,
+    required this.badgeCount,
+    required this.onTap,
+  });
+
+  final AppTab tab;
+  final bool isActive;
+  final int badgeCount;
+  final VoidCallback onTap;
+
+  @override
+  State<_SidebarNavItem> createState() => _SidebarNavItemState();
+}
+
+class _SidebarNavItemState extends State<_SidebarNavItem> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final bg = widget.isActive
+        ? t.bgSurface
+        : (_hovered ? t.bgMuted.withValues(alpha: 0.6) : Colors.transparent);
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 110),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
+            border: widget.isActive
+                ? Border.all(color: t.borderSubtle)
+                : Border.all(color: Colors.transparent),
+          ),
+          child: Row(
+            children: <Widget>[
+              Icon(
+                widget.tab.icon,
+                size: 15,
+                color: widget.isActive ? t.accentPrimary : t.textSecondary,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  widget.tab.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.sans(
+                    fontSize: 13,
+                    fontWeight: widget.isActive
+                        ? FontWeight.w600
+                        : FontWeight.w500,
+                    color: widget.isActive ? t.textPrimary : t.textSecondary,
+                  ),
+                ),
+              ),
+              if (widget.badgeCount > 0) ...<Widget>[
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: t.statusWarningTint,
+                    borderRadius: BorderRadius.circular(AppMetrics.pillRadius),
+                  ),
+                  child: Text(
+                    '${widget.badgeCount}',
+                    style: t.tabularMono(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      color: t.statusWarning,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SidebarFooter extends StatelessWidget {
+  const _SidebarFooter({required this.snapshot});
+
+  final WorkspaceSnapshot snapshot;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final watchDotColor = snapshot.isSyncing
+        ? t.statusSyncing
+        : (snapshot.isWatcherRunning ? t.statusHealthy : t.textMuted);
+    final watchText = snapshot.isSyncing
+        ? '正在同步配置...'
+        : (snapshot.isWatcherRunning ? '实时监听已开启' : '实时监听已暂停');
+
+    final lastSyncText = _formatLastSync(snapshot.lastSyncedAt);
+    final nextBackupText = _formatNextBackup(snapshot.backupSchedule);
+
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: t.bgSurface,
+        borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
+        border: Border.all(color: t.borderSubtle),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: watchDotColor,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  watchText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.sans(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    color: t.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          Text(
+            lastSyncText,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: t.tabularMono(fontSize: 10, color: t.textMuted),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            nextBackupText,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: t.tabularMono(fontSize: 10, color: t.textMuted),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static String _formatLastSync(DateTime? lastSyncedAt) {
+    if (lastSyncedAt == null) return '上次同步: 尚未同步';
+    final diff = DateTime.now().difference(lastSyncedAt);
+    if (diff.inSeconds < 60) return '上次同步: 刚刚';
+    if (diff.inMinutes < 60) return '上次同步: ${diff.inMinutes} 分钟前';
+    if (diff.inHours < 24) return '上次同步: ${diff.inHours} 小时前';
+    return '上次同步: ${diff.inDays} 天前';
+  }
+
+  static String _formatNextBackup(BackupScheduleState? schedule) {
+    if (schedule == null || !schedule.isActive || schedule.nextRunAt == null) {
+      return '定时备份: 未启用';
+    }
+    final local = schedule.nextRunAt!.toLocal();
+    final hh = local.hour.toString().padLeft(2, '0');
+    final mm = local.minute.toString().padLeft(2, '0');
+    final now = DateTime.now();
+    final isToday =
+        local.year == now.year &&
+        local.month == now.month &&
+        local.day == now.day;
+    final prefix = isToday ? '今日' : '${local.month}/${local.day}';
+    return '下次定时备份: $prefix $hh:$mm';
+  }
+}

@@ -17,6 +17,7 @@ Development constraints for maintaining `agent-sync` itself.
 ## Protected Tests & Hygiene Gates
 
 - `tests/test-cross-platform.sh` runs strictly in isolated temporary `HOME` directories (`--no-load`, `AGENTS_NO_NOTIFY=1`), never touching live `~/.agent-config/` or OS schedulers.
+- Keep desktop test input off the user's active desktop. Use headless tests, an isolated display, or app-targeted computer-use controls that leave the user's pointer and keyboard focus alone.
 - Never commit literal secret patterns (`ghp_...`, `sk-...`, `AIza...`); construct dummy test tokens dynamically in tests.
 - Run before proposing commits:
   ```bash

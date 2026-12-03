@@ -8,6 +8,8 @@ modular rules, skills, custom subagents, and lifecycle hooks across
 on **macOS**, **Linux**, **WSL2**, and **Windows** — with **zero Python, Node.js,
 or `jq` dependencies** for core shell sync.
 
+A native macOS, Windows, and Linux app provides a dashboard, profile switching, and backups. [Desktop setup and verification](desktop/README.md)
+
 ## Architecture: Engine vs. Personal Config
 
 `agent-sync` cleanly separates the **tool engine** from **your personal config data**:
