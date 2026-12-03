@@ -30,13 +30,7 @@ class _FailingTerminalProcessRunner extends E2ESyncProcessRunner {
     Duration timeout = const Duration(seconds: 60),
     CancellationToken? cancelToken,
   }) async {
-    final base = p.basename(executable).toLowerCase();
-    final isTerminal = base == 'osascript' ||
-        base == 'wt.exe' ||
-        base == 'cmd.exe' ||
-        base == 'powershell.exe' ||
-        (base == 'open' && arguments.contains('-a'));
-    if (isTerminal) {
+    if (E2ESyncProcessRunner.isTerminalWrapper(executable, arguments)) {
       return EngineResult(
         exitCode: 42,
         stdout: '',

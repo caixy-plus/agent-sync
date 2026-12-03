@@ -168,18 +168,18 @@ void main() {
         await tester.tap(codexPill);
         await pumpUntilSettled(tester);
 
-        final codexCalls = runner.calls.where(
-          (call) => call.args.any((String a) => a.contains('codex')),
+        final terminalCall = runner.calls.singleWhere(
+          (call) =>
+              E2ESyncProcessRunner.isTerminalWrapper(call.exe, call.args) &&
+              call.args.any((arg) => arg.contains('codex')),
         );
-        expect(codexCalls, isNotEmpty);
-        expect(
-          codexCalls.any(
-            (call) =>
-                call.args.any((String a) => a.contains(p.normalize(profile2))) &&
-                !call.args.any((String a) => a.contains(p.normalize(profile1))),
-          ),
-          isTrue,
-        );
+        expect(terminalCall.cwd, p.normalize(profile2));
+        expect(terminalCall.args.any((arg) => arg.contains(p.normalize(profile1))), isFalse);
+        if (Platform.isLinux) {
+          expect(terminalCall.args, contains(p.join(sandbox.binDir, 'codex')));
+        } else {
+          expect(terminalCall.args.any((arg) => arg.contains(p.normalize(profile2))), isTrue);
+        }
       },
     );
 
@@ -685,7 +685,7 @@ void main() {
         final handle = await pumpAgentSyncApp(tester, sandbox: sandbox);
 
         expect(handle.coordinator.status, TrayHealthStatus.warning);
-        expect(handle.trayBridge.lastIconPath, 'assets/icons/tray_warning.pdf');
+        expect(handle.trayBridge.lastIconPath, 'assets/icons/tray_warning.${Platform.isMacOS ? 'pdf' : 'ico'}');
         expect(handle.trayBridge.findMenuItem('open_diff'), isNotNull);
 
         handle.coordinator.onTrayMenuItemClick(

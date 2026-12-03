@@ -99,7 +99,7 @@ void main() {
         final sandbox = IsolatedWidgetSandbox.create(seedWorkspace: true);
         addTearDown(sandbox.dispose);
 
-        final fakeBin = p.join(sandbox.tempRoot.path, 'bin', 'claude');
+        final fakeBin = p.join(sandbox.tempRoot.path, 'bin', Platform.isWindows ? 'claude.cmd' : 'claude');
         Directory(p.dirname(fakeBin)).createSync(recursive: true);
         File(fakeBin).writeAsStringSync('#!/bin/sh\nexit 0\n');
 

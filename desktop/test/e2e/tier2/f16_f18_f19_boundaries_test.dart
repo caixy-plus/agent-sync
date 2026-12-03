@@ -79,7 +79,7 @@ void main() {
       expect(autoBridge.calls, isEmpty);
     });
 
-    test('E2E-T2-F16-02: watch install inside isolated HOME skips launchctl and writes only to sandbox LaunchAgents', () async {
+    test('E2E-T2-F16-02: watch install uses the platform backend without activating a live scheduler', () async {
       final sandbox = await IsolatedSandbox.create(prefix: 'e2e_t2_f16_02_');
       addTearDown(sandbox.verifyHostUntouchedAndDispose);
 
@@ -87,13 +87,21 @@ void main() {
 
       final installRes = await sandbox.runCli(<String>['watch', 'install']);
       expect(installRes.exitCode, 0, reason: '${installRes.stdout}\n${installRes.stderr}');
-      expect(installRes.stdout.toString(), contains('not loaded'));
-
+      final output = installRes.stdout.toString();
       if (Platform.isMacOS) {
+        expect(output, contains('not loaded'));
         final plist = File(
           p.join(sandbox.homeDir, 'Library', 'LaunchAgents', 'com.agent-sync.auto-sync.plist'),
         );
         expect(plist.existsSync(), isTrue);
+      } else if (Platform.isLinux) {
+        expect(output, contains('unit files written (--no-load or isolated HOME)'));
+        final units = p.join(sandbox.homeDir, '.config', 'systemd', 'user');
+        expect(File(p.join(units, 'agent-sync.path')).readAsStringSync(), contains('PathChanged='));
+        expect(File(p.join(units, 'agent-sync.service')).readAsStringSync(), contains(sandbox.agentsDir));
+        expect(Directory(p.join(units, 'default.target.wants')).existsSync(), isFalse);
+      } else if (Platform.isWindows) {
+        expect(output, contains('no separate OS file watcher needed'));
       }
     });
 

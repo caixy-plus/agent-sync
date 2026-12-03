@@ -126,7 +126,7 @@ void main() {
       expect(syncRes.isSuccess, isTrue, reason: syncRes.combinedOutput);
       final doctor = await engine.doctor(agentsDir: importedDir);
       expect(doctor.isHealthy, isTrue, reason: doctor.rawOutput);
-    });
+    }, timeout: Platform.isWindows ? const Timeout(Duration(minutes: 3)) : null);
 
     test('exportAllProfiles writes agent-sync-bundle.json and profiles/<slug>/ entries', () async {
       await engine.initConfig(

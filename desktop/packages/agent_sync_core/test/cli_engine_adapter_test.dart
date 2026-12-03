@@ -68,8 +68,10 @@ void main() {
 
     setUp(() {
       tempRoot = Directory.systemTemp.createTempSync('agent_sync_cli_mock_');
-      homeDir = p.join(tempRoot.path, 'home');
-      agentsDir = p.join(tempRoot.path, 'agents');
+      // The mocked shell uses POSIX separators, even on a Windows test host.
+      final root = tempRoot.path.replaceAll(Platform.pathSeparator, '/');
+      homeDir = p.posix.join(root, 'home');
+      agentsDir = p.posix.join(root, 'agents');
       Directory(p.join(agentsDir, 'skills')).createSync(recursive: true);
       Directory(p.join(agentsDir, 'global')).createSync(recursive: true);
       File(p.join(agentsDir, 'global', 'instructions.md'))
@@ -141,7 +143,7 @@ void main() {
       expect(runner.calls[1].arguments, <String>[
         '/sandbox/tool/bin/agent-sync',
         'check-skills',
-        p.join(agentsDir, 'skills'),
+        p.posix.join(agentsDir, 'skills'),
       ]);
       expect(runner.calls[2].arguments[1], 'check-links');
       for (final call in runner.calls) {
@@ -267,11 +269,15 @@ void main() {
 
   group('DartIoProcessRunner timeout & cancellation', () {
     const runner = DartIoProcessRunner();
+    final sleeper = Platform.isWindows ? 'powershell.exe' : '/bin/sleep';
+    final sleepArgs = Platform.isWindows
+        ? <String>['-NoProfile', '-Command', 'Start-Sleep -Seconds 5']
+        : <String>['5'];
 
     test('kills subprocess on timeout cleanly', () async {
       final res = await runner.run(
-        executable: '/bin/sleep',
-        arguments: const <String>['5'],
+        executable: sleeper,
+        arguments: sleepArgs,
         timeout: const Duration(milliseconds: 100),
       );
       expect(res.timedOut, isTrue);
@@ -285,8 +291,8 @@ void main() {
         token.cancel,
       );
       final res = await runner.run(
-        executable: '/bin/sleep',
-        arguments: const <String>['5'],
+        executable: sleeper,
+        arguments: sleepArgs,
         cancelToken: token,
       );
       expect(res.cancelled, isTrue);
@@ -350,7 +356,8 @@ void main() {
 
       // Backup dry-run before remote configured.
       final noRemotePreview = await adapter.backupDryRun(agentsDir: agentsDir);
-      expect(noRemotePreview.status, BackupStatus.noRemote);
+      expect(noRemotePreview.status, BackupStatus.noRemote,
+          reason: noRemotePreview.rawOutput);
 
       // Configure local bare remote & git identity strictly inside temp agentsDir.
       await Process.run('git', <String>['init', '--bare', bareRemoteDir]);
@@ -397,9 +404,15 @@ void main() {
 
       final watchStatus = await adapter.watchStatus(agentsDir: agentsDir);
       expect(watchStatus.installed, isTrue);
-      // Isolated HOME must never load into live launchd.
-      expect(watchStatus.loaded, isFalse);
-    });
+      if (Platform.isWindows) {
+        // Windows implements automatic sync in hooks, with no OS watcher.
+        expect(watchStatus.rawOutput, contains('PostToolUse'));
+        expect(watchStatus.loaded, isTrue);
+        expect(watchStatus.configPath, isNull);
+      } else {
+        expect(watchStatus.loaded, isFalse);
+      }
+    }, timeout: Platform.isWindows ? const Timeout(Duration(minutes: 3)) : null);
 
     test('checkAll validates rules/*.md in custom-named profile directories', () async {
       final customProfileDir = p.join(tempRoot.path, 'custom-profile');

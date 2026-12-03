@@ -130,8 +130,11 @@ class E2ESyncProcessRunner implements ProcessRunner {
     Map<String, String>? env,
   })>[];
 
-  static bool _isTerminalWrapper(String executable, List<String> arguments) {
+  static bool isTerminalWrapper(String executable, List<String> arguments) {
     final base = p.basename(executable).toLowerCase();
+    if (executable == '/bin/sh' && arguments.length >= 3) {
+      return arguments[0] == '-c' && arguments[2] == 'agent-sync';
+    }
     if (base == 'osascript' || base == 'wt.exe' || base == 'cmd.exe') {
       return true;
     }
@@ -162,7 +165,7 @@ class E2ESyncProcessRunner implements ProcessRunner {
       ));
     }
     if (interceptTerminalCommands &&
-        _isTerminalWrapper(executable, arguments)) {
+        isTerminalWrapper(executable, arguments)) {
       return EngineResult(
         exitCode: 0,
         stdout: '',

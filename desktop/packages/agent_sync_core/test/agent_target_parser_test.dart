@@ -23,7 +23,6 @@ void main() {
         defaultAgentsDirOverride: agentsDir,
         appDataDirOverride: p.join(tempRoot.path, 'state'),
         isIsolatedTestModeOverride: true,
-        isWindowsOverride: false,
       );
       adapter = CliEngineAdapter(env: env);
     });

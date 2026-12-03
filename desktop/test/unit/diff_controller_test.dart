@@ -81,7 +81,7 @@ void main() {
 
       final binDir = Directory(p.join(sandbox.tempRoot.path, 'bin'))
         ..createSync(recursive: true);
-      final fakeClaude = File(p.join(binDir.path, 'claude'))
+      final fakeClaude = File(p.join(binDir.path, Platform.isWindows ? 'claude.cmd' : 'claude'))
         ..writeAsStringSync('#!/bin/sh\nexit 0\n');
       if (!Platform.isWindows) {
         Process.runSync('chmod', <String>['+x', fakeClaude.path]);

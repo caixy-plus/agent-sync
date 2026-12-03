@@ -62,7 +62,8 @@ class IsolatedSandbox {
     await Directory(remotesPath).create(recursive: true);
     await Directory(binPath).create(recursive: true);
 
-    final gitConfigPath = p.join(rootPath, 'gitconfig');
+    // App-spawned Git processes use HOME while explicit fixture calls use GIT_CONFIG_GLOBAL.
+    final gitConfigPath = p.join(homePath, '.gitconfig');
     await File(gitConfigPath).writeAsString(
       '[user]\n'
       '\tname = E2E Test User\n'

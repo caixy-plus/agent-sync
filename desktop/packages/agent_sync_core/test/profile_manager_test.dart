@@ -618,7 +618,7 @@ void main() {
         p.normalize(codexLink.resolveSymbolicLinksSync()),
         expectedConsolidated,
       );
-    });
+    }, timeout: Platform.isWindows ? const Timeout(Duration(minutes: 3)) : null);
 
     test('switchProfile leaves activeProfileId unchanged when engine.sync fails', () async {
       await engine.initConfig(

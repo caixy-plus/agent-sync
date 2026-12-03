@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:agent_sync_core/agent_sync_core.dart';
@@ -74,11 +75,14 @@ void main() {
       final remoteLog = await sandbox.runGit(bareRemote, <String>[
         'log',
         '-1',
-        '--format=%s',
+        '--format=%s%n%ae',
         'main',
       ]);
       expect(remoteLog.exitCode, 0);
-      expect(remoteLog.stdout.toString().trim(), commitMsg);
+      expect(
+        const LineSplitter().convert(remoteLog.stdout.toString()),
+        [commitMsg, 'e2e@example.com'],
+      );
     });
 
     test('E2E-T1-F13-03: GitBackupHelper.dryRun and push report clean no-op when synced and up to date', () async {

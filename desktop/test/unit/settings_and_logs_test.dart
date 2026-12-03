@@ -92,7 +92,7 @@ void main() {
 
       final binDir = Directory(p.join(sandbox.tempRoot.path, 'bin'))
         ..createSync(recursive: true);
-      final fakeAgy = File(p.join(binDir.path, 'agy'))
+      final fakeAgy = File(p.join(binDir.path, Platform.isWindows ? 'agy.cmd' : 'agy'))
         ..writeAsStringSync('#!/bin/sh\necho "1.2.3"\n');
       if (!Platform.isWindows) {
         Process.runSync('chmod', <String>['+x', fakeAgy.path]);

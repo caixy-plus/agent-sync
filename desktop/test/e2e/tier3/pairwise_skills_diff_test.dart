@@ -205,7 +205,7 @@ void main() {
         expect(snap.budgetMetrics?.overallStatus, BudgetStatus.error);
         expect(snap.budgetMetrics?.primaryFile?.lines, 201);
         expect(handle.coordinator.status, TrayHealthStatus.error);
-        expect(handle.trayBridge.lastIconPath, 'assets/icons/tray_error.pdf');
+        expect(handle.trayBridge.lastIconPath, 'assets/icons/tray_error.${Platform.isMacOS ? 'pdf' : 'ico'}');
 
         // Navigate into Skills -> RulesBudgetTab to inspect oversized.md violation.
         await tester.tap(find.text(AppTab.skills.label));

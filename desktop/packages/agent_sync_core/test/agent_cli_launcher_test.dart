@@ -480,7 +480,6 @@ void main() {
         processRunner: runner,
         isWindowsOverride: false,
         isMacOSOverride: true,
-        hostEnvOverride: <String, String>{'PATH': fakeBinDir},
         probeStandardLocations: false,
         isExecutableOverride: (candidate) => candidate == macBin,
       );
@@ -493,6 +492,7 @@ void main() {
           inTerminal: true,
           terminalOverride: TerminalKind.ghostty,
         ),
+        settings: DesktopSettings(cliOverrides: {'claude': macBin}),
       );
       expect(ghosttyRes.launched, isTrue);
       expect(capturedExe, 'open');

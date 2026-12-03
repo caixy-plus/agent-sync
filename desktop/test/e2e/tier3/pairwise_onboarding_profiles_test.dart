@@ -122,7 +122,7 @@ void main() {
         expect(find.text('OpenCode'), findsWidgets);
 
         expect(handle.coordinator.status, TrayHealthStatus.healthy);
-        expect(handle.trayBridge.lastIconPath, 'assets/icons/tray_healthy.pdf');
+        expect(handle.trayBridge.lastIconPath, 'assets/icons/tray_healthy.${Platform.isMacOS ? 'pdf' : 'ico'}');
 
         const parser = AgentTargetParser();
         final statuses = parser.inspectAll(

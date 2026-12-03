@@ -434,7 +434,7 @@ void main() {
         expect(handle.coordinator.status, status);
         expect(
           handle.trayBridge.lastIconPath,
-          'assets/icons/tray_${status.name}.pdf',
+          'assets/icons/tray_${status.name}.${Platform.isMacOS ? 'pdf' : 'ico'}',
         );
         expect(handle.trayBridge.lastTooltip, 'Agent Sync — state-${status.name}');
       }

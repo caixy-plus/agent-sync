@@ -118,7 +118,7 @@ void main() {
         p.normalize(agyLink.resolveSymbolicLinksSync()),
         p.normalize(File(p.join(defaultAgentsDir, 'global', 'instructions.md')).resolveSymbolicLinksSync()),
       );
-    });
+    }, timeout: Platform.isWindows ? const Timeout(Duration(minutes: 3)) : null);
 
     test('custom templates: saveAsTemplate, applyTemplate (addMissingOnly & overwriteCanonical), createFromCustomTemplate, deleteCustomTemplate', () async {
       await engine.initConfig(
