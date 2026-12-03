@@ -81,6 +81,7 @@ class AppButton extends StatefulWidget {
 
 class _AppButtonState extends State<AppButton> {
   bool _hovered = false;
+  bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {
@@ -150,6 +151,8 @@ class _AppButtonState extends State<AppButton> {
       leading = Icon(widget.icon, size: iconSize, color: fg);
     }
 
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final scale = _pressed && !reduceMotion ? 0.985 : 1.0;
     Widget button = MouseRegion(
       cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
       onEnter: (_) => setState(() => _hovered = true),
@@ -159,10 +162,17 @@ class _AppButtonState extends State<AppButton> {
         child: Material(
           color: Colors.transparent,
           child: InkWell(
+            hoverColor: Colors.transparent,
+            highlightColor: Colors.transparent,
+            splashFactory: NoSplash.splashFactory,
+            onHighlightChanged: (pressed) => setState(() => _pressed = pressed),
             onTap: enabled ? widget.onPressed : null,
             borderRadius: BorderRadius.circular(radius),
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 120),
+              duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 150),
+              curve: Curves.easeOutCubic,
+              transformAlignment: Alignment.center,
+              transform: Matrix4.diagonal3Values(scale, scale, 1),
               padding: padding,
               decoration: BoxDecoration(
                 color: bg,

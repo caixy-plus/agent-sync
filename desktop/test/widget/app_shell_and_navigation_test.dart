@@ -1,5 +1,5 @@
 import 'dart:io';
-import 'dart:ui' show SemanticsAction;
+import 'dart:ui' as ui;
 
 import 'package:agent_sync_core/agent_sync_core.dart';
 import 'package:agent_sync_desktop/app/app.dart';
@@ -8,6 +8,7 @@ import 'package:agent_sync_desktop/core/system/window_tray_coordinator.dart';
 import 'package:agent_sync_desktop/features/settings/settings_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -18,6 +19,58 @@ import 'window_tray_coordinator_test.dart';
 
 void main() {
   group('AppShell & Navigation', () {
+    testWidgets('sidebar keeps the hover fill while the mouse is held down', (tester) async {
+      final sandbox = IsolatedWidgetSandbox.create();
+      addTearDown(sandbox.dispose);
+      await setViewportSize(tester, const Size(980, 660));
+      final boundaryKey = GlobalKey();
+      await tester.pumpWidget(RepaintBoundary(key: boundaryKey, child: sandbox.buildApp()));
+      await tester.pumpAndSettle();
+      final label = find.text('差异中心');
+      final point = tester.getCenter(label);
+      final sample = tester.getTopLeft(label) + const Offset(-2, 4);
+      Future<List<int>> pixel() async {
+        final boundary = boundaryKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        final image = await boundary.toImage();
+        try {
+          final bytes = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+          final offset = 4 * (sample.dy.floor() * image.width + sample.dx.floor());
+          return bytes.buffer.asUint8List(offset, 4).toList();
+        } finally {
+          image.dispose();
+        }
+      }
+      final mouse = await tester.createGesture(kind: ui.PointerDeviceKind.mouse);
+      await mouse.addPointer(location: point);
+      await mouse.moveTo(point);
+      await tester.pumpAndSettle();
+      final hover = (await tester.runAsync(pixel))!;
+      await mouse.down(point);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(await tester.runAsync(pixel), hover);
+      await mouse.up();
+      await tester.pump();
+      final transition = <List<int>>[];
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 25));
+        transition.add((await tester.runAsync(pixel))!);
+      }
+      await tester.pumpAndSettle();
+      final selected = (await tester.runAsync(pixel))!;
+      expect(selected, isNot(hover));
+      for (var c = 0; c < 3; c++) {
+        var previous = hover[c];
+        for (final frame in transition) {
+          expect(frame[c], inInclusiveRange(previous, selected[c]));
+          previous = frame[c];
+        }
+      }
+      await mouse.removePointer();
+      await tester.pumpAndSettle();
+      expect(await tester.runAsync(pixel), selected);
+    });
+
     testWidgets(
       'macOS sidebar leaves room for native window controls',
       (tester) async {
@@ -70,7 +123,7 @@ void main() {
               tester
                   .getSemantics(button)
                   .getSemanticsData()
-                  .hasAction(SemanticsAction.tap),
+                  .hasAction(ui.SemanticsAction.tap),
               isTrue,
             );
           }

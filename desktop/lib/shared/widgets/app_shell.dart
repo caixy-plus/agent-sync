@@ -447,11 +447,11 @@ class _SidebarNavItemState extends State<_SidebarNavItem> {
     final t = context.tokens;
     final bg = widget.isActive
         ? t.bgSurface
-        : (_hovered ? t.bgMuted.withValues(alpha: 0.6) : Colors.transparent);
+        : (_hovered ? Color.alphaBlend(t.textPrimary.withValues(alpha: 0.04), t.bgSidebar) : t.bgSidebar);
 
     final duration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
-        : const Duration(milliseconds: 110);
+        : const Duration(milliseconds: 150);
     final icon = Icon(
       widget.tab.icon,
       size: widget.compact ? 18 : 15,
@@ -460,11 +460,12 @@ class _SidebarNavItemState extends State<_SidebarNavItem> {
 
     final item = AnimatedContainer(
       duration: duration,
+      curve: Curves.easeOutCubic,
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
         border: Border.all(
-          color: widget.isActive ? t.borderSubtle : Colors.transparent,
+          color: widget.isActive ? t.borderSubtle : bg,
         ),
       ),
       child: Material(
@@ -472,6 +473,9 @@ class _SidebarNavItemState extends State<_SidebarNavItem> {
         child: InkWell(
           borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
           mouseCursor: SystemMouseCursors.click,
+          hoverColor: Colors.transparent,
+          highlightColor: Colors.transparent,
+          splashFactory: NoSplash.splashFactory,
           onHover: (hovered) => setState(() => _hovered = hovered),
           onTap: widget.onTap,
           child: Padding(

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/cupertino.dart' show CupertinoSlidingSegmentedControl;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
@@ -131,25 +132,30 @@ class SkillsScreen extends ConsumerWidget {
           alignment: Alignment.centerLeft,
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            child: Container(
-              padding: const EdgeInsets.all(3),
-              decoration: BoxDecoration(
-                color: t.bgMuted,
-                borderRadius: BorderRadius.circular(9),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  for (var i = 0; i < tabLabels.length; i++) ...<Widget>[
-                    if (i > 0) const SizedBox(width: 4),
-                    _SegmentedTabButton(
-                      label: tabLabels[i],
-                      selected: subTab == i,
-                      onTap: () =>
-                          ref.read(skillsSubTabProvider.notifier).select(i),
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: CupertinoSlidingSegmentedControl<int>(
+                groupValue: subTab,
+                proportionalWidth: true,
+                backgroundColor: t.bgMuted,
+                thumbColor: t.bgSurface,
+                onValueChanged: (index) {
+                  if (index != null) ref.read(skillsSubTabProvider.notifier).select(index);
+                },
+                children: {
+                  for (var i = 0; i < tabLabels.length; i++)
+                    i: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                      child: AnimatedDefaultTextStyle(
+                        duration: MediaQuery.disableAnimationsOf(context)
+                            ? Duration.zero : const Duration(milliseconds: 150),
+                        curve: Curves.easeOutCubic,
+                        style: t.sans(fontSize: 12, fontWeight: FontWeight.w600,
+                            color: subTab == i ? t.textPrimary : t.textSecondary),
+                        child: Text(tabLabels[i], maxLines: 1),
+                      ),
                     ),
-                  ],
-                ],
+                },
               ),
             ),
           ),
@@ -219,45 +225,6 @@ class SkillsScreen extends ConsumerWidget {
           children: children,
         );
       },
-    );
-  }
-}
-
-class _SegmentedTabButton extends StatelessWidget {
-  const _SegmentedTabButton({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 120),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          decoration: BoxDecoration(
-            color: selected ? t.bgSurface : Colors.transparent,
-            borderRadius: BorderRadius.circular(7),
-          ),
-          child: Text(
-            label,
-            style: t.sans(
-              fontSize: 12,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-              color: selected ? t.textPrimary : t.textSecondary,
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
