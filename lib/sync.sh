@@ -155,7 +155,10 @@ init_tmp_work() {
 }
 
 dir_mtime() {
-  stat -f %m "$1" 2>/dev/null || stat -c %Y "$1" 2>/dev/null || echo 0
+  local mtime
+  # GNU stat treats -f as a filesystem query and can emit text before failing.
+  mtime="$(stat -c %Y "$1" 2>/dev/null)" || mtime="$(stat -f %m "$1" 2>/dev/null)" || mtime=0
+  printf '%s\n' "$mtime"
 }
 
 acquire_sync_lock() {
@@ -170,8 +173,7 @@ acquire_sync_lock() {
     mt="$(dir_mtime "$LOCK_DIR")"
     case "$mt" in ''|*[!0-9]*) mt=0 ;; esac
     age=$((now - mt))
-    if [ "$mt" -gt 0 ] && [ "$age" -gt 300 ]; then
-      rmdir "$LOCK_DIR" 2>/dev/null || true
+    if [ "$mt" -gt 0 ] && [ "$age" -gt 300 ] && rmdir "$LOCK_DIR" 2>/dev/null; then
       continue
     fi
     attempt=$((attempt + 1))
