@@ -128,7 +128,7 @@ jobs:
         run: |
           set -euo pipefail
           app=desktop/build/macos/Build/Products/Release/agent_sync_desktop.app
-          lipo -verify_arch "$(uname -m)" "$app/Contents/MacOS/agent_sync_desktop"
+          lipo "$app/Contents/MacOS/agent_sync_desktop" -verify_arch "$(uname -m)"
           stage="$(mktemp -d)"
           export MAC_SIGNING_KEYCHAIN="$stage/desktop-signing.keychain-db"
           trap 'if [ -f "$MAC_SIGNING_KEYCHAIN" ]; then security delete-keychain "$MAC_SIGNING_KEYCHAIN"; fi; rm -rf "$stage"' EXIT
