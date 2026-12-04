@@ -106,16 +106,21 @@ class OverviewScreen extends ConsumerWidget {
 
           AgentStatusGrid(
             snapshot: snapshot,
-            onTapAgent: (AgentTargetStatus status) {
-              if (status.health == HealthSeverity.healthy) {
-                navigateWithGuard(
+            onTapAgent: (AgentTargetStatus status) async {
+              if (!status.hookStatus.registered) {
+                final workspace = ref.read(workspaceControllerProvider.notifier);
+                await navigateWithGuard(context, ref, AppTab.skills,
+                    skillsSubTabIndex: 3);
+                await workspace.refreshSnapshotOnly();
+              } else if (status.health == HealthSeverity.healthy) {
+                await navigateWithGuard(
                   context,
                   ref,
                   AppTab.skills,
                   skillsSubTabIndex: 0,
                 );
               } else {
-                navigateWithGuard(context, ref, AppTab.diff);
+                await navigateWithGuard(context, ref, AppTab.diff);
               }
             },
             onTapTemplateQuickCard: () =>
