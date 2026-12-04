@@ -138,7 +138,13 @@ jobs:
             test -n "$MAC_CSC_LINK" && test -n "$MAC_CSC_KEY_PASSWORD"
             printf '%s' "$MAC_CSC_LINK" | base64 --decode > "$stage/identity.p12"
             keychain_password="$(openssl rand -hex 32)"
+            keychains=()
+            while IFS= read -r existing; do
+              keychains+=("$existing")
+            done < <(security list-keychains -d user | sed -E 's/^[[:space:]]*"//; s/"$//')
             security create-keychain -p "$keychain_password" "$MAC_SIGNING_KEYCHAIN"
+            security list-keychains -d user -s "$MAC_SIGNING_KEYCHAIN" "${keychains[@]}"
+            security set-keychain-settings -lut 21600 "$MAC_SIGNING_KEYCHAIN"
             security unlock-keychain -p "$keychain_password" "$MAC_SIGNING_KEYCHAIN"
             security import "$stage/identity.p12" -P "$MAC_CSC_KEY_PASSWORD" -f pkcs12 -T /usr/bin/codesign -k "$MAC_SIGNING_KEYCHAIN"
             security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$MAC_SIGNING_KEYCHAIN" >/dev/null
