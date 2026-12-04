@@ -86,10 +86,13 @@ void main() {
           isTrue,
         );
 
-        // Verify F12 AiHandoffCard delegates prompt to customBin.
+        // Explicitly include the independent local skill in this handoff.
         await tester.tap(find.text(AppTab.diff.label));
         await pumpUntilSettled(tester);
         expect(find.byType(AiHandoffCard), findsOneWidget);
+        expect(find.text('handoff-target'), findsNothing);
+        await tester.tap(find.text('查看本机技能与规则'));
+        await pumpUntilSettled(tester);
         final agyBtn = find.descendant(
           of: find.byType(AiHandoffCard),
           matching: find.text('AGY'),
