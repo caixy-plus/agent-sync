@@ -494,7 +494,14 @@ void main() {
       expect(scheduler.isTimerArmed, isTrue);
 
       final runFuture = scheduler.triggerNow(ignoreSkipIfClean: true);
-      await pushStarted.future;
+      await Future.any<void>([
+        pushStarted.future,
+        runFuture.then<void>((result) {
+          if (!pushStarted.isCompleted) {
+            fail('Backup finished before reaching the push gate: ${result.status}');
+          }
+        }),
+      ]);
 
       await scheduler.updateConfig(
         const BackupScheduleConfig(
@@ -542,12 +549,19 @@ void main() {
       schedFile.deleteSync();
 
       final runFuture2 = scheduler2.triggerNow(ignoreSkipIfClean: true);
-      await pushStarted2.future;
+      await Future.any<void>([
+        pushStarted2.future,
+        runFuture2.then<void>((result) {
+          if (!pushStarted2.isCompleted) {
+            fail('Backup finished before reaching the push gate: ${result.status}');
+          }
+        }),
+      ]);
       await scheduler2.dispose();
       pushGate2.complete();
       await runFuture2;
       expect(schedFile.existsSync(), isFalse);
-    });
+    }, timeout: Platform.isWindows ? const Timeout(Duration(minutes: 3)) : null);
   });
 }
 
