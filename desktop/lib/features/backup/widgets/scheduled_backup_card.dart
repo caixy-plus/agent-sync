@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:agent_sync_core/agent_sync_core.dart';
 import 'package:flutter/material.dart';
 
@@ -118,7 +120,9 @@ class _ScheduledBackupCardState extends State<ScheduledBackupCard> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '托盘常驻期间自动检查变更并安全推送',
+                      Platform.isMacOS
+                          ? '按本地时间备份，退出应用后由 macOS 在后台唤起'
+                          : '应用运行期间按本地时间备份，重新打开时补跑',
                       style: t.sans(fontSize: 11, color: t.textSecondary),
                     ),
                   ],

@@ -196,22 +196,15 @@ class CronExpression {
           from.isUtc,
           cursor.year,
           cursor.month,
-          cursor.day,
+          cursor.day + 1,
           0,
           0,
-        ).add(const Duration(days: 1));
+        );
         continue;
       }
 
       if (!hours.contains(cursor.hour)) {
-        cursor = _makeDateTime(
-          from.isUtc,
-          cursor.year,
-          cursor.month,
-          cursor.day,
-          cursor.hour,
-          0,
-        ).add(const Duration(hours: 1));
+        cursor = cursor.add(Duration(minutes: 60 - cursor.minute));
         continue;
       }
 

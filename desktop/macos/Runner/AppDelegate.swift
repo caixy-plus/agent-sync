@@ -4,7 +4,6 @@ import FlutterMacOS
 @main
 class AppDelegate: FlutterAppDelegate {
   override func applicationDidFinishLaunching(_ notification: Notification) {
-    super.applicationDidFinishLaunching(notification)
     let env = ProcessInfo.processInfo.environment
     let allowMulti = env["AGENT_SYNC_ALLOW_MULTI_INSTANCE"] == "1" ||
       env["AGENT_SYNC_DESKTOP_STATE_DIR"] != nil
@@ -13,7 +12,9 @@ class AppDelegate: FlutterAppDelegate {
       let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId)
         .filter { $0.processIdentifier != currentPid }
       if let existing = others.first {
-        existing.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
+        if !CommandLine.arguments.contains("--hidden") {
+          existing.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
+        }
         NSApp.terminate(nil)
         return
       }

@@ -282,6 +282,19 @@ class GitBackupHelper {
     return inspectRepo(normalized, cancelToken: cancelToken);
   }
 
+  /// Saves the validated local commit under its immutable object ID while
+  /// leaving the active branch and its upstream untouched.
+  Future<String> pushRecoverySnapshot(String agentsDir) async {
+    final childEnv = env.childEnv(agentsDir: agentsDir);
+    final head = await _runGit(agentsDir, ['rev-parse', '--verify', 'HEAD'], childEnv);
+    if (!head.isSuccess) throw BackupScheduleException(head.stderr);
+    final sha = head.stdout.trim();
+    final branch = 'backup/$sha';
+    final push = await _runGit(agentsDir, ['push', 'origin', '$sha:refs/heads/$branch'], childEnv);
+    if (!push.isSuccess) throw BackupScheduleException(push.stderr);
+    return branch;
+  }
+
   Future<BackupPreview> dryRun({
     required String agentsDir,
     CancellationToken? cancelToken,

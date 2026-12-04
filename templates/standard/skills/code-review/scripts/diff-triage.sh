@@ -63,8 +63,8 @@ elif [ -f "${AGENT_SYNC_HOME:-$HOME/.local/share/agent-sync}/hooks/agents-md-hoo
   HOOK_SCRIPT="${AGENT_SYNC_HOME:-$HOME/.local/share/agent-sync}/hooks/agents-md-hook.sh"
 elif [ -f "$SCRIPT_DIR/../../../hooks/agents-md-hook.sh" ]; then
   HOOK_SCRIPT="$(cd "$SCRIPT_DIR/../../.." && pwd)/hooks/agents-md-hook.sh"
-elif [ -f "$HOME/.agent-config/hooks/agents-md-hook.sh" ]; then
-  HOOK_SCRIPT="$HOME/.agent-config/hooks/agents-md-hook.sh"
+elif command -v agent-sync >/dev/null 2>&1; then
+  HOOK_SCRIPT="$(command -v agent-sync)"
 fi
 
 TMP_WORK="$(mktemp -d "${TMPDIR:-/tmp}/diff-triage.XXXXXX")"

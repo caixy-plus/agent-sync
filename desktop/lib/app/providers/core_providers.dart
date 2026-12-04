@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/logs/app_log_service.dart';
+import '../../core/system/macos_backup_wake_service.dart';
 import '../../core/system/window_tray_coordinator.dart';
 import '../../core/watcher/directory_watcher_service.dart';
 import '../../core/watcher/launchd_watcher_helper.dart';
@@ -123,8 +124,10 @@ final activeAgentsDirHolderProvider = Provider<ValueNotifier<String?>>((Ref ref)
 
 final backupSchedulerProvider = Provider<BackupScheduler>((Ref ref) {
   final holder = ref.watch(activeAgentsDirHolderProvider);
+  final env = ref.watch(envContextProvider);
   final scheduler = BackupScheduler(
-    env: ref.watch(envContextProvider),
+    env: env,
+    configureWakeService: MacosBackupWakeService(env).configure,
     engine: ref.watch(agentSyncEngineProvider),
     gitHelper: ref.watch(gitBackupHelperProvider),
     activeAgentsDirProvider: () async => holder.value,

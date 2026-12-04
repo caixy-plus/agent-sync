@@ -16,7 +16,8 @@ class MainFlutterWindow: NSWindow {
     self.minSize = NSSize(width: 840, height: 560)
     self.center()
 
-    if CommandLine.arguments.contains("--hidden") {
+    let startHidden = CommandLine.arguments.contains("--hidden")
+    if startHidden {
       self.setIsVisible(false)
       self.orderOut(nil)
       NSApp.setActivationPolicy(.accessory)
@@ -74,6 +75,10 @@ class MainFlutterWindow: NSWindow {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
     super.awakeFromNib()
+    if startHidden {
+      // No window appearance callback is sent for a background launch.
+      flutterViewController.engine.run(withEntrypoint: nil)
+    }
   }
 
   private static func launchAgentPlistURL() -> URL {

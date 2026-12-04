@@ -211,7 +211,7 @@ class WorkspaceInspector {
       _ref.read(appLogServiceProvider).log(
             LogLevel.warn,
             LogCategory.schedule,
-            'Ignoring corrupt backup_schedule.json: ${err.message}',
+            'Backup schedule: ${err.message}',
           );
     }
   }

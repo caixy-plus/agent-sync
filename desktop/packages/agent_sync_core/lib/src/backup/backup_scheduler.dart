@@ -24,6 +24,7 @@ class BackupScheduler {
     required this.gitHelper,
     required Future<String?> Function() activeAgentsDirProvider,
     SyncLock Function(String agentsDir)? lockFactory,
+    this.configureWakeService,
     DateTime Function()? now,
     Duration maxTimerChunk = const Duration(minutes: 1),
     bool? isWindowsOverride,
@@ -40,6 +41,7 @@ class BackupScheduler {
   final Future<String?> Function() _activeAgentsDirProvider;
   final SyncLock Function(String agentsDir) _lockFactory;
   final DateTime Function() _now;
+  final Future<void> Function(BackupScheduleConfig)? configureWakeService;
   final Duration _maxTimerChunk;
   final bool _isWindows;
 
@@ -103,7 +105,7 @@ class BackupScheduler {
   /// timer if running.
   Future<BackupScheduleState> updateConfig(BackupScheduleConfig config) async {
     // Validate cron / HH:MM before saving.
-    final nextRun = config.enabled ? computeNextRun(config, _now().toUtc()) : null;
+    final nextRun = config.enabled ? computeNextRun(config, _now().toLocal()).toUtc() : null;
     final myEpoch = ++_configEpoch;
     BackupScheduleState current;
     if (_currentState != null) {
@@ -131,6 +133,9 @@ class BackupScheduler {
     if (myEpoch != _configEpoch && _currentState != null) {
       return _currentState!;
     }
+    // Reconcile launchd before publishing a successful settings change.
+    await configureWakeService?.call(config);
+    if (_disposed || myEpoch != _configEpoch) return _currentState ?? evaluated;
     _updateState(evaluated, persist: true);
     _emitEvent(
       BackupScheduleEventType.configUpdated,
@@ -146,6 +151,7 @@ class BackupScheduler {
     final state = await load();
     if (_disposed || !_running) return;
     _armTimerIfEligible(state);
+    if (state.config.enabled) await configureWakeService?.call(state.config);
   }
 
   Future<void> stop() async {
@@ -435,16 +441,20 @@ class BackupScheduler {
                 pushRes.branch ?? lockedInspect.branch ?? 'main';
             final rebaseHint = pushRes.pullRebaseHint ??
                 'git -C "$agentsDir" pull --rebase origin "$branchName"';
-            final divergedState = latest.copyWith(
-              isActive: latest.config.enabled,
-              clearInactiveReason: latest.config.enabled,
+            final snapshot = await gitHelper.pushRecoverySnapshot(agentsDir);
+            if (_disposed) return _disposedRunResult;
+            final current = _latestBase(baseState);
+            final divergedState = current.copyWith(
+              isActive: current.config.enabled,
+              clearInactiveReason: current.config.enabled,
               lastRunAt: finishedAt,
               lastStatus: BackupStatus.behindOrDiverged,
-              lastError: pushRes.errorMessage ??
-                  'Local branch is behind origin/$branchName.',
+              lastError: '已将本地提交备份到 origin/$snapshot，$branchName 需要合并。',
               lastPullRebaseHint: rebaseHint,
-              nextRunAt: nextAfterPush,
-              clearNextRunAt: nextAfterPush == null,
+              nextRunAt: current.config.enabled
+                  ? _computeNextRunForPersisted(current.config, finishedAt)
+                  : null,
+              clearNextRunAt: !current.config.enabled,
             );
             _updateState(divergedState, persist: true);
             _emitEvent(
@@ -467,6 +477,9 @@ class BackupScheduler {
             );
           }
 
+          final retry = latest.config.enabled && pushRes.status == BackupStatus.error
+              ? _retryDeadline(finishedAt, nextAfterPush!)
+              : nextAfterPush;
           final errState = latest.copyWith(
             isActive: latest.config.enabled,
             clearInactiveReason: latest.config.enabled,
@@ -475,8 +488,8 @@ class BackupScheduler {
             lastError: pushRes.errorMessage ?? 'Scheduled backup failed.',
             lastPullRebaseHint: pushRes.pullRebaseHint,
             clearLastPullRebaseHint: pushRes.pullRebaseHint == null,
-            nextRunAt: nextAfterPush,
-            clearNextRunAt: nextAfterPush == null,
+            nextRunAt: retry,
+            clearNextRunAt: retry == null,
           );
           _updateState(errState, persist: true);
           _emitEvent(
@@ -503,7 +516,7 @@ class BackupScheduler {
         final latest = _latestBase(baseState);
         final runAt = _now().toUtc();
         final nextRun = latest.config.enabled
-            ? _computeNextRunForPersisted(latest.config, runAt)
+            ? _retryDeadline(runAt, _computeNextRunForPersisted(latest.config, runAt))
             : null;
         final lockedState = latest.copyWith(
           lastRunAt: runAt,
@@ -525,6 +538,26 @@ class BackupScheduler {
           status: BackupStatus.aborted,
           errorMessage: e.toString(),
         );
+      } on Exception catch (err) {
+        if (_disposed) return _disposedRunResult;
+        final current = _latestBase(baseState);
+        final now = _now().toUtc();
+        final next = current.config.enabled
+            ? _retryDeadline(now, _computeNextRunForPersisted(current.config, now))
+            : null;
+        final failed = current.copyWith(
+          lastRunAt: now,
+          lastStatus: BackupStatus.error,
+          lastError: err.toString(),
+          nextRunAt: next,
+          clearNextRunAt: next == null,
+        );
+        _updateState(failed, persist: true);
+        _emitEvent(BackupScheduleEventType.failed, err.toString(), status: BackupStatus.error);
+        _armTimerIfEligible(failed);
+        return BackupScheduleRunResult(executed: true, wasNoOp: false,
+            skippedLocked: false, skippedClean: false, status: BackupStatus.error,
+            errorMessage: err.toString());
       }
     } finally {
       _isExecuting = false;
@@ -601,12 +634,17 @@ class BackupScheduler {
     );
   }
 
+  DateTime _retryDeadline(DateTime from, DateTime regular) {
+    final retry = from.add(const Duration(minutes: 15));
+    return retry.isBefore(regular) ? retry : regular;
+  }
+
   DateTime _computeNextRunForPersisted(
     BackupScheduleConfig config,
     DateTime from,
   ) {
     try {
-      return computeNextRun(config, from);
+      return computeNextRun(config, from.toLocal()).toUtc();
     } on FormatException catch (e) {
       throw BackupScheduleException(
         'Invalid schedule configuration in $scheduleFilePath: ${e.message}',
@@ -716,10 +754,22 @@ class BackupScheduler {
           'Invalid JSON object in $scheduleFilePath',
         );
       }
-      final state = BackupScheduleState.fromJson(decoded);
+      var state = BackupScheduleState.fromJson(decoded);
       if (state.config.enabled) {
         try {
           CronExpression.fromConfig(state.config);
+          final next = state.nextRunAt;
+          if (next != null) {
+            final savedOffset = decoded['calendarOffsetMinutes'];
+            final wallTime = next.add(Duration(minutes: savedOffset is int ? savedOffset : 0));
+            final localDeadline = DateTime(wallTime.year, wallTime.month,
+                wallTime.day, wallTime.hour, wallTime.minute, wallTime.second,
+                wallTime.millisecond, wallTime.microsecond).toUtc();
+            if (savedOffset == null || (next.isAfter(_now()) && savedOffset != next.toLocal().timeZoneOffset.inMinutes)) {
+              state = state.copyWith(nextRunAt: localDeadline);
+              _writePersistedSync(state);
+            }
+          }
         } on FormatException catch (e) {
           throw BackupScheduleException(
             'Invalid schedule configuration in $scheduleFilePath: ${e.message}',
@@ -744,7 +794,10 @@ class BackupScheduler {
       parent.createSync(recursive: true);
     }
     final encoded =
-        '${const JsonEncoder.withIndent('  ').convert(state.toJson())}\n';
+        '${const JsonEncoder.withIndent('  ').convert({
+          ...state.toJson(),
+          'calendarOffsetMinutes': state.nextRunAt?.toLocal().timeZoneOffset.inMinutes,
+        })}\n';
     final tmpPath =
         '$scheduleFilePath.tmp.$pid.${DateTime.now().microsecondsSinceEpoch}';
     final tmpFile = File(tmpPath);

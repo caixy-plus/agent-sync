@@ -129,6 +129,33 @@ void main() {
       expect(detached.canSchedule, isFalse);
     });
 
+    test('weekly backup uses the local calendar and catches up after restart', () async {
+      Directory(agentsDir).createSync(recursive: true);
+      _run('git', ['init', '-b', 'main', agentsDir]);
+      _run('git', ['-C', agentsDir, 'remote', 'add', 'origin', bareRemoteDir]);
+      var clock = DateTime(2026, 12, 6, 20, 59);
+      BackupScheduler create() => BackupScheduler(
+            env: env,
+            engine: engine,
+            gitHelper: gitHelper,
+            activeAgentsDirProvider: () async => agentsDir,
+            now: () => clock,
+          );
+      final first = create();
+      final state = await first.updateConfig(const BackupScheduleConfig(
+        enabled: true,
+        frequency: BackupFrequency.weekly,
+        timeOfDay: '21:00',
+      ));
+      final deadline = DateTime(2026, 12, 6, 21).toUtc();
+      expect(state.nextRunAt, deadline);
+      await first.dispose();
+      clock = clock.add(const Duration(days: 2));
+      final restarted = create();
+      addTearDown(restarted.dispose);
+      expect((await restarted.load()).nextRunAt, deadline);
+    });
+
     test('BackupScheduler activation gate, skipIfClean, lock contention, checkAll gate, and diverged remote', () async {
       await engine.initConfig(
         targetDir: agentsDir,
@@ -179,6 +206,7 @@ void main() {
       final lockedRun = await scheduler.triggerNow();
       expect(lockedRun.skippedLocked, isTrue);
       expect(lockedRun.executed, isFalse);
+      expect(scheduler.currentState!.nextRunAt, fakeNow.add(const Duration(minutes: 15)));
       await lock.release();
 
       // First real run pushes initial commit.
@@ -214,7 +242,11 @@ void main() {
       _run('git', <String>['-C', secondClone, 'commit', '-m', 'remote commit']);
       _run('git', <String>['-C', secondClone, 'push', 'origin', 'HEAD:main']);
 
+      final remoteMain = _run('git', ['--git-dir', bareRemoteDir, 'rev-parse', 'main']).trim();
       final divergedRun = await scheduler.triggerNow();
+      final localHead = _run('git', ['-C', agentsDir, 'rev-parse', 'HEAD']).trim();
+      expect(_run('git', ['--git-dir', bareRemoteDir, 'rev-parse', 'refs/heads/backup/$localHead']).trim(), localHead);
+      expect(_run('git', ['--git-dir', bareRemoteDir, 'rev-parse', 'main']).trim(), remoteMain);
       expect(divergedRun.status, BackupStatus.behindOrDiverged);
       expect(divergedRun.pullRebaseHint, contains('pull --rebase origin "main"'));
       expect(scheduler.currentState?.lastPullRebaseHint, contains('pull --rebase origin "main"'));
