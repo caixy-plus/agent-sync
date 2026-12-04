@@ -130,7 +130,10 @@ class _AppSidebar extends ConsumerWidget {
             child: SizedBox(
               width: compact ? _railContentWidth : double.infinity,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: (_railContentWidth - 24) / 2, vertical: 2),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: (_railContentWidth - 24) / 2,
+                  vertical: 2,
+                ),
                 child: Row(
                   children: <Widget>[
                     Container(
@@ -207,10 +210,8 @@ class _AppSidebar extends ConsumerWidget {
               ),
             ),
           ),
-          if (!compact) ...<Widget>[
-            const SizedBox(height: 10),
-            _SidebarFooter(snapshot: snapshot),
-          ],
+          const SizedBox(height: 10),
+          _SidebarFooter(snapshot: snapshot, compact: compact),
         ],
       ),
     );
@@ -354,66 +355,48 @@ class _ProfileSwitcherPill extends ConsumerWidget {
           borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
           border: Border.all(color: t.borderSubtle),
         ),
-        child: compact
-            ? SizedBox(
-                height: 26,
-                child: Badge(
-                  smallSize: 7,
-                  backgroundColor: dotColor,
-                  alignment: AlignmentDirectional.topEnd,
-                  child: Icon(
-                    Icons.folder_outlined,
-                    size: 17,
-                    color: t.textSecondary,
-                  ),
+        child: Row(
+          children: <Widget>[
+            _SidebarStatusIcon(
+              id: 'profile',
+              icon: Icons.folder_outlined,
+              dot: dotColor,
+            ),
+            if (!compact) ...[
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      active?.name ?? '未选择配置套',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.sans(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: t.textPrimary,
+                      ),
+                    ),
+                    Text(
+                      branchLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.tabularMono(fontSize: 10, color: t.textMuted),
+                    ),
+                  ],
                 ),
-              )
-            : Row(
-                children: <Widget>[
-                  Container(
-                    width: 7,
-                    height: 7,
-                    decoration: BoxDecoration(
-                      color: dotColor,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          active?.name ?? '未选择配置套',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: t.sans(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: t.textPrimary,
-                          ),
-                        ),
-                        Text(
-                          branchLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: t.tabularMono(
-                            fontSize: 10,
-                            color: t.textMuted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  Icon(
-                    Icons.keyboard_arrow_down_rounded,
-                    size: 15,
-                    color: t.textSecondary,
-                  ),
-                ],
               ),
+              const SizedBox(width: 4),
+              Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 15,
+                color: t.textSecondary,
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -446,7 +429,12 @@ class _SidebarNavItemState extends State<_SidebarNavItem> {
     final t = context.tokens;
     final bg = widget.isActive
         ? t.bgSurface
-        : (_hovered ? Color.alphaBlend(t.textPrimary.withValues(alpha: 0.04), t.bgSidebar) : t.bgSidebar);
+        : (_hovered
+              ? Color.alphaBlend(
+                  t.textPrimary.withValues(alpha: 0.04),
+                  t.bgSidebar,
+                )
+              : t.bgSidebar);
 
     final duration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
@@ -463,9 +451,7 @@ class _SidebarNavItemState extends State<_SidebarNavItem> {
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
-        border: Border.all(
-          color: widget.isActive ? t.borderSubtle : bg,
-        ),
+        border: Border.all(color: widget.isActive ? t.borderSubtle : bg),
       ),
       child: Material(
         type: MaterialType.transparency,
@@ -557,8 +543,53 @@ class _SidebarNavItemState extends State<_SidebarNavItem> {
   }
 }
 
+class _SidebarStatusIcon extends StatelessWidget {
+  const _SidebarStatusIcon({
+    required this.id,
+    required this.icon,
+    required this.dot,
+  });
+  final String id;
+  final IconData icon;
+  final Color dot;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: _railContentWidth - 22,
+      height: 24,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Icon(
+            icon,
+            key: ValueKey('$id-icon'),
+            size: 18,
+            color: context.tokens.textSecondary,
+          ),
+          Positioned(
+            right: 1,
+            top: 1,
+            child: DecoratedBox(
+              key: ValueKey('$id-dot'),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: dot,
+                border: Border.all(color: context.tokens.bgSurface),
+              ),
+              child: const SizedBox.square(dimension: 8),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _SidebarFooter extends StatelessWidget {
-  const _SidebarFooter({required this.snapshot});
+  const _SidebarFooter({required this.snapshot, required this.compact});
+
+  final bool compact;
 
   final WorkspaceSnapshot snapshot;
 
@@ -575,59 +606,59 @@ class _SidebarFooter extends StatelessWidget {
     final lastSyncText = _formatLastSync(snapshot.lastSyncedAt);
     final nextBackupText = _formatNextBackup(snapshot.backupSchedule);
 
-    return Container(
+    final card = Container(
+      height: 30 + MediaQuery.textScalerOf(context).scale(33) * 1.5,
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: t.bgSurface,
         borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
         border: Border.all(color: t.borderSubtle),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Row(
-            children: <Widget>[
-              Container(
-                width: 6,
-                height: 6,
-                decoration: BoxDecoration(
-                  color: watchDotColor,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  watchText,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.sans(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w500,
-                    color: t.textPrimary,
+      child: Row(
+        children: [
+          _SidebarStatusIcon(
+            id: 'watch',
+            icon: Icons.sensors,
+            dot: watchDotColor,
+          ),
+          if (!compact) ...[
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    watchText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.sans(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                      color: t.textPrimary,
+                    ),
                   ),
-                ),
+                  const SizedBox(height: 3),
+                  for (final line in [lastSyncText, nextBackupText])
+                    Text(
+                      line,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.tabularMono(fontSize: 10, color: t.textMuted),
+                    ),
+                ],
               ),
-            ],
-          ),
-          const SizedBox(height: 5),
-          Text(
-            lastSyncText,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: t.tabularMono(fontSize: 10, color: t.textMuted),
-          ),
-          const SizedBox(height: 3),
-          Text(
-            nextBackupText,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: t.tabularMono(fontSize: 10, color: t.textMuted),
-          ),
+            ),
+          ],
         ],
       ),
     );
+    return compact
+        ? Tooltip(
+            message: '$watchText\n$lastSyncText\n$nextBackupText',
+            child: card,
+          )
+        : card;
   }
 
   static String _formatLastSync(DateTime? lastSyncedAt) {

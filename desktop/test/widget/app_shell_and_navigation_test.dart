@@ -98,6 +98,8 @@ void main() {
 
       List<Rect> iconBounds() => [
         for (final tab in AppTab.values) tester.getRect(find.byIcon(tab.icon).first),
+        for (final key in ['profile-icon', 'profile-dot', 'watch-icon', 'watch-dot'])
+          tester.getRect(find.byKey(ValueKey(key))),
       ];
       final expanded = iconBounds();
       for (final toggle in ['收起侧栏', '展开侧栏']) {
