@@ -89,6 +89,27 @@ void main() {
       variant: TargetPlatformVariant.only(TargetPlatform.macOS),
     );
 
+    testWidgets('all menu icons keep their bounds throughout both sidebar transitions', (tester) async {
+      final sandbox = IsolatedWidgetSandbox.create();
+      addTearDown(sandbox.dispose);
+      await setViewportSize(tester, const Size(980, 660));
+      await tester.pumpWidget(sandbox.buildApp());
+      await tester.pumpAndSettle();
+
+      List<Rect> iconBounds() => [
+        for (final tab in AppTab.values) tester.getRect(find.byIcon(tab.icon).first),
+      ];
+      final expanded = iconBounds();
+      for (final toggle in ['收起侧栏', '展开侧栏']) {
+        await tester.tap(find.byTooltip(toggle));
+        await tester.pump();
+        for (var frame = 0; frame < 15; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(iconBounds(), expanded, reason: '$toggle frame $frame');
+        }
+      }
+    });
+
     testWidgets(
       'sidebar animates into a usable icon rail without replacing the current page',
       (tester) async {

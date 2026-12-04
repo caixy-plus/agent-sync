@@ -130,11 +130,8 @@ class _AppSidebar extends ConsumerWidget {
             child: SizedBox(
               width: compact ? _railContentWidth : double.infinity,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: (_railContentWidth - 24) / 2, vertical: 2),
                 child: Row(
-                  mainAxisAlignment: compact
-                      ? MainAxisAlignment.center
-                      : MainAxisAlignment.start,
                   children: <Widget>[
                     Container(
                       width: 24,
@@ -350,6 +347,7 @@ class _ProfileSwitcherPill extends ConsumerWidget {
         ];
       },
       child: Container(
+        height: 18 + MediaQuery.textScalerOf(context).scale(22) * 1.5,
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         decoration: BoxDecoration(
           color: t.bgSurface,
@@ -383,6 +381,7 @@ class _ProfileSwitcherPill extends ConsumerWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
                         Text(
@@ -454,7 +453,7 @@ class _SidebarNavItemState extends State<_SidebarNavItem> {
         : const Duration(milliseconds: 150);
     final icon = Icon(
       widget.tab.icon,
-      size: widget.compact ? 18 : 15,
+      size: 18,
       color: widget.isActive ? t.accentPrimary : t.textSecondary,
     );
 
@@ -480,67 +479,64 @@ class _SidebarNavItemState extends State<_SidebarNavItem> {
           onTap: widget.onTap,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            child: widget.compact
-                ? Align(
-                    alignment: Alignment.centerLeft,
-                    child: SizedBox(
-                      width:
-                          _railContentWidth - 22, // Item padding and borders.
-                      child: Center(
-                        child: Badge(
-                          isLabelVisible: widget.badgeCount > 0,
-                          smallSize: 7,
-                          backgroundColor: t.statusWarning,
-                          child: icon,
+            child: Row(
+              children: <Widget>[
+                SizedBox(
+                  width: _railContentWidth - 22,
+                  height: MediaQuery.textScalerOf(context).scale(14) * 1.6,
+                  child: Center(
+                    child: Badge(
+                      isLabelVisible: widget.compact && widget.badgeCount > 0,
+                      smallSize: 7,
+                      backgroundColor: t.statusWarning,
+                      child: icon,
+                    ),
+                  ),
+                ),
+                if (!widget.compact) ...<Widget>[
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      widget.tab.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.sans(
+                        fontSize: 13,
+                        fontWeight: widget.isActive
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                        color: widget.isActive
+                            ? t.textPrimary
+                            : t.textSecondary,
+                      ),
+                    ),
+                  ),
+                  if (widget.badgeCount > 0) ...<Widget>[
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: t.statusWarningTint,
+                        borderRadius: BorderRadius.circular(
+                          AppMetrics.pillRadius,
+                        ),
+                      ),
+                      child: Text(
+                        widget.badgeCount.toString(),
+                        style: t.tabularMono(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: t.statusWarning,
                         ),
                       ),
                     ),
-                  )
-                : Row(
-                    children: <Widget>[
-                      icon,
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          widget.tab.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: t.sans(
-                            fontSize: 13,
-                            fontWeight: widget.isActive
-                                ? FontWeight.w600
-                                : FontWeight.w500,
-                            color: widget.isActive
-                                ? t.textPrimary
-                                : t.textSecondary,
-                          ),
-                        ),
-                      ),
-                      if (widget.badgeCount > 0) ...<Widget>[
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: t.statusWarningTint,
-                            borderRadius: BorderRadius.circular(
-                              AppMetrics.pillRadius,
-                            ),
-                          ),
-                          child: Text(
-                            widget.badgeCount.toString(),
-                            style: t.tabularMono(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w600,
-                              color: t.statusWarning,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
+                  ],
+                ],
+              ],
+            ),
           ),
         ),
       ),
