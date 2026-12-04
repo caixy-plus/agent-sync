@@ -700,14 +700,18 @@ class BackupScheduler {
       return;
     }
 
-    final nowUtc = _now().toUtc();
-    final remaining = state.nextRunAt!.difference(nowUtc);
+    final deadline = state.nextRunAt!;
+    final offset = deadline.toLocal().timeZoneOffset;
+    final remaining = deadline.difference(_now());
     final delay = remaining <= Duration.zero
         ? Duration.zero
         : (remaining < _maxTimerChunk ? remaining : _maxTimerChunk);
 
     _timer = Timer(delay, () async {
       if (!_running || _disposed) return;
+      if (offset != deadline.toLocal().timeZoneOffset) {
+        await load();
+      }
       await runIfDue();
       if (_running && !_disposed && _currentState != null) {
         _armTimerIfEligible(_currentState!);

@@ -31,7 +31,8 @@ if [ "$action" = wake ]; then
       [ "${zone:0:1}" != - ] || minutes=$((-minutes))
       if [ "$offset" = "$minutes" ] && [[ "${due:0:19}" > "$now" ]]; then exit 0; fi ;;
   esac
-  running=$(/usr/bin/lsappinfo find "bundleID=$bundle_id" || true)
+  # A development or isolated test copy may share the bundle identifier.
+  running=$(/usr/bin/lsappinfo find "bundlepath=$bundle" || true)
   case "$running" in *ASN:*) exit 0 ;; esac
   exec /usr/bin/open -gnj "$bundle" --env "HOME=$HOME" --args --hidden
 fi

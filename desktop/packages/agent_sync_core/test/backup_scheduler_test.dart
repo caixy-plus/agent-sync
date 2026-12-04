@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
 
@@ -153,6 +154,16 @@ void main() {
       clock = clock.add(const Duration(days: 2));
       final restarted = create();
       addTearDown(restarted.dispose);
+      expect((await restarted.load()).nextRunAt, deadline);
+
+      // A previous time zone stored Sunday 21:00 at a different instant.
+      // Keep the just-missed local slot available to catch up.
+      clock = DateTime(2026, 12, 6, 22);
+      final persisted = File(restarted.scheduleFilePath);
+      final json = jsonDecode(persisted.readAsStringSync()) as Map<String, dynamic>;
+      json['calendarOffsetMinutes'] = deadline.toLocal().timeZoneOffset.inMinutes - 180;
+      json['nextRunAt'] = deadline.add(const Duration(hours: 3)).toIso8601String();
+      persisted.writeAsStringSync(jsonEncode(json));
       expect((await restarted.load()).nextRunAt, deadline);
     });
 

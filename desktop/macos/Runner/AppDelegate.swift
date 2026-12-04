@@ -9,8 +9,12 @@ class AppDelegate: FlutterAppDelegate {
       env["AGENT_SYNC_DESKTOP_STATE_DIR"] != nil
     if !allowMulti, let bundleId = Bundle.main.bundleIdentifier {
       let currentPid = ProcessInfo.processInfo.processIdentifier
+      let bundleURL = Bundle.main.bundleURL.resolvingSymlinksInPath()
       let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId)
-        .filter { $0.processIdentifier != currentPid }
+        .filter {
+          $0.processIdentifier != currentPid &&
+          $0.bundleURL?.resolvingSymlinksInPath() == bundleURL
+        }
       if let existing = others.first {
         if !CommandLine.arguments.contains("--hidden") {
           existing.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
