@@ -369,6 +369,7 @@ void main() {
         sandbox = await IsolatedSandbox.create(prefix: 'e2e_t1_f19_02_');
         await initAndSync(sandbox, template: TemplateKind.minimal, initGit: true);
         await bindBareGitOrigin(sandbox, remoteName: 'f19_02');
+        await writeSkillDir(p.join(sandbox.agentsDir, 'skills'), 'tray-diff-skill');
         await writeSkillDir(p.join(sandbox.homeDir, '.claude', 'skills'), 'tray-diff-skill');
         sandbox.createFakeCliBinary('claude');
       });
