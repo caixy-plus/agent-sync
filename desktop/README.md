@@ -2,6 +2,10 @@
 
 Agent Sync Desktop manages agent-sync profiles on macOS, Windows, and Linux. Use the overview to run sync and doctor, inspect differences before handing them to an agent, and use the backup screen to preview a Git backup or export a profile as a ZIP.
 
+The desktop file listener owns automatic synchronization. Hooks installed by
+the app keep recording file edits and auditing agent sessions. Skills installed
+into an agent’s own directory appear in the diff view for review before sharing.
+
 ## Run from source
 
 Use the Flutter SDK selected in the [desktop workflow](../.github/workflows/desktop.yml), with Xcode 26 or later and CocoaPods on macOS Visual Studio with the C++ desktop workload on Windows, or the GTK and AppIndicator development libraries on Linux. Windows sync operations also require Git for Windows.

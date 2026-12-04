@@ -165,6 +165,22 @@ printf '{"session_id":"t","tool_input":{"file_path":"%s/.agent-config/rules/samp
   HOME="$STD_HOME" AGENTS_DIR="$STD_HOME/.agent-config" bash "$CLI" hook post-tool-use --agent claude >/dev/null
 [ -f "$STD_HOME/.claude/rules/sample-rule.md" ]
 
+# A desktop bundle delegates sync to its listener while retaining hook gates.
+DESKTOP_RESOURCES="$TMP_ROOT/desktop-resources"
+DESKTOP_TOOL="$DESKTOP_RESOURCES/agent-sync"
+mkdir -p "$DESKTOP_TOOL"
+cp -R "$REPO_SRC/hooks" "$REPO_SRC/lib" "$DESKTOP_TOOL/"
+touch "$DESKTOP_RESOURCES/agent-sync-desktop-mode"
+cp "$STD_HOME/.agent-config/rules/sample-rule.md" "$STD_HOME/.agent-config/rules/desktop-rule.md"
+printf '{"session_id":"desktop","tool_input":{"file_path":"%s/.agent-config/rules/desktop-rule.md"}}' "$STD_HOME" |
+  HOME="$STD_HOME" AGENTS_DIR="$STD_HOME/.agent-config" bash "$DESKTOP_TOOL/hooks/agents-md-hook.sh" post-tool-use --agent claude >/dev/null
+[ ! -e "$STD_HOME/.claude/rules/desktop-rule.md" ]
+printf '{"session_id":"desktop","tool_input":{"command":"npm test | tail -n 20"}}' |
+  HOME="$STD_HOME" AGENTS_DIR="$STD_HOME/.agent-config" bash "$DESKTOP_TOOL/hooks/agents-md-hook.sh" pre-tool-use --agent claude |
+  grep -Fq '"permissionDecision":"deny"'
+HOME="$STD_HOME" bash "$CLI" sync --only rules --home "$STD_HOME" -q
+[ -f "$STD_HOME/.claude/rules/desktop-rule.md" ]
+
 # Dynamic secret string test in diff-triage (never commit literal token prefix+body)
 TRIAGE_REPO="$TMP_ROOT/triage_repo"
 mkdir -p "$TRIAGE_REPO/tests"

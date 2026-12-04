@@ -19,3 +19,6 @@ test -f "$stage/bin/agent-sync"
 chmod 755 "$stage"
 rm -rf "$resource_dir/agent-sync"
 mv "$stage" "$resource_dir/agent-sync"
+# Keep the mode beside the engine so the packaged engine remains byte-identical
+# to the checkout and standalone CLI installs retain their hook behavior.
+touch "$resource_dir/agent-sync-desktop-mode"

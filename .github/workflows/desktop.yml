@@ -92,6 +92,7 @@ jobs:
           fi
           test "${#bundles[@]}" -eq 1
           engine="$(cd "${bundles[0]}" && pwd)"
+          test -f "$engine/../agent-sync-desktop-mode"
           if [[ "$RUNNER_OS" == macOS ]]; then test "$(stat -f %Lp "$engine")" = 755; fi
           isolated_home="$(mktemp -d)"
           trap 'rm -rf "$isolated_home"' EXIT

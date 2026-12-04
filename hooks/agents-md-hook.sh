@@ -1435,6 +1435,9 @@ run_cmd_post_tool_use() {
     fi
   fi
 
+  # The desktop listener owns sync for hooks deployed from an app bundle.
+  local hook_sync=true
+  if [ -f "$SCRIPT_DIR/../../agent-sync-desktop-mode" ]; then hook_sync=false; fi
   local need_sync=0
   local touched_instruction=()
   local touched_skills=()
@@ -1450,7 +1453,7 @@ run_cmd_post_tool_use() {
     for rp in "${raw_paths[@]}"; do
       np="$(normalize_path "$rp" "$cwd")"
       [ -n "$np" ] || continue
-      if is_sync_trigger_path "$np"; then
+      if [ "$hook_sync" = true ] && is_sync_trigger_path "$np"; then
         need_sync=1
       fi
       if is_always_loaded_instruction_file "$np" || is_modular_rule_file "$np"; then
@@ -1479,7 +1482,6 @@ run_cmd_post_tool_use() {
     done
   fi
 
-  # Capability A: Silent auto-sync when canonical or agent-side rules/skills/agents change.
   if [ "$need_sync" = "1" ] && [ "${AGENTS_HOOK_SYNC_RUNNING:-0}" != "1" ]; then
     local sync_cmd=""
     if [ -f "$TOOL_DIR/lib/sync.sh" ]; then
