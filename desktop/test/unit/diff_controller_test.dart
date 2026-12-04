@@ -57,7 +57,9 @@ void main() {
       final snap = container.read(workspaceControllerProvider);
 
       final defaultPrompt = ctrl.effectivePrompt(snap);
-      expect(defaultPrompt, contains('extra-skill'));
+      expect(defaultPrompt, isNot(contains('extra-skill')));
+      ctrl.toggleLocalInventory();
+      expect(ctrl.effectivePrompt(snap), contains('extra-skill'));
 
       ctrl.setEditedPrompt('custom manual override');
       expect(ctrl.effectivePrompt(snap), 'custom manual override');

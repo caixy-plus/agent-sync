@@ -4,7 +4,9 @@ import 'package:path/path.dart' as p;
 
 import '../env/env_context.dart';
 import '../models/diff_models.dart';
+import '../models/enums.dart';
 import '../parser/frontmatter_parser.dart';
+import '../parser/skills_exclude_parser.dart';
 
 /// Read-only discovery scanner for unmanaged `SKILL.md` directories across all
 /// 7 agent skill target locations (`lib/sync.sh:238-248` parity).
@@ -12,26 +14,41 @@ class UnmanagedSkillScanner {
   const UnmanagedSkillScanner();
 
   static List<(String, String)> _targetSpecs(String home) => <(String, String)>[
-        ('public', p.join(home, '.agents', 'skills')),
-        ('claude', p.join(home, '.claude', 'skills')),
-        ('agy', p.join(home, '.gemini', 'config', 'skills')),
-        ('codex', p.join(home, '.codex', 'skills')),
-        ('cursor', p.join(home, '.cursor', 'skills')),
-        ('opencode', p.join(home, '.config', 'opencode', 'skills')),
-        ('agy-cli', p.join(home, '.gemini', 'antigravity-cli', 'skills')),
-      ];
+    ('public', p.join(home, '.agents', 'skills')),
+    ('claude', p.join(home, '.claude', 'skills')),
+    ('agy', p.join(home, '.gemini', 'config', 'skills')),
+    ('codex', p.join(home, '.codex', 'skills')),
+    ('cursor', p.join(home, '.cursor', 'skills')),
+    ('opencode', p.join(home, '.config', 'opencode', 'skills')),
+    ('agy-cli', p.join(home, '.gemini', 'antigravity-cli', 'skills')),
+  ];
 
   List<UnmanagedSkill> scan({
     required EnvContext env,
     required String agentsDir,
+    bool managedOnly = false,
     FrontmatterParser frontmatterParser = const FrontmatterParser(),
     List<DiffAgentError>? errorsOut,
   }) {
     final results = <UnmanagedSkill>[];
+    final exclusions = managedOnly
+        ? const SkillsExcludeParser().parseFile(
+            p.join(agentsDir, 'skills', 'skills-exclude.md'),
+          )
+        : null;
     for (final (agentLabel, targetDir) in _targetSpecs(env.homeDir)) {
+      final target = ExclusionTarget.tryParse(agentLabel);
+      if (managedOnly && (target == null || target == ExclusionTarget.codex)) {
+        continue;
+      }
+      final excluded = target == null
+          ? null
+          : exclusions?.excludedSkillsFor(target);
       // Strictly skip missing paths, files, symlinks, and Windows junctions.
-      final parentType =
-          FileSystemEntity.typeSync(targetDir, followLinks: false);
+      final parentType = FileSystemEntity.typeSync(
+        targetDir,
+        followLinks: false,
+      );
       if (parentType != FileSystemEntityType.directory) {
         continue;
       }
@@ -53,8 +70,10 @@ class UnmanagedSkillScanner {
       }
 
       for (final child in children) {
-        final childType =
-            FileSystemEntity.typeSync(child.path, followLinks: false);
+        final childType = FileSystemEntity.typeSync(
+          child.path,
+          followLinks: false,
+        );
         if (childType != FileSystemEntityType.directory) {
           continue;
         }
@@ -63,6 +82,17 @@ class UnmanagedSkillScanner {
         if (dirName.startsWith('.') ||
             dirName.contains('.bak-') ||
             dirName.contains('.conflict-')) {
+          continue;
+        }
+
+        final conflictsWithCanonical =
+            FileSystemEntity.typeSync(
+              p.join(agentsDir, 'skills', dirName),
+              followLinks: false,
+            ) !=
+            FileSystemEntityType.notFound;
+        if (managedOnly &&
+            (!conflictsWithCanonical || excluded?.contains(dirName) == true)) {
           continue;
         }
 
@@ -90,11 +120,6 @@ class UnmanagedSkillScanner {
           scope: 'skills:$agentLabel:$dirName',
           errorsOut: errorsOut,
         );
-        final conflictsWithCanonical = FileSystemEntity.typeSync(
-              p.join(agentsDir, 'skills', dirName),
-              followLinks: false,
-            ) !=
-            FileSystemEntityType.notFound;
 
         try {
           final skillMdContent = File(skillMdPath).readAsStringSync();
@@ -143,9 +168,7 @@ class UnmanagedSkillScanner {
               modifiedAt: stats.modifiedAt,
               hasScripts: stats.hasScripts,
               frontmatterValid: false,
-              validationErrors: <String>[
-                'Unreadable SKILL.md: ${e.message}',
-              ],
+              validationErrors: <String>['Unreadable SKILL.md: ${e.message}'],
               conflictsWithCanonical: conflictsWithCanonical,
             ),
           );
@@ -197,12 +220,12 @@ class UnmanagedSkillScanner {
             name.contains('.conflict-')) {
           continue;
         }
-        final type =
-            FileSystemEntity.typeSync(entity.path, followLinks: false);
+        final type = FileSystemEntity.typeSync(entity.path, followLinks: false);
         if (type == FileSystemEntityType.directory) {
           walk(
             Directory(entity.path),
-            inScripts: inScripts || (dir.path == skillDirPath && name == 'scripts'),
+            inScripts:
+                inScripts || (dir.path == skillDirPath && name == 'scripts'),
           );
         } else if (type == FileSystemEntityType.file) {
           fileCount++;

@@ -30,8 +30,9 @@ class DiffScreen extends ConsumerWidget {
     final diffState = ref.watch(diffControllerProvider);
     final ctrl = ref.read(diffControllerProvider.notifier);
 
-    final overview = snapshot.diffOverview;
-    final unmanagedSkills = overview?.unmanagedSkills ?? const <UnmanagedSkill>[];
+    final overview = diffState.localInventory ?? snapshot.diffOverview;
+    final unmanagedSkills =
+        overview?.unmanagedSkills ?? const <UnmanagedSkill>[];
     final allDrifts = overview?.driftFiles ?? const <DiffFile>[];
     final filteredDrifts = ctrl.filterDrifts(allDrifts);
     final selectedDrift = ctrl.resolveSelectedDrift(filteredDrifts);
@@ -81,12 +82,22 @@ class DiffScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 12),
           ],
-          UnmanagedSkillsCard(
-            skills: unmanagedSkills,
-            homeDir: env.homeDir,
-            onOpenDirectory: (String path) =>
-                unawaited(ctrl.openUnmanagedSkillDir(path)),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: ctrl.toggleLocalInventory,
+              child: Text(
+                diffState.localInventory == null ? '查看本机技能与规则' : '仅看同步范围',
+              ),
+            ),
           ),
+          if (unmanagedSkills.isNotEmpty || diffState.localInventory != null)
+            UnmanagedSkillsCard(
+              skills: unmanagedSkills,
+              homeDir: env.homeDir,
+              onOpenDirectory: (String path) =>
+                  unawaited(ctrl.openUnmanagedSkillDir(path)),
+            ),
           const SizedBox(height: 12),
           UnifiedDiffPanel(
             allDrifts: allDrifts,
@@ -171,10 +182,7 @@ class _DiffHeader extends StatelessWidget {
         const SizedBox(height: 3),
         Text(
           '仅做只读差异检查，不做自动合并；支持生成精简提示词一键转交智能体处理',
-          style: t.sans(
-            fontSize: 12,
-            color: t.textSecondary,
-          ),
+          style: t.sans(fontSize: 12, color: t.textSecondary),
         ),
       ],
     );
@@ -218,11 +226,7 @@ class _DiffHeader extends StatelessWidget {
         }
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            titleCol,
-            const SizedBox(height: 10),
-            actions,
-          ],
+          children: <Widget>[titleCol, const SizedBox(height: 10), actions],
         );
       },
     );

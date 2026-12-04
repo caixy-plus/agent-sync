@@ -671,7 +671,7 @@ void main() {
     );
 
     testWidgets(
-      'E2E-T3-PW-24 [F19 x F10]: detecting unmanaged skills updates TraySyncHost warning state, open_diff renders DiffScreen skills, and doctor opens drawer',
+      'E2E-T3-PW-24 [F19 x F10]: unmanaged skills leave TraySyncHost healthy, open_diff renders DiffScreen skills, and doctor opens drawer',
       (WidgetTester tester) async {
         late IsolatedSandbox sandbox;
         await tester.runAsync(() async {
@@ -684,16 +684,15 @@ void main() {
 
         final handle = await pumpAgentSyncApp(tester, sandbox: sandbox);
 
-        expect(handle.coordinator.status, TrayHealthStatus.warning);
-        expect(handle.trayBridge.lastIconPath, 'assets/icons/tray_warning.${Platform.isMacOS ? 'pdf' : 'ico'}');
-        expect(handle.trayBridge.findMenuItem('open_diff'), isNotNull);
-
-        handle.coordinator.onTrayMenuItemClick(
-          handle.trayBridge.findMenuItem('open_diff')!,
-        );
+        expect(handle.coordinator.status, TrayHealthStatus.healthy);
+        expect(handle.trayBridge.lastIconPath, 'assets/icons/tray_healthy.${Platform.isMacOS ? 'pdf' : 'ico'}');
+        expect(handle.trayBridge.findMenuItem('open_diff'), isNull);
+        await tester.tap(find.text(AppTab.diff.label));
         await tester.pumpAndSettle();
         expect(handle.container.read(navigationProvider), AppTab.diff);
         expect(find.byType(DiffScreen), findsOneWidget);
+        await tester.tap(find.text('查看本机技能与规则'));
+        await tester.pumpAndSettle();
         expect(find.byType(UnmanagedSkillsCard), findsOneWidget);
         expect(find.text('alpha-skill'), findsOneWidget);
         expect(find.text('beta-skill'), findsOneWidget);

@@ -211,6 +211,9 @@ void main() {
       );
 
       expect(find.byType(DiffScreen), findsOneWidget);
+      expect(find.text('cursor-local'), findsNothing);
+      await tester.tap(find.text('查看本机技能与规则'));
+      await tester.pumpAndSettle();
       expect(find.byType(UnmanagedSkillsCard), findsOneWidget);
       expect(find.text('自动探测到 1 个未纳管新技能（只读检查）'), findsOneWidget);
       expect(find.text('cursor-local'), findsOneWidget);

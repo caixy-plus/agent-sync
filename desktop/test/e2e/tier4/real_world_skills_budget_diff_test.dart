@@ -358,7 +358,7 @@ void main() {
         expect(handle.trayBridge.lastIconPath, contains('tray_warning'));
         expect(
           handle.container.read(workspaceControllerProvider).diffBadgeCount,
-          greaterThanOrEqualTo(3),
+          1,
         );
         handle.coordinator.onTrayMenuItemClick(
           handle.trayBridge.findMenuItem('open_diff')!,
@@ -366,6 +366,8 @@ void main() {
         await pumpUntilSettled(tester);
 
         expect(find.byType(DiffScreen), findsOneWidget);
+        await tester.tap(find.text('查看本机技能与规则'));
+        await tester.pumpAndSettle();
         expect(find.byType(UnmanagedSkillsCard), findsOneWidget);
         expect(find.byType(UnifiedDiffPanel), findsOneWidget);
 

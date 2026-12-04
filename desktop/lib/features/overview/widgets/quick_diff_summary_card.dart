@@ -29,13 +29,13 @@ class QuickDiffSummaryCard extends StatelessWidget {
         ? HealthSeverity.error
         : (total > 0 ? HealthSeverity.warning : HealthSeverity.healthy);
     final pillLabel = total > 0
-        ? '$unmanagedCount 新技能 · $driftCount Diff'
+        ? '$unmanagedCount 技能路径冲突 · $driftCount Diff'
         : (errCount > 0 ? '$errCount 项读取异常' : '全部一致');
 
     final bullets = <String>[];
     if (overview != null) {
       for (final skill in overview.unmanagedSkills.take(2)) {
-        bullets.add('${skill.agentLabel} 存在未纳管技能: ${skill.name}');
+        bullets.add('${skill.agentLabel} 同步目标已有同名技能: ${skill.name}');
       }
       for (final diff in overview.driftFiles.take(4 - bullets.length)) {
         bullets.add('${diff.agent.displayName}: ${diff.summary}');
@@ -92,7 +92,7 @@ class QuickDiffSummaryCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    '5 个智能体配置与技能均已一致，无未纳管目录或文件漂移。',
+                    '同步范围内未发现技能路径冲突或配置差异。',
                     style: t.sans(
                       fontSize: 11,
                       color: t.textSecondary,

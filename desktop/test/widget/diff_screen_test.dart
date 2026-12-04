@@ -100,6 +100,9 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('5 个智能体配置完全一致'), findsOneWidget);
+        expect(find.text('local-helper'), findsNothing);
+        await tester.tap(find.text('查看本机技能与规则'));
+        await tester.pumpAndSettle();
         expect(find.text('local-helper'), findsOneWidget);
 
         // Read-only open directory button

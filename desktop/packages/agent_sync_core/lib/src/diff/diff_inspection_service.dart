@@ -27,11 +27,13 @@ class DiffInspectionService {
     required EnvContext env,
     required String agentsDir,
     bool includeSubagents = true,
+    bool managedOnly = false,
   }) async {
     return inspectSync(
       env: env,
       agentsDir: agentsDir,
       includeSubagents: includeSubagents,
+      managedOnly: managedOnly,
     );
   }
 
@@ -39,9 +41,12 @@ class DiffInspectionService {
     required EnvContext env,
     required String agentsDir,
     bool includeSubagents = true,
+    bool managedOnly = false,
   }) {
     final errors = <DiffAgentError>[];
-    final unmanagedSkills = scanUnmanagedSkills(
+    final unmanagedSkills = _skillScanner.scan(
+      managedOnly: managedOnly,
+      frontmatterParser: frontmatterParser,
       env: env,
       agentsDir: agentsDir,
       errorsOut: errors,
@@ -50,6 +55,7 @@ class DiffInspectionService {
       env: env,
       agentsDir: agentsDir,
       includeSubagents: includeSubagents,
+      managedOnly: managedOnly,
       errorsOut: errors,
     );
     return DiffOverview(
@@ -67,26 +73,26 @@ class DiffInspectionService {
     required EnvContext env,
     required String agentsDir,
     List<DiffAgentError>? errorsOut,
-  }) =>
-      _skillScanner.scan(
-        env: env,
-        agentsDir: agentsDir,
-        frontmatterParser: frontmatterParser,
-        errorsOut: errorsOut,
-      );
+  }) => _skillScanner.scan(
+    env: env,
+    agentsDir: agentsDir,
+    frontmatterParser: frontmatterParser,
+    errorsOut: errorsOut,
+  );
 
   /// Computes read-only cross-agent configuration diffs against canonical SSOT.
   List<DiffFile> computeConfigDiffs({
     required EnvContext env,
     required String agentsDir,
     bool includeSubagents = true,
+    bool managedOnly = false,
     List<DiffAgentError>? errorsOut,
-  }) =>
-      _configInspector.inspect(
-        env: env,
-        agentsDir: agentsDir,
-        includeSubagents: includeSubagents,
-        frontmatterParser: frontmatterParser,
-        errorsOut: errorsOut,
-      );
+  }) => _configInspector.inspect(
+    env: env,
+    agentsDir: agentsDir,
+    includeSubagents: includeSubagents,
+    managedOnly: managedOnly,
+    frontmatterParser: frontmatterParser,
+    errorsOut: errorsOut,
+  );
 }

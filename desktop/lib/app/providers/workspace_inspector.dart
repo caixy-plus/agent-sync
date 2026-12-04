@@ -143,6 +143,7 @@ class WorkspaceInspector {
       includeConsolidatedIfPresent: false,
     );
     final diffOverview = await diffService.inspect(
+      managedOnly: true,
       env: env,
       agentsDir: activeDir,
     );
@@ -178,7 +179,7 @@ class WorkspaceInspector {
   Future<DiffOverview> inspectDiff(String agentsDir) {
     final env = _ref.read(envContextProvider);
     final diffService = _ref.read(diffInspectionServiceProvider);
-    return diffService.inspect(env: env, agentsDir: agentsDir);
+    return diffService.inspect(env: env, agentsDir: agentsDir, managedOnly: true);
   }
 
   /// Coordinates sidecar services (`DirectoryWatcherService`, `AppLogService`,

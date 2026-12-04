@@ -139,11 +139,13 @@ void main() {
         await pumpUntilSettled(tester);
 
         expect(find.byType(DiffScreen), findsOneWidget);
+        await tester.tap(find.text('查看本机技能与规则'));
+        await tester.pumpAndSettle();
         expect(find.byType(UnmanagedSkillsCard), findsOneWidget);
         expect(find.text('local-sql-helper'), findsOneWidget);
         expect(
           handle.container.read(workspaceControllerProvider).diffBadgeCount,
-          greaterThanOrEqualTo(1),
+          0,
         );
 
         expect(
@@ -305,6 +307,8 @@ void main() {
           initialTab: AppTab.diff,
         );
 
+        await tester.tap(find.text('查看本机技能与规则'));
+        await tester.pumpAndSettle();
         expect(find.byType(UnmanagedSkillsCard), findsOneWidget);
         expect(find.byType(AiHandoffCard), findsOneWidget);
         expect(find.text('sql-helper'), findsOneWidget);

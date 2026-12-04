@@ -67,6 +67,15 @@ mkdir -p "$STD_HOME/.codex"
 printf 'model = "gpt-5"\n' > "$STD_HOME/.codex/config.toml"
 printf '\n## codex\n- `diagnosing-bugs` — test codex exclusion\n' >> "$STD_HOME/.agent-config/skills/skills-exclude.md"
 
+mkdir -p "$STD_HOME/.config/opencode/rules" "$STD_HOME/.cursor/rules"
+printf 'local OpenCode rule\n' > "$STD_HOME/.config/opencode/rules/personal.md"
+printf 'local Cursor rule\n' > "$STD_HOME/.cursor/rules/frontend-ui.mdc"
+mkdir -p "$STD_HOME/.claude" "$STD_HOME/.gemini/config"
+printf '%s\n' '{"agents-md-guard":{"Stop":[{"type":"command","command":"my-agy-stop"}],"localSetting":true}}' > "$STD_HOME/.gemini/config/hooks.json"
+cat > "$STD_HOME/.claude/settings.json" <<'JSON'
+{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"bash \"/old/hooks/agents-md-hook.sh\" stop --agent claude"},{"type":"command","command":"my-personal-hook"}]},{"hooks":[{"type":"command","command":"echo agents-md-hook.sh"}]}]},"userPreference":true}
+JSON
+
 HOME="$STD_HOME" bash "$CLI" sync --home "$STD_HOME" --verbose >/dev/null
 
 # Global instruction links & rendered rules
@@ -108,6 +117,16 @@ done
 [ -e "$STD_HOME/.config/opencode/plugins/agents-md-guard.js" ]
 HOME="$STD_HOME" bash "$CLI" sync --home "$STD_HOME" -q
 ! find "$STD_HOME/.config/opencode/plugins" -maxdepth 1 -name '*.bak-*' | grep -q .
+grep -Fxq 'local OpenCode rule' "$STD_HOME/.config/opencode/rules/personal.md"
+grep -Fxq 'local Cursor rule' "$STD_HOME/.cursor/rules/frontend-ui.mdc"
+[ ! -e "$STD_HOME/.agent-config/rules/personal.md" ]
+grep -Fq 'my-agy-stop' "$STD_HOME/.gemini/config/hooks.json"
+grep -Fq 'localSetting' "$STD_HOME/.gemini/config/hooks.json"
+for preserved in 'my-personal-hook' 'echo agents-md-hook.sh' 'userPreference'; do
+  grep -Fq "$preserved" "$STD_HOME/.claude/settings.json"
+done
+if grep -Fq '/old/hooks/' "$STD_HOME/.claude/settings.json"; then exit 1; fi
+[ "$(grep -cF "$EXPECTED_HOOK_PATH" "$STD_HOME/.claude/settings.json")" -eq 3 ]
 pass "5-agent sync, exclusions, subagents, and decoupled hook paths"
 
 echo "=== [4/9] Doctor & Validators ==="

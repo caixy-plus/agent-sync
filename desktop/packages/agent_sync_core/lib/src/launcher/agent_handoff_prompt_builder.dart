@@ -50,7 +50,7 @@ class AgentHandoffPromptBuilder {
     if (!hasFindings && isCleanDiagnosticFocus) {
       final buf = StringBuffer()
         ..writeln(
-          'Status: Healthy — zero unmanaged skills, zero cross-agent config drift, and zero 3D budget violations.',
+          'Status: Healthy — no issues found within the inspected scope.',
         )
         ..writeln('AGENTS_DIR: $activeProfilePath');
       if (activeProfileName != null && activeProfileName.trim().isNotEmpty) {
@@ -167,7 +167,7 @@ class AgentHandoffPromptBuilder {
   static String _focusDirective(HandoffTaskFocus focus) {
     return switch (focus) {
       HandoffTaskFocus.reconcileDiffAndSkills =>
-        'Task: Reconcile unmanaged skills and cross-agent configuration drift into canonical SSOT without losing local edits.',
+        'Task: Inspect configuration drift against the active profile. Preserve local files and independent skills. Confirm ownership before changing a conflicting target.',
       HandoffTaskFocus.trim3DBudget =>
         'Task: Trim always-loaded instructions and modular rules to satisfy the 3D instruction budget (<= 200 lines, <= 12 KB, <= 300 chars/line, <= 24 KB rules).',
       HandoffTaskFocus.troubleshootSync =>

@@ -7,6 +7,7 @@ import '../../app/providers/workspace_providers.dart';
 
 class DiffPageState {
   const DiffPageState({
+    this.localInventory,
     this.selectedDriftId,
     this.searchQuery = '',
     this.selectedFocus = HandoffTaskFocus.reconcileDiffAndSkills,
@@ -17,6 +18,7 @@ class DiffPageState {
     this.lastError,
   });
 
+  final DiffOverview? localInventory;
   final String? selectedDriftId;
   final String searchQuery;
   final HandoffTaskFocus selectedFocus;
@@ -27,6 +29,8 @@ class DiffPageState {
   final String? lastError;
 
   DiffPageState copyWith({
+    DiffOverview? localInventory,
+    bool clearInventory = false,
     String? selectedDriftId,
     bool clearSelectedDriftId = false,
     String? searchQuery,
@@ -41,17 +45,22 @@ class DiffPageState {
     bool clearLastError = false,
   }) {
     return DiffPageState(
+      localInventory: clearInventory
+          ? null
+          : (localInventory ?? this.localInventory),
       selectedDriftId: clearSelectedDriftId
           ? null
           : (selectedDriftId ?? this.selectedDriftId),
       searchQuery: searchQuery ?? this.searchQuery,
       selectedFocus: selectedFocus ?? this.selectedFocus,
       customNote: customNote ?? this.customNote,
-      editedPrompt:
-          clearEditedPrompt ? null : (editedPrompt ?? this.editedPrompt),
+      editedPrompt: clearEditedPrompt
+          ? null
+          : (editedPrompt ?? this.editedPrompt),
       isRescanning: isRescanning ?? this.isRescanning,
-      launchingAgent:
-          clearLaunchingAgent ? null : (launchingAgent ?? this.launchingAgent),
+      launchingAgent: clearLaunchingAgent
+          ? null
+          : (launchingAgent ?? this.launchingAgent),
       lastError: clearLastError ? null : (lastError ?? this.lastError),
     );
   }
@@ -74,11 +83,39 @@ class DiffController extends Notifier<DiffPageState> {
     return const DiffPageState();
   }
 
+  void toggleLocalInventory() {
+    if (state.localInventory != null) {
+      state = state.copyWith(clearInventory: true, clearEditedPrompt: true);
+      return;
+    }
+    _loadLocalInventory();
+  }
+
+  void _loadLocalInventory() {
+    final active = ref.read(workspaceControllerProvider).activeProfile;
+    if (active == null) return;
+    final inventory = ref
+        .read(diffInspectionServiceProvider)
+        .inspectSync(env: ref.read(envContextProvider), agentsDir: active.path);
+    state = state.copyWith(localInventory: inventory, clearEditedPrompt: true);
+  }
+
   Future<void> rescan() async {
     if (_disposed || state.isRescanning) return;
+    final includeLocal = state.localInventory != null;
+    final profile = ref.read(workspaceControllerProvider).activeProfile?.path;
     state = state.copyWith(isRescanning: true, clearLastError: true);
     try {
-      await ref.read(workspaceControllerProvider.notifier).refreshSnapshotOnly();
+      await ref
+          .read(workspaceControllerProvider.notifier)
+          .refreshSnapshotOnly();
+      if (!_disposed &&
+          includeLocal &&
+          state.localInventory != null &&
+          profile ==
+              ref.read(workspaceControllerProvider).activeProfile?.path) {
+        _loadLocalInventory();
+      }
     } catch (err) {
       if (_disposed) return;
       state = state.copyWith(lastError: '重新扫描差异失败：$err');
@@ -99,18 +136,12 @@ class DiffController extends Notifier<DiffPageState> {
 
   void setFocus(HandoffTaskFocus focus) {
     if (state.selectedFocus == focus) return;
-    state = state.copyWith(
-      selectedFocus: focus,
-      clearEditedPrompt: true,
-    );
+    state = state.copyWith(selectedFocus: focus, clearEditedPrompt: true);
   }
 
   void setCustomNote(String note) {
     if (state.customNote == note) return;
-    state = state.copyWith(
-      customNote: note,
-      clearEditedPrompt: true,
-    );
+    state = state.copyWith(customNote: note, clearEditedPrompt: true);
   }
 
   void setEditedPrompt(String value) {
@@ -133,7 +164,7 @@ class DiffController extends Notifier<DiffPageState> {
       activeProfilePath: active?.path ?? env.defaultAgentsDir,
       activeProfileName: active?.name,
       gitBranch: snapshot.activeGitStatus?.currentBranch,
-      diffOverview: snapshot.diffOverview,
+      diffOverview: state.localInventory ?? snapshot.diffOverview,
       budgetMetrics: snapshot.budgetMetrics,
       doctorReport: snapshot.lastDoctorReport,
       agentStatuses: snapshot.agentStatuses,
@@ -216,8 +247,9 @@ class DiffController extends Notifier<DiffPageState> {
   }
 }
 
-final diffControllerProvider =
-    NotifierProvider<DiffController, DiffPageState>(DiffController.new);
+final diffControllerProvider = NotifierProvider<DiffController, DiffPageState>(
+  DiffController.new,
+);
 
 /// Abbreviates [homeDir] prefix to `~` purely for visual display while callers
 /// still copy the unredacted absolute path on clipboard actions.

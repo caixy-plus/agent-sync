@@ -35,7 +35,7 @@ Usage:
 
 Options:
   --only <all|links|rules|hooks|agents>  Run only one sync phase (default: all)
-  --adopt                                Adopt real skill folders from ~/.agents/skills & agent dirs into ~/.agent-config/skills
+  --adopt                                Adopt local skills and rules into the canonical configuration
   --home <dir>                           Target home directory (default: $HOME)
   --agents-dir <dir>                     Canonical .agent-config directory (default: <home>/.agent-config)
   --timestamp <ts>                       Override backup/conflict timestamp
@@ -330,6 +330,10 @@ sync_per_skill_links() {
   local real_src_skills real_target_dir
   real_src_skills="$(cd -P "$SRC_SKILLS" 2>/dev/null && pwd || printf '%s' "$SRC_SKILLS")"
   if is_link_or_junction "$target_dir"; then
+    if ! is_same_dir_link "$SRC_SKILLS" "$target_dir"; then
+      log_warn "skill target uses a custom directory link; left untouched: $target_dir"
+      return 0
+    fi
     remove_link "$target_dir"
   fi
   [ -d "$target_dir" ] || mkdir -p "$target_dir"
@@ -347,6 +351,12 @@ sync_per_skill_links() {
     if is_name_in_list "$name" "$excluded_list"; then
       continue
     fi
+    if [ -e "$target_dir/$name" ] || [ -L "$target_dir/$name" ]; then
+      if ! is_same_dir_link "$skill" "$target_dir/$name"; then
+        log_warn "skill target already occupied; left untouched: $target_dir/$name"
+      fi
+      continue
+    fi
     safe_dir_link "${skill%/}" "$target_dir/$name" "$RUN_TS"
   done
 
@@ -355,8 +365,9 @@ sync_per_skill_links() {
     is_link_or_junction "$link" || continue
     name="${link##*/}"
     if [ ! -d "$link" ]; then
-      remove_link "$link"
-      log_info "pruned stale link: $link"
+      case "$(readlink "$link" 2>/dev/null || true)" in
+        "$SRC_SKILLS/$name"|"$real_src_skills/$name") remove_link "$link" ;;
+      esac
       continue
     fi
     target_real="$(cd -P "$link" 2>/dev/null && pwd || true)"
@@ -393,13 +404,8 @@ prune_native_skill_dir() {
     [ -e "$link" ] || [ -L "$link" ] || continue
     is_link_or_junction "$link" || continue
     target="$(readlink "$link" 2>/dev/null || true)"
-    if [ ! -e "$link" ]; then
-      remove_link "$link"
-      log_info "pruned dangling link: $link"
-      continue
-    fi
     case "$target" in
-      "$SRC_SKILLS"/*|*/.agent-config/skills/*|*/.agents/skills/*|"$TARGET_HOME/.claude/skills"/*|"$TARGET_HOME/.claude/skills-library"/*)
+      "$SRC_SKILLS/${link##*/}"|"$TARGET_HOME/.agents/skills/${link##*/}"|"$TARGET_HOME/.claude/skills/${link##*/}"|"$TARGET_HOME/.claude/skills-library/${link##*/}")
         remove_link "$link"
         log_info "pruned redundant link: $link -> $target"
         ;;
@@ -965,6 +971,12 @@ preserve_conflict() {
 write_managed_rule() {
   local src_tmp="$1" dst="$2"
   mkdir -p "$(dirname "$dst")"
+  if [ -L "$dst" ] || { [ -e "$dst" ] && ! is_managed_rule_file "$dst"; }; then
+    if [ "$ADOPT_SKILLS" != true ]; then
+      log_warn "target occupied; left untouched: $dst"
+      return 0
+    fi
+  fi
   if [ -L "$dst" ]; then
     local bak="${dst}.bak-${RUN_TS}"
     mv "$dst" "$bak"
@@ -973,7 +985,7 @@ write_managed_rule() {
     if cmp -s "$src_tmp" "$dst"; then
       return 0
     fi
-    if ! is_managed_rule_file "$dst" && ! has_line "$dst" "$ALLOW_OVERWRITE_FILE"; then
+    if ! is_managed_rule_file "$dst" && ! has_line "$dst" "${ALLOW_OVERWRITE_FILE:-/dev/null}"; then
       local bak="${dst}.bak-${RUN_TS}"
       mv "$dst" "$bak"
       log_info "backed up existing unmanaged rule: $dst -> $bak"
@@ -1036,6 +1048,7 @@ scan_agent_rule_dir() {
       stored_source_sha="$(sed -n '4p' "$marker_meta")"
 
       if [ "$is_managed" = "0" ]; then
+        [ "$ADOPT_SKILLS" = true ] || continue
         parse_rule_file "$agent_kind" "$entry" "$a_meta" "$a_body"
         if [ ! -f "$canonical_path" ]; then
           render_canonical_to_file "$a_meta" "$a_body" "__USE_META__" "$candidate_file"
@@ -1414,7 +1427,7 @@ run_sync_agents() {
         echo ""
         cat "$body_f"
       } > "$render_tmp"
-      write_if_changed "$render_tmp" "$agy_agents_dir/${aname}.md"
+      write_managed_rule "$render_tmp" "$agy_agents_dir/${aname}.md"
       printf '%s\n' "${aname}.md" >> "$expected_agy"
 
       {
@@ -1428,7 +1441,7 @@ run_sync_agents() {
         echo ""
         cat "$body_f"
       } > "$render_tmp"
-      write_if_changed "$render_tmp" "$claude_agents_dir/${aname}.md"
+      write_managed_rule "$render_tmp" "$claude_agents_dir/${aname}.md"
       printf '%s\n' "${aname}.md" >> "$expected_claude"
     done
   fi
@@ -1622,18 +1635,35 @@ merge_json_hook() {
       return child
     }
     function arr_push(id, val_id) { NC[id]++; AV[id, NC[id]] = val_id }
-    function node_has_tag(id, tag,    i) {
-      if (NT[id] == "str") return index(NV[id], tag) > 0
-      else if (NT[id] == "obj") { for (i = 1; i <= NC[id]; i++) if (node_has_tag(OV[id, i], tag)) return 1 }
-      else if (NT[id] == "arr") { for (i = 1; i <= NC[id]; i++) if (node_has_tag(AV[id, i], tag)) return 1 }
-      return 0
+    function managed_command(id, tag,    cmd, value) {
+      if (NT[id] != "obj") return 0
+      cmd = obj_get(id, "\"command\"")
+      value = NV[cmd]
+      return NT[cmd] == "str" && index(value, "/" tag "\\\"") &&
+        value ~ / (session-start|pre-invocation|pre-tool-use|post-tool-use|stop) --agent (agy|claude|codex|cursor)"$/
     }
-    function arr_replace_managed(arr_id, tag, new_item,    i, kept) {
+    function retain_hook_item(item, tag,    arr, i, n, child, previous) {
+      if (managed_command(item, tag)) return 0
+      arr = obj_get(item, "\"hooks\"")
+      if (!arr || NT[arr] != "arr") return 1
+      previous = NC[arr]; n = 0
+      for (i = 1; i <= previous; i++) {
+        child = AV[arr, i]
+        if (!managed_command(child, tag)) AV[arr, ++n] = child
+      }
+      NC[arr] = n
+      return previous == 0 || n > 0
+    }
+    function arr_remove_managed(arr_id, tag,    i, kept, item) {
       kept = 0
       for (i = 1; i <= NC[arr_id]; i++) {
-        if (!node_has_tag(AV[arr_id, i], tag)) { kept++; AV[arr_id, kept] = AV[arr_id, i] }
+        item = AV[arr_id, i]
+        if (retain_hook_item(item, tag)) AV[arr_id, ++kept] = item
       }
       NC[arr_id] = kept
+    }
+    function arr_replace_managed(arr_id, tag, new_item) {
+      arr_remove_managed(arr_id, tag)
       arr_push(arr_id, new_item)
     }
     function pad(depth,    i, out) { out = ""; for (i = 0; i < depth; i++) out = out "  "; return out }
@@ -1672,7 +1702,15 @@ merge_json_hook() {
       if (mode == "agy") {
         guard_node = parse_str_doc(ENVIRON["HOOK_PTU_JSON"])
         if (ERR) exit 3
-        obj_set(root, "\"agents-md-guard\"", guard_node)
+        guard = obj_ensure_obj(root, "\"agents-md-guard\"")
+        if (ERR) exit 3
+        for (k = 1; k <= NC[guard_node]; k++) {
+          arr = obj_ensure_arr(guard, OK[guard_node, k])
+          if (ERR) exit 3
+          arr_remove_managed(arr, tag)
+          replacements = OV[guard_node, k]
+          for (j = 1; j <= NC[replacements]; j++) arr_push(arr, AV[replacements, j])
+        }
       } else if (mode == "claude" || mode == "codex") {
         hooks_obj = obj_ensure_obj(root, "\"hooks\"")
         if (ERR) exit 3
@@ -1710,7 +1748,7 @@ merge_json_hook() {
 }
 
 write_merged_json() {
-  local target_file="$1" mode="$2" ptu_json="$3" stop_json="$4" pre_json="$5" preserve_private="${6:-0}"
+  local target_file="$1" mode="$2" ptu_json="$3" stop_json="$4" pre_json="$5"
   local out_tmp="$TMP_WORK/out_${mode}.json"
   if ! merge_json_hook "$target_file" "$mode" "$out_tmp" "$ptu_json" "$stop_json" "$pre_json"; then
     log_warn "WARN: skipped $target_file (invalid JSON or unexpected schema; left untouched)"
@@ -1721,22 +1759,19 @@ write_merged_json() {
     return 0
   fi
   if [ -L "$target_file" ]; then
-    local bak="${target_file}.bak-${RUN_TS}"
-    mv "$target_file" "$bak"
-    log_info "backed up existing symlink: $target_file -> $bak"
+    if cmp -s "$out_tmp" "$target_file"; then return 0; fi
+    log_warn "WARN: skipped externally linked hook configuration: $target_file"
+    return 1
   fi
-  if [ "$preserve_private" = "1" ]; then
-    (
-      umask 077
-      if [ -f "$target_file" ]; then
-        cat "$out_tmp" > "$target_file"
-      else
-        cp "$out_tmp" "$target_file"
-        chmod 600 "$target_file" 2>/dev/null || true
-      fi
-    )
-  else
-    cp "$out_tmp" "$target_file"
+  local staged
+  staged="$(mktemp "${target_file}.tmp.XXXXXX")" || return 1
+  if [ -f "$target_file" ] && ! cp -p "$target_file" "$staged"; then
+    rm -f "$staged"
+    return 1
+  fi
+  if ! cat "$out_tmp" > "$staged" || ! mv -f "$staged" "$target_file"; then
+    rm -f "$staged"
+    return 1
   fi
   return 0
 }
@@ -1768,7 +1803,7 @@ run_sync_hooks() {
   cc_ptu_j="$(printf '{"matcher":"Write|Edit|MultiEdit","hooks":[{"type":"command","command":"%s","timeout":15}]}' "$cc_ptu")"
   cc_stop_j="$(printf '{"hooks":[{"type":"command","command":"%s","timeout":15}]}' "$cc_stop")"
   cc_settings="$TARGET_HOME/.claude/settings.json"
-  if write_merged_json "$cc_settings" "claude" "$cc_ptu_j" "$cc_stop_j" "$cc_pre_j" 1; then cc_status="merged ($cc_settings)"; fi
+  if write_merged_json "$cc_settings" "claude" "$cc_ptu_j" "$cc_stop_j" "$cc_pre_j"; then cc_status="merged ($cc_settings)"; fi
 
   local cx_pre cx_ptu cx_stop cx_pre_j cx_ptu_j cx_stop_j cx_hooks cx_status="skipped"
   cx_pre="$(json_escape_str "$(build_hook_cmd pre-tool-use codex)")"
@@ -1794,7 +1829,12 @@ run_sync_hooks() {
   local oc_plugin_src="$TOOL_DIR/hooks/opencode-plugin.js"
   local oc_plugin_dst="$TARGET_HOME/.config/opencode/plugins/agents-md-guard.js"
   local oc_status="skipped"
-  if [ -f "$oc_plugin_src" ]; then
+  if { [ -e "$oc_plugin_dst" ] || [ -L "$oc_plugin_dst" ]; } &&
+     ! is_same_file_link "$oc_plugin_src" "$oc_plugin_dst" &&
+     ! grep -Fq 'Zero-dependency OpenCode plugin bridge for agent-sync' "$oc_plugin_dst" 2>/dev/null &&
+     ! grep -Fq 'Managed by agent-sync (Windows non-symlink ESM bridge)' "$oc_plugin_dst" 2>/dev/null; then
+    log_warn "OpenCode plugin path is occupied; left untouched: $oc_plugin_dst"
+  elif [ -f "$oc_plugin_src" ]; then
     local oc_bridge_marker="Managed by agent-sync (Windows non-symlink ESM bridge)"
     if [ "$IS_WINDOWS" = true ] && command -v cygpath >/dev/null 2>&1; then
       local oc_src_m oc_bridge_tmp

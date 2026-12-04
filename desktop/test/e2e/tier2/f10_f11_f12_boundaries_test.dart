@@ -54,7 +54,7 @@ void main() {
       );
     });
 
-    test('E2E-T2-F10-02: dangling symlinks in target skill dirs are tolerated by DiffInspectionService and pruned by sync', () async {
+    test('E2E-T2-F10-02: dangling symlinks in target skill dirs are tolerated by DiffInspectionService and preserved when outside the managed source', () async {
       final sandbox = await IsolatedSandbox.create(prefix: 'e2e_t2_f10_02_');
       addTearDown(sandbox.verifyHostUntouchedAndDispose);
 
@@ -82,11 +82,11 @@ void main() {
       expect(syncRes.isSuccess, isTrue, reason: syncRes.combinedOutput);
       expect(
         FileSystemEntity.typeSync(claudeDangling.path, followLinks: false),
-        FileSystemEntityType.notFound,
+        FileSystemEntityType.link,
       );
       expect(
         FileSystemEntity.typeSync(codexDangling.path, followLinks: false),
-        FileSystemEntityType.notFound,
+        FileSystemEntityType.link,
       );
     });
 
@@ -139,6 +139,9 @@ void main() {
         initialTab: AppTab.diff,
       );
       expect(find.byType(DiffScreen), findsOneWidget);
+      expect(find.text('healthy-unmanaged'), findsNothing);
+      await tester.tap(find.text('查看本机技能与规则'));
+      await tester.pumpAndSettle();
       expect(find.text('healthy-unmanaged'), findsOneWidget);
       if (isNonRootPosix) {
         expect(find.byType(ErrorBanner), findsOneWidget);
@@ -240,7 +243,8 @@ void main() {
           .listSync(followLinks: false)
           .where((FileSystemEntity e) => p.basename(e.path).startsWith('code-review.bak-'))
           .toList();
-      expect(backupDirs, isNotEmpty);
+      expect(backupDirs, isEmpty);
+      expect(sandbox.snapshotTree(Directory(claudeCodeReview)), equals(beforeCollisionSnap));
     });
   });
 

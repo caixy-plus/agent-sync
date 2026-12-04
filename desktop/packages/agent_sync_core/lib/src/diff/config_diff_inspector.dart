@@ -23,6 +23,7 @@ class ConfigDiffInspector {
     required EnvContext env,
     required String agentsDir,
     bool includeSubagents = true,
+    bool managedOnly = false,
     FrontmatterParser frontmatterParser = const FrontmatterParser(),
     TargetRenderer targetRenderer = const TargetRenderer(),
     List<DiffAgentError>? errorsOut,
@@ -208,30 +209,32 @@ class ConfigDiffInspector {
     }
 
     // Check unmanaged extra target rule files.
-    _scanExtraRuleFiles(
-      diffs: diffs,
-      errorsOut: errorsOut,
-      agent: AgentKind.agy,
-      targetDir: agyRulesDir,
-      extensions: const <String>['.md'],
-      expectedFileNames: expectedAgyRuleNames,
-    );
-    _scanExtraRuleFiles(
-      diffs: diffs,
-      errorsOut: errorsOut,
-      agent: AgentKind.claude,
-      targetDir: claudeRulesDir,
-      extensions: const <String>['.md'],
-      expectedFileNames: expectedClaudeRuleNames,
-    );
-    _scanExtraRuleFiles(
-      diffs: diffs,
-      errorsOut: errorsOut,
-      agent: AgentKind.cursor,
-      targetDir: cursorRulesDir,
-      extensions: const <String>['.mdc', '.md'],
-      expectedFileNames: expectedCursorRuleNames,
-    );
+    if (!managedOnly) {
+      _scanExtraRuleFiles(
+        diffs: diffs,
+        errorsOut: errorsOut,
+        agent: AgentKind.agy,
+        targetDir: agyRulesDir,
+        extensions: const <String>['.md'],
+        expectedFileNames: expectedAgyRuleNames,
+      );
+      _scanExtraRuleFiles(
+        diffs: diffs,
+        errorsOut: errorsOut,
+        agent: AgentKind.claude,
+        targetDir: claudeRulesDir,
+        extensions: const <String>['.md'],
+        expectedFileNames: expectedClaudeRuleNames,
+      );
+      _scanExtraRuleFiles(
+        diffs: diffs,
+        errorsOut: errorsOut,
+        agent: AgentKind.cursor,
+        targetDir: cursorRulesDir,
+        extensions: const <String>['.mdc', '.md'],
+        expectedFileNames: expectedCursorRuleNames,
+      );
+    }
 
     // 3. Consolidated instructions (Codex & OpenCode).
     if (globalRaw != null) {

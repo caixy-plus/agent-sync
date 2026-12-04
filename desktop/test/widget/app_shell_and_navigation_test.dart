@@ -213,6 +213,7 @@ void main() {
             final expectedDiffCount =
                 (await const DiffInspectionService().inspect(
                   env: sandbox.env,
+                  managedOnly: true,
                   agentsDir: sandbox.defaultAgentsDir,
                 )).totalIssueCount;
             expect(expectedDiffCount, greaterThanOrEqualTo(1));

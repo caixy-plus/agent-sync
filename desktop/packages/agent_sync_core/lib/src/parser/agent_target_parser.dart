@@ -590,15 +590,23 @@ class AgentTargetParser {
               ? rawTarget
               : p.join(p.dirname(configPath), rawTarget),
         );
-        final exists = File(resolvedTarget).existsSync();
+        final target = File(resolvedTarget);
+        final expected = File(expectedToolPlugin);
+        final exists = target.existsSync();
+        final registered = exists && expected.existsSync() &&
+            (FileSystemEntity.identicalSync(target.path, expected.path) ||
+                (target.lengthSync() == expected.lengthSync() &&
+                    _bytesEqual(target.readAsBytesSync(), expected.readAsBytesSync())));
         return HookStatus(
           agent: AgentKind.opencode,
           configPath: configPath,
-          registered: exists,
-          events: exists
+          registered: registered,
+          events: registered
               ? const <String>['tool.execute.before', 'tool.execute.after']
               : const <String>[],
-          error: exists ? null : 'Dangling OpenCode plugin link: $resolvedTarget',
+          error: !exists
+              ? 'Dangling OpenCode plugin link: $resolvedTarget'
+              : (registered ? null : 'OpenCode 插件路径已被其他文件占用：$resolvedTarget'),
         );
       } on FileSystemException catch (e) {
         return HookStatus(
