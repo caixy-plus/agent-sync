@@ -75,13 +75,15 @@ class OverviewHeaderBanner extends StatelessWidget {
           icon: Icons.health_and_safety_outlined,
           tooltip: '运行 agent-sync doctor',
           isLoading: snapshot.isDoctorRunning,
-          onPressed: snapshot.isSyncing ? null : onRunDoctor,
+          onPressed: snapshot.isSyncing || snapshot.needsOnboarding
+              ? null
+              : onRunDoctor,
         ),
         AppButton.primary(
           label: '立即同步',
           icon: Icons.sync,
           isLoading: snapshot.isSyncing,
-          onPressed: onSyncNow,
+          onPressed: snapshot.needsOnboarding ? null : onSyncNow,
         ),
       ],
     );

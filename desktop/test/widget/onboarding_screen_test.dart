@@ -37,6 +37,25 @@ void main() {
       }
     }
 
+    testWidgets('initializes a pre-created empty default directory', (tester) async {
+      final sandbox = IsolatedWidgetSandbox.create(seedWorkspace: false);
+      addTearDown(sandbox.dispose);
+      Directory(sandbox.defaultAgentsDir).createSync();
+
+      await setViewportSize(tester, const Size(980, 660));
+      await tester.pumpWidget(sandbox.buildApp());
+      await tester.pumpAndSettle();
+
+      final initialize = find.text('初始化并一键同步 5 个智能体');
+      expect(initialize, findsOneWidget);
+      await tester.tap(initialize);
+      await tester.pumpAndSettle();
+
+      expect(sandbox.engine.initCalls, 1);
+      expect(sandbox.engine.syncCalls, 1);
+      expect(find.text('多智能体配置总览'), findsOneWidget);
+    });
+
     testWidgets(
       'picks minimal template, changes dir via picker, toggles Git, and transitions to Overview',
       (WidgetTester tester) async {

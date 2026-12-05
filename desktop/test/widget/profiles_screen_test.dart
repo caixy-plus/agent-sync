@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:agent_sync_core/agent_sync_core.dart';
 import 'package:agent_sync_desktop/app/navigation.dart';
+import 'package:agent_sync_desktop/app/providers/workspace_providers.dart';
 import 'package:agent_sync_desktop/features/profiles/profiles_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -53,6 +55,69 @@ void main() {
         expect((action.center.dy - badge.center.dy).abs(), lessThan(20));
       },
     );
+
+    testWidgets('keeps configuration management available after the registered default is deleted', (
+      tester,
+    ) async {
+      final sandbox = IsolatedWidgetSandbox.create();
+      addTearDown(sandbox.dispose);
+      final manager = ProfileManager(env: sandbox.env, engine: sandbox.engine);
+      addTearDown(manager.dispose);
+      expect((await manager.loadRegistry()).activeProfile?.isDefault, isTrue);
+      Directory(sandbox.defaultAgentsDir).deleteSync(recursive: true);
+
+      await setViewportSize(tester, const Size(980, 660));
+      await tester.pumpWidget(sandbox.buildApp(initialTab: AppTab.profiles));
+      await tester.pumpAndSettle();
+
+      expect(find.text('当前配置目录不可用'), findsOneWidget);
+      expect(find.text('添加现有目录'), findsOneWidget);
+    });
+
+    testWidgets('registers the existing default directory after a temporary profile disappears', (
+      tester,
+    ) async {
+      final sandbox = IsolatedWidgetSandbox.create();
+      addTearDown(sandbox.dispose);
+      final staleDir = p.join(sandbox.homeDir, 'old-test-profile');
+      seedCanonicalDir(staleDir);
+      final manager = ProfileManager(env: sandbox.env, engine: sandbox.engine);
+      addTearDown(manager.dispose);
+      final stale = await manager.registerExistingProfile(name: 'old test', path: staleDir);
+      expect((await manager.switchProfile(stale.id)).success, isTrue);
+      // Emulate an older registry where the test profile was the only entry.
+      final registryFile = File(p.join(sandbox.stateDir, 'profiles.json'));
+      registryFile.writeAsStringSync(
+        jsonEncode(ProfileRegistry(activeProfileId: stale.id, profiles: [stale]).toJson()),
+      );
+      Directory(staleDir).deleteSync(recursive: true);
+      final instructions = File(p.join(sandbox.defaultAgentsDir, 'global', 'instructions.md'));
+      final original = instructions.readAsBytesSync();
+
+      await setViewportSize(tester, const Size(980, 660));
+      await tester.pumpWidget(sandbox.buildApp(initialTab: AppTab.profiles));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('添加现有目录'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextField, sandbox.defaultAgentsDir), findsOneWidget);
+      await tester.tap(find.text('添加目录'));
+      await tester.pumpAndSettle();
+
+      final container = ProviderScope.containerOf(tester.element(find.byType(ProfilesScreen)));
+      var snapshot = container.read(workspaceControllerProvider);
+      expect(snapshot.activeProfile?.id, stale.id);
+      expect(snapshot.registry.profiles.any((profile) => profile.path == sandbox.defaultAgentsDir), isTrue);
+      expect(sandbox.engine.syncCalls, 1);
+      await tester.tap(find.text('切换并同步').last);
+      await tester.pumpAndSettle();
+      snapshot = container.read(workspaceControllerProvider);
+      expect(snapshot.activeProfile?.path, sandbox.defaultAgentsDir);
+      expect(snapshot.activeProfile?.id, (await manager.loadRegistry()).activeProfileId);
+      expect(instructions.readAsBytesSync(), original);
+      expect(sandbox.engine.initCalls, 0);
+      expect(sandbox.engine.syncCalls, 2);
+    });
 
     for (final Size viewport in const <Size>[
       Size(980, 660),

@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
 
 import '../features/backup/backup_screen.dart';
 import '../features/diff/diff_screen.dart';
@@ -10,6 +13,7 @@ import '../features/settings/settings_screen.dart';
 import '../features/skills/skills_screen.dart';
 import '../shared/widgets/app_shell.dart';
 import 'navigation.dart';
+import 'providers/core_providers.dart';
 import 'providers/settings_providers.dart';
 import 'providers/tray_sync_bridge.dart';
 import 'providers/workspace_providers.dart';
@@ -82,7 +86,16 @@ class _AppRootView extends ConsumerWidget {
     }
 
     if (snapshot.needsOnboarding) {
-      return const OnboardingScreen();
+      final defaultPath = ref.watch(envContextProvider).defaultAgentsDir;
+      final active = snapshot.activeProfile;
+      final hasIncompleteDefault = snapshot.registry.profiles.length == 1 &&
+          active != null &&
+          active.isDefault &&
+          p.equals(active.path, defaultPath) &&
+          Directory(active.path).existsSync();
+      if (snapshot.registry.profiles.isEmpty || hasIncompleteDefault) {
+        return const OnboardingScreen();
+      }
     }
 
     final activeTab = ref.watch(navigationProvider);

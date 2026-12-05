@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -189,6 +190,7 @@ void main() {
 
       final items = find.byType(PopupMenuItem<String>);
       expect(items, findsAtLeastNWidgets(2));
+      expect(find.descendant(of: items.first, matching: find.text('~/.agent-config')), findsOneWidget);
       final firstRow = tester.getRect(items.first);
       expect(firstRow.top, greaterThan(triggerRect.bottom));
       expect(firstRow.left - triggerRect.left, inInclusiveRange(0, 8));
@@ -197,6 +199,56 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(items, findsNothing);
+    });
+
+    testWidgets('profile switch shows progress and failure from settings, then can be retried', (
+      tester,
+    ) async {
+      final sandbox = IsolatedWidgetSandbox.create();
+      addTearDown(sandbox.dispose);
+      final secondDir = p.join(sandbox.homeDir, 'work-profile');
+      seedCanonicalDir(secondDir);
+      final manager = ProfileManager(env: sandbox.env, engine: sandbox.engine);
+      addTearDown(manager.dispose);
+      final second = await manager.registerExistingProfile(name: 'work', path: secondDir);
+
+      await setViewportSize(tester, const Size(980, 660));
+      await tester.pumpWidget(sandbox.buildApp(initialTab: AppTab.settings));
+      await tester.pumpAndSettle();
+
+      final trigger = find.byTooltip('切换配置套或管理分支');
+      Future<void> selectWork() async {
+        await tester.tap(trigger);
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(PopupMenuItem<String>, 'work'));
+      }
+
+      final pending = Completer<void>();
+      addTearDown(() {
+        if (!pending.isCompleted) pending.complete();
+      });
+      sandbox.engine.pendingSyncCompleter = pending;
+      sandbox.engine.failNextSync = true;
+      await selectWork();
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump();
+
+      expect(find.text('正在切换…'), findsOneWidget);
+      await tester.tap(trigger);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.byType(PopupMenuItem<String>), findsNothing);
+      expect((await manager.loadRegistry()).activeProfileId, 'default');
+
+      pending.complete();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('sync failed'), findsOneWidget);
+      expect((await manager.loadRegistry()).activeProfileId, 'default');
+      expect(find.byType(SettingsScreen), findsOneWidget);
+
+      await selectWork();
+      await tester.pumpAndSettle();
+      expect((await manager.loadRegistry()).activeProfileId, second.id);
+      expect(sandbox.engine.syncCalls, 2);
     });
 
     for (final Size viewport in const <Size>[Size(980, 660), Size(840, 560)]) {
@@ -334,6 +386,11 @@ void main() {
         );
         await tester.pumpAndSettle();
 
+        String? activeTrayPath() => tray.lastMenu?.items
+            ?.where((item) => item.key == 'active_profile_path')
+            .singleOrNull?.label;
+        expect(activeTrayPath(), sandbox.defaultAgentsDir);
+
         // Dirty Skills Matrix
         await tester.tap(find.byTooltip('Codex').first);
         await tester.pumpAndSettle();
@@ -359,6 +416,7 @@ void main() {
         await tester.tap(find.text('保存并同步'));
         await tester.pumpAndSettle();
         expect(find.text('work'), findsWidgets);
+        expect(activeTrayPath(), secondDir);
       },
     );
 

@@ -82,6 +82,7 @@ class WorkspaceSnapshot {
     required this.isWatcherRunning,
     required this.lockBusy,
     required this.registryCorrupt,
+    this.switchingProfileId,
     this.runtimeStatus,
     this.activeGitStatus,
     this.budgetMetrics,
@@ -108,6 +109,7 @@ class WorkspaceSnapshot {
         isWatcherRunning = false,
         lockBusy = false,
         registryCorrupt = false,
+        switchingProfileId = null,
         runtimeStatus = null,
         activeGitStatus = null,
         budgetMetrics = null,
@@ -125,6 +127,7 @@ class WorkspaceSnapshot {
   final bool isDoctorRunning;
   final bool isRefreshing;
   final bool isMutatingProfile;
+  final String? switchingProfileId;
   final CliRuntimeStatus? runtimeStatus;
   final ProfileRegistry registry;
   final Map<String, ProfileGitStatus> gitStatusByProfileId;
@@ -166,6 +169,7 @@ class WorkspaceSnapshot {
   HealthSeverity get overallHealth {
     if (isSyncing) return HealthSeverity.syncing;
     if (registryCorrupt ||
+        (registry.profiles.isNotEmpty && needsOnboarding) ||
         (runtimeStatus != null && !runtimeStatus!.isAvailable) ||
         errorMessage != null) {
       return HealthSeverity.error;
@@ -226,6 +230,8 @@ class WorkspaceSnapshot {
     bool? isDoctorRunning,
     bool? isRefreshing,
     bool? isMutatingProfile,
+    String? switchingProfileId,
+    bool clearSwitchingProfile = false,
     CliRuntimeStatus? runtimeStatus,
     ProfileRegistry? registry,
     Map<String, ProfileGitStatus>? gitStatusByProfileId,
@@ -259,6 +265,9 @@ class WorkspaceSnapshot {
       isDoctorRunning: isDoctorRunning ?? this.isDoctorRunning,
       isRefreshing: isRefreshing ?? this.isRefreshing,
       isMutatingProfile: isMutatingProfile ?? this.isMutatingProfile,
+      switchingProfileId: clearSwitchingProfile
+          ? null
+          : (switchingProfileId ?? this.switchingProfileId),
       runtimeStatus: runtimeStatus ?? this.runtimeStatus,
       registry: registry ?? this.registry,
       gitStatusByProfileId: gitStatusByProfileId ?? this.gitStatusByProfileId,

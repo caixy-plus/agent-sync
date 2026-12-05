@@ -118,7 +118,7 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
 
     state = inspection.applyTo(
       state.copyWith(clearError: true, lockBusy: false),
-    );
+    ).copyWith(isWatcherRunning: ref.read(directoryWatcherServiceProvider).isRunning);
   }
 
   void _bindSubscriptions() {
@@ -278,6 +278,15 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
         return false;
       }
 
+      if (ref.read(activeAgentsDirHolderProvider).value != active.path) {
+        final inspector = ref.read(workspaceInspectorProvider);
+        await inspector.syncSidecarServicesForActiveProfile(
+          active.path,
+          startSchedulerIfProd: !ref.read(envContextProvider).isIsolatedTestMode,
+        );
+        if (_disposed) return true;
+      }
+
       logService.log(
         LogLevel.info,
         LogCategory.sync,
@@ -417,11 +426,20 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
   }
 
   Future<ProfileSwitchResult> switchProfile(String profileId) async {
+    if (_disposed || state.isSyncing || state.isMutatingProfile) {
+      return const ProfileSwitchResult(
+        success: false,
+        lockBusy: false,
+        errorMessage: '请等当前操作完成后再切换配置套。',
+      );
+    }
     ++_inspectGen;
     final profileManager = ref.read(profileManagerProvider);
     final inspector = ref.read(workspaceInspectorProvider);
+    final recovering = state.needsOnboarding;
     state = state.copyWith(
       isSyncing: true,
+      switchingProfileId: profileId,
       isRefreshing: false,
       lockBusy: false,
       clearError: true,
@@ -432,25 +450,31 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
       if (_disposed) return result;
 
       if (!result.success) {
-        ++_inspectGen;
-        state = state.copyWith(
-          isSyncing: false,
-          lockBusy: result.lockBusy,
-          errorTitle: result.lockBusy ? '同步锁被占用 (sync.lock)' : '切换配置套失败',
-          errorMessage: result.errorMessage ?? '切换配置套未能完成同步。',
-        );
         await refreshSnapshotOnly();
+        if (_disposed) return result;
+        final detail = result.errorMessage?.trim();
+        state = state.withError(
+          WorkspaceError(
+            title: '切换配置套失败',
+            message: result.lockBusy
+                ? '同步锁被占用，请稍后重新选择目标配置套。\n${detail ?? ''}'
+                : (detail == null || detail.isEmpty
+                    ? '目标配置套未能完成同步，请检查目录后重试。'
+                    : detail),
+          ),
+        );
         return result;
       }
 
       await inspector.syncSidecarServicesForActiveProfile(
         result.activeProfile?.path,
+        startSchedulerIfProd:
+            recovering && !ref.read(envContextProvider).isIsolatedTestMode,
       );
       if (_disposed) return result;
 
       ++_inspectGen;
       state = state.copyWith(
-        isSyncing: false,
         lastSyncedAt: DateTime.now(),
         lastSyncScope: SyncScope.all,
         clearError: true,
@@ -474,6 +498,10 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
         lockBusy: false,
         errorMessage: err.toString(),
       );
+    } finally {
+      if (!_disposed) {
+        state = state.copyWith(isSyncing: false, clearSwitchingProfile: true);
+      }
     }
   }
 

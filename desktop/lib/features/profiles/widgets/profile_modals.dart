@@ -1,10 +1,150 @@
 import 'package:agent_sync_core/agent_sync_core.dart';
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
 
 import '../../../app/theme/app_theme.dart';
 import '../../../shared/widgets/app_button.dart';
 import '../../../shared/widgets/app_toggle.dart';
 import '../../../shared/widgets/confirm_dialog.dart';
+
+class AddExistingProfileDialog extends StatefulWidget {
+  const AddExistingProfileDialog({
+    required this.initialPath,
+    required this.homeDir,
+    required this.onPickDirectory,
+    required this.onRegister,
+    super.key,
+  });
+
+  final String initialPath;
+  final String homeDir;
+  final Future<String?> Function(String path) onPickDirectory;
+  final Future<void> Function(String name, String path) onRegister;
+
+  @override
+  State<AddExistingProfileDialog> createState() =>
+      _AddExistingProfileDialogState();
+}
+
+class _AddExistingProfileDialogState extends State<AddExistingProfileDialog> {
+  late final _path = TextEditingController(text: widget.initialPath);
+  final _name = TextEditingController();
+  bool _isAdding = false;
+  String? _error;
+
+  String get _enteredPath {
+    final value = _path.text.trim();
+    return value.startsWith('~/') || value.startsWith('~\\')
+        ? p.join(widget.homeDir, value.substring(2))
+        : value;
+  }
+
+  @override
+  void dispose() {
+    _path.dispose();
+    _name.dispose();
+    super.dispose();
+  }
+
+  Future<void> _register() async {
+    if (_isAdding) return;
+    final path = _enteredPath;
+    if (!p.isAbsolute(path)) {
+      setState(() => _error = '请输入绝对路径或浏览选择目录。');
+      return;
+    }
+    final name = _name.text.trim();
+    final normalizedPath = p.normalize(path);
+    setState(() {
+      _isAdding = true;
+      _error = null;
+    });
+    try {
+      await widget.onRegister(
+        name.isEmpty ? p.basename(normalizedPath) : name,
+        normalizedPath,
+      );
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _isAdding = false;
+        _error = error.toString();
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return PopScope(
+      canPop: !_isAdding,
+      child: ModalDialogShell(
+        title: '添加现有配置目录',
+        subtitle: '选择包含 global/instructions.md 的目录。添加后可在列表中切换并同步。',
+        onClose: () {
+          if (!_isAdding) Navigator.of(context).pop();
+        },
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: _ModalField(
+                    label: '配置目录',
+                    controller: _path,
+                    hintText: '输入目录路径',
+                  ),
+                ),
+                const SizedBox(width: 8),
+                AppButton.secondary(
+                  label: '浏览…',
+                  onPressed: _isAdding
+                      ? null
+                      : () async {
+                          final path = _enteredPath;
+                          final picked = await widget.onPickDirectory(
+                            p.isAbsolute(path) ? path : widget.homeDir,
+                          );
+                          if (mounted && picked != null) _path.text = picked;
+                        },
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            _ModalField(
+              label: '配置套名称（可选）',
+              controller: _name,
+              hintText: '留空则使用目录名',
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 10),
+              Text(_error!, style: t.sans(fontSize: 12, color: t.statusError)),
+            ],
+          ],
+        ),
+        footer: Wrap(
+          alignment: WrapAlignment.end,
+          spacing: 8,
+          children: [
+            AppButton.secondary(
+              label: '取消',
+              onPressed: _isAdding ? null : () => Navigator.of(context).pop(),
+            ),
+            AppButton.primary(
+              label: '添加目录',
+              isLoading: _isAdding,
+              onPressed: _register,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 enum NewProfileSourceMode {
   fromTemplate,

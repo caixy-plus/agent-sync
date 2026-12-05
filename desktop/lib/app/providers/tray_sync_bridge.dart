@@ -156,7 +156,7 @@ class _TraySyncHostState extends ConsumerState<TraySyncHost> {
   Future<void> _handleSwitchProfileFromTray(String profileId) async {
     if (_isSwitchingProfileFromTray) return;
     final snapshot = ref.read(workspaceControllerProvider);
-    if (snapshot.activeProfile?.id == profileId) return;
+    if (snapshot.activeProfile?.id == profileId || snapshot.isSyncing) return;
 
     _isSwitchingProfileFromTray = true;
     try {
@@ -171,9 +171,12 @@ class _TraySyncHostState extends ConsumerState<TraySyncHost> {
         if (!canProceed || !mounted) return;
       }
 
-      await ref
+      final result = await ref
           .read(workspaceControllerProvider.notifier)
           .switchProfile(profileId);
+      if (!result.success && mounted && coordinator.isInitialized) {
+        await coordinator.showMainWindow();
+      }
     } finally {
       _isSwitchingProfileFromTray = false;
     }
@@ -288,11 +291,13 @@ class _TraySyncHostState extends ConsumerState<TraySyncHost> {
         : snapshot.statusLabel;
     final summary = active == null
         ? '未初始化配置目录'
-        : snapshot.isSyncing
-            ? '${active.name} · 正在同步...'
-            : '${active.name}'
-                '${branch != null ? ' ($branch)' : ''}'
-                ' · $statusSummaryText';
+        : snapshot.switchingProfileId != null
+            ? '${active.name} · 正在切换…'
+            : snapshot.isSyncing
+                ? '${active.name} · 正在同步...'
+                : '${active.name}'
+                    '${branch != null ? ' ($branch)' : ''}'
+                    ' · $statusSummaryText';
 
     final profileItems = <TrayProfileItem>[
       for (final profile in snapshot.registry.profiles)
@@ -318,6 +323,7 @@ class _TraySyncHostState extends ConsumerState<TraySyncHost> {
     final nextSnapshot = TrayMenuSnapshot(
       status: trayStatus,
       summary: summary,
+      activeProfilePath: active?.path,
       profiles: List<TrayProfileItem>.unmodifiable(profileItems),
       diffCount: snapshot.diffBadgeCount,
       hasGitRemote: hasGitRemote,

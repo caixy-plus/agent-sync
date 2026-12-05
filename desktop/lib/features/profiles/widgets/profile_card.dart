@@ -26,7 +26,7 @@ class ProfileCard extends StatelessWidget {
   final bool isActive;
   final bool isSyncing;
   final ProfileGitStatus? gitStatus;
-  final VoidCallback onSwitchOrResync;
+  final VoidCallback? onSwitchOrResync;
   final VoidCallback? onOpenBranchModal;
   final VoidCallback onClone;
   final VoidCallback onEdit;

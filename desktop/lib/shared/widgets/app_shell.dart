@@ -6,8 +6,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/navigation.dart';
+import '../../app/providers/core_providers.dart';
 import '../../app/providers/workspace_providers.dart';
 import '../../app/theme/app_theme.dart';
+import '../services/home_path_display.dart';
+import 'error_banner.dart';
 
 const _railWidth = 72.0;
 const _sidebarInset = 12.0;
@@ -37,6 +40,32 @@ class _AppShellState extends ConsumerState<AppShell> {
         : const Duration(milliseconds: 200);
     final activeTab = ref.watch(navigationProvider);
     final snapshot = ref.watch(workspaceControllerProvider);
+    final tabShowsWorkspaceError = activeTab == AppTab.overview ||
+        activeTab == AppTab.profiles;
+    final showRecovery = snapshot.needsOnboarding &&
+        !(tabShowsWorkspaceError && snapshot.errorMessage != null);
+    ref.listen(workspaceControllerProvider, (previous, next) {
+      if (previous?.switchingProfileId == null ||
+          next.switchingProfileId != null ||
+          next.errorMessage == null) {
+        return;
+      }
+      final tab = ref.read(navigationProvider);
+      if (tab == AppTab.overview || tab == AppTab.profiles) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+          content: Text(
+            '${next.errorTitle}\n${next.errorMessage}',
+            maxLines: 4,
+            overflow: TextOverflow.ellipsis,
+          ),
+          action: SnackBarAction(
+            label: '查看详情',
+            onPressed: () => navigateWithGuard(context, ref, AppTab.profiles),
+          ),
+        ));
+    });
 
     return Scaffold(
       backgroundColor: t.bgCanvas,
@@ -65,7 +94,30 @@ class _AppShellState extends ConsumerState<AppShell> {
                   padding: const EdgeInsets.all(
                     AppMetrics.outerPadding,
                   ).copyWith(top: _sidebarExpanded ? null : 40),
-                  child: widget.child,
+                  child: showRecovery
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ErrorBanner(
+                              title: '当前配置目录不可用',
+                              message: snapshot.activeProfile == null
+                                  ? '请选择一个配置套并同步。'
+                                  : '无法读取 ${snapshot.activeProfile!.path} 的 '
+                                      'global/instructions.md。请选择可用的配置套。',
+                              retryLabel: '管理配置目录',
+                              onRetry: activeTab == AppTab.profiles
+                                  ? null
+                                  : () => navigateWithGuard(
+                                        context,
+                                        ref,
+                                        AppTab.profiles,
+                                      ),
+                            ),
+                            const SizedBox(height: 12),
+                            Expanded(child: widget.child),
+                          ],
+                        )
+                      : widget.child,
                 ),
               ),
             ],
@@ -227,8 +279,10 @@ class _ProfileSwitcherPill extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = context.tokens;
+    final env = ref.watch(envContextProvider);
     final active = snapshot.activeProfile;
-    final git = snapshot.activeGitStatus;
+    final git = snapshot.gitStatusByProfileId[active?.id];
+    final isSwitching = snapshot.switchingProfileId != null;
     final dotColor = switch (snapshot.overallHealth) {
       HealthSeverity.healthy => t.statusHealthy,
       HealthSeverity.syncing => t.statusSyncing,
@@ -244,6 +298,7 @@ class _ProfileSwitcherPill extends ConsumerWidget {
 
     return PopupMenuButton<String>(
       tooltip: '切换配置套或管理分支',
+      enabled: !snapshot.isSyncing && !snapshot.isMutatingProfile,
       position: PopupMenuPosition.under,
       offset: const Offset(0, 6),
       menuPadding: const EdgeInsets.all(4),
@@ -273,7 +328,7 @@ class _ProfileSwitcherPill extends ConsumerWidget {
         }
         if (value == active?.id) return;
         final canProceed = await confirmUnsavedChangesIfNeeded(context, ref);
-        if (!canProceed) return;
+        if (!canProceed || !context.mounted) return;
         await ref
             .read(workspaceControllerProvider.notifier)
             .switchProfile(value);
@@ -283,8 +338,9 @@ class _ProfileSwitcherPill extends ConsumerWidget {
           for (final profile in snapshot.registry.profiles)
             PopupMenuItem<String>(
               value: profile.id,
-              height: 32,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              enabled: profile.id != active?.id,
+              height: 36,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               child: Semantics(
                 selected: profile.id == active?.id,
                 child: Row(
@@ -296,16 +352,34 @@ class _ProfileSwitcherPill extends ConsumerWidget {
                     ),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Text(
-                        profile.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: t.sans(
-                          fontSize: 12,
-                          fontWeight: profile.id == active?.id
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                          color: t.textPrimary,
+                      child: Tooltip(
+                        message: profile.path,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              profile.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.sans(
+                                fontSize: 12,
+                                fontWeight: profile.id == active?.id
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                                color: t.textPrimary,
+                              ),
+                            ),
+                            Text(
+                              abbreviateHomePath(profile.path, env.homeDir),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.tabularMono(
+                                fontSize: 10,
+                                color: t.textMuted,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -380,7 +454,7 @@ class _ProfileSwitcherPill extends ConsumerWidget {
                       ),
                     ),
                     Text(
-                      branchLabel,
+                      isSwitching ? '正在切换…' : branchLabel,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: t.tabularMono(fontSize: 10, color: t.textMuted),

@@ -1,6 +1,7 @@
 import 'package:agent_sync_core/agent_sync_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
 
 import '../../app/navigation.dart';
 import '../../app/providers/core_providers.dart';
@@ -19,6 +20,48 @@ import 'widgets/template_card.dart';
 /// Profiles & Template Center matching `.pen` `02-Profiles-Templates` (`clCmT`).
 class ProfilesScreen extends ConsumerWidget {
   const ProfilesScreen({super.key});
+
+  Future<void> _addExistingProfile(BuildContext context, WidgetRef ref) async {
+    final env = ref.read(envContextProvider);
+    final profiles = ref.read(workspaceControllerProvider).registry.profiles;
+    final manager = ref.read(profileManagerProvider);
+    final picker = ref.read(nativeFilePickerProvider);
+    final defaultIsRegistered = profiles.any(
+      (profile) => p.equals(profile.path, env.defaultAgentsDir),
+    );
+    final added = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AddExistingProfileDialog(
+        initialPath: defaultIsRegistered ? '' : env.defaultAgentsDir,
+        homeDir: env.homeDir,
+        onPickDirectory: (path) => picker.pickDirectory(
+          initialDirectory: path,
+          prompt: '选择现有配置目录',
+        ),
+        onRegister: (name, path) async {
+          await manager.registerExistingProfile(name: name, path: path);
+        },
+      ),
+    );
+    if (added == true && context.mounted) {
+      await ref.read(workspaceControllerProvider.notifier).refreshSnapshotOnly();
+    }
+  }
+
+  Future<void> _switchOrResync(
+    BuildContext context,
+    WidgetRef ref,
+    String profileId,
+  ) async {
+    final workspace = ref.read(workspaceControllerProvider.notifier);
+    if (ref.read(workspaceControllerProvider).activeProfile?.id == profileId) {
+      await workspace.syncNow();
+      return;
+    }
+    final canProceed = await confirmUnsavedChangesIfNeeded(context, ref);
+    if (canProceed && context.mounted) await workspace.switchProfile(profileId);
+  }
 
   Future<void> _openNewOrCloneModal(
     BuildContext context,
@@ -335,6 +378,8 @@ class ProfilesScreen extends ConsumerWidget {
     final pageState = ref.watch(profilesControllerProvider);
     final profiles = snapshot.registry.profiles;
     final activeId = snapshot.activeProfile?.id;
+    final syncTarget = snapshot.switchingProfileId ?? activeId;
+    final canSwitch = !snapshot.isSyncing && !snapshot.isMutatingProfile;
 
     return SingleChildScrollView(
       child: Column(
@@ -361,14 +406,25 @@ class ProfilesScreen extends ConsumerWidget {
                   ),
                 ],
               );
-              final newBtn = AppButton.primary(
-                label: '新建配置套',
-                icon: Icons.add,
-                onPressed: () => _openNewOrCloneModal(
-                  context,
-                  ref,
-                  initialMode: NewProfileSourceMode.fromTemplate,
-                ),
+              final actions = Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  AppButton.secondary(
+                    label: '添加现有目录',
+                    icon: Icons.folder_open_outlined,
+                    onPressed: () => _addExistingProfile(context, ref),
+                  ),
+                  AppButton.primary(
+                    label: '新建配置套',
+                    icon: Icons.add,
+                    onPressed: () => _openNewOrCloneModal(
+                      context,
+                      ref,
+                      initialMode: NewProfileSourceMode.fromTemplate,
+                    ),
+                  ),
+                ],
               );
 
               if (constraints.maxWidth >= 540) {
@@ -376,7 +432,7 @@ class ProfilesScreen extends ConsumerWidget {
                   children: <Widget>[
                     Expanded(child: titleBlock),
                     const SizedBox(width: 12),
-                    newBtn,
+                    actions,
                   ],
                 );
               }
@@ -385,7 +441,7 @@ class ProfilesScreen extends ConsumerWidget {
                 children: <Widget>[
                   titleBlock,
                   const SizedBox(height: 10),
-                  newBtn,
+                  actions,
                 ],
               );
             },
@@ -442,26 +498,15 @@ class ProfilesScreen extends ConsumerWidget {
                   ProfileCard(
                     profile: profiles[i],
                     isActive: profiles[i].id == activeId,
-                    isSyncing: snapshot.isSyncing && profiles[i].id == activeId,
+                    isSyncing: snapshot.isSyncing && profiles[i].id == syncTarget,
                     gitStatus:
                         pageState.gitStatusByProfileId[profiles[i].id] ??
                             (profiles[i].id == activeId
                                 ? snapshot.activeGitStatus
                                 : null),
-                    onSwitchOrResync: () async {
-                      if (profiles[i].id == activeId) {
-                        await ref
-                            .read(workspaceControllerProvider.notifier)
-                            .syncNow();
-                      } else {
-                        final canProceed =
-                            await confirmUnsavedChangesIfNeeded(context, ref);
-                        if (!canProceed) return;
-                        await ref
-                            .read(workspaceControllerProvider.notifier)
-                            .switchProfile(profiles[i].id);
-                      }
-                    },
+                    onSwitchOrResync: canSwitch
+                        ? () => _switchOrResync(context, ref, profiles[i].id)
+                        : null,
                     onOpenBranchModal: () async {
                       final git =
                           pageState.gitStatusByProfileId[profiles[i].id] ??

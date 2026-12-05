@@ -45,6 +45,7 @@ class TrayMenuSnapshot {
   const TrayMenuSnapshot({
     this.status = TrayHealthStatus.healthy,
     this.summary = 'default-config (main) · 5 Agent 一致',
+    this.activeProfilePath,
     this.profiles = const <TrayProfileItem>[],
     this.diffCount = 0,
     this.hasGitRemote = false,
@@ -55,6 +56,7 @@ class TrayMenuSnapshot {
 
   final TrayHealthStatus status;
   final String summary;
+  final String? activeProfilePath;
   final List<TrayProfileItem> profiles;
   final int diffCount;
   final bool hasGitRemote;
@@ -75,6 +77,7 @@ class TrayMenuSnapshot {
     return TrayMenuSnapshot(
       status: status ?? this.status,
       summary: summary ?? this.summary,
+      activeProfilePath: activeProfilePath,
       profiles: profiles ?? this.profiles,
       diffCount: diffCount ?? this.diffCount,
       hasGitRemote: hasGitRemote ?? this.hasGitRemote,
@@ -90,6 +93,7 @@ class TrayMenuSnapshot {
         other is TrayMenuSnapshot &&
             other.status == status &&
             other.summary == summary &&
+            other.activeProfilePath == activeProfilePath &&
             listEquals(other.profiles, profiles) &&
             other.diffCount == diffCount &&
             other.hasGitRemote == hasGitRemote &&
@@ -102,6 +106,7 @@ class TrayMenuSnapshot {
   int get hashCode => Object.hash(
     status,
     summary,
+    activeProfilePath,
     Object.hashAll(profiles),
     diffCount,
     hasGitRemote,
@@ -612,6 +617,8 @@ class WindowTrayCoordinator with WindowListener, TrayListener {
             for (final profile in _snapshot.profiles)
               MenuItem(
                 key: 'switch_profile:${profile.id}',
+                disabled: profile.isActive ||
+                    _snapshot.status == TrayHealthStatus.syncing,
                 label:
                     '${profile.isActive ? '✓ ' : ''}${profile.name}${profile.branch != null ? ' (${profile.branch})' : ''}',
               ),
@@ -634,6 +641,8 @@ class WindowTrayCoordinator with WindowListener, TrayListener {
           label: _snapshot.summary,
           disabled: true,
         ),
+        if (_snapshot.activeProfilePath case final String path)
+          MenuItem(key: 'active_profile_path', label: path, disabled: true),
         MenuItem.separator(),
         MenuItem(key: 'sync_now', label: '立即同步全部智能体'),
         MenuItem(key: 'doctor', label: '健康检查 (Doctor)'),
