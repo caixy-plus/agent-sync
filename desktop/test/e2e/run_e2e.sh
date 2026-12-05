@@ -12,14 +12,16 @@ TIER="all"
 TIER_EXPLICIT=0
 FEATURE=""
 HYGIENE_ONLY=0
+JOBS=""
 
 usage() {
   cat <<'EOF'
 Usage: run_e2e.sh [options]
 
 Options:
-  --tier=1|2|3|4|5|all Select E2E tier to run (default: all)
+  --tier=1|2|3|4|5|all Select E2E tier to run (local default: 1, CI: all)
   --feature=F<01..20>  Filter E2E tests by feature ID (e.g., --feature=F08)
+  --jobs=N            Run N test files concurrently (local default: 1, CI: Flutter default)
   --hygiene-only       Run static privacy, secret, and LF hygiene checks only
   -h, --help           Show this help message
 EOF
@@ -33,6 +35,13 @@ for arg in "$@"; do
       ;;
     --feature=*)
       FEATURE="${arg#--feature=}"
+      ;;
+    --jobs=*)
+      JOBS="${arg#--jobs=}"
+      if [[ ! "$JOBS" =~ ^[1-9][0-9]*$ ]]; then
+        echo "ERROR: invalid --jobs value '$JOBS' (expected a positive integer)" >&2
+        exit 2
+      fi
       ;;
     --hygiene-only)
       HYGIENE_ONLY=1
@@ -48,6 +57,13 @@ for arg in "$@"; do
       ;;
   esac
 done
+
+if [ "${CI:-}" != true ] && [ "${CI:-}" != 1 ]; then
+  JOBS="${JOBS:-1}"
+  if [ "$TIER_EXPLICIT" -eq 0 ] && [ -z "$FEATURE" ]; then
+    TIER=1
+  fi
+fi
 
 case "$TIER" in
   1|2|3|4|5|all) ;;
@@ -340,6 +356,11 @@ if [ "${#TEST_FILES[@]}" -eq 0 ]; then
   echo "INFO: no *_test.dart files found for tier='$TIER' feature='${FEATURE:-all}'; skipping flutter test."
 else
   FLUTTER_ARGS=("test" "--no-pub")
+  echo "INFO: running ${#TEST_FILES[@]} test files (tier=$TIER, feature=${FEATURE:-all})."
+  if [ -n "$JOBS" ]; then
+    FLUTTER_ARGS+=("--concurrency=$JOBS")
+    echo "INFO: Flutter test concurrency is $JOBS."
+  fi
   if [ -n "$FEATURE" ]; then
     FLUTTER_ARGS+=("--name" "$FEATURE_NAME_REGEX")
   fi

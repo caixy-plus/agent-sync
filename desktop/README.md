@@ -33,10 +33,10 @@ From the desktop directory, run the following after installing dependencies.
 (cd packages/agent_sync_core && dart pub get && dart analyze && dart test)
 flutter analyze
 flutter test test/unit test/widget
-bash test/e2e/run_e2e.sh --tier=all
+bash test/e2e/run_e2e.sh
 ```
 
-The E2E runner creates a temporary home and checks the watched host paths before and after the run. Select one layer with `--tier=1` through `--tier=5`.
+The E2E runner creates a temporary home and checks the watched host paths before and after the run. Local runs default to Tier 1 and one Flutter test worker. Use `--feature=F05` to focus on profile switching, `--tier=all` for all five layers, or `--jobs=N` to increase concurrency. CI defaults to all five layers and Flutter's default concurrency.
 
 ## Package installers
 
