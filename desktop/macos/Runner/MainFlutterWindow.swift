@@ -2,7 +2,7 @@ import Cocoa
 import FlutterMacOS
 
 class MainFlutterWindow: NSWindow {
-  private static let launchAgentLabel = "com.agentsync.agentSyncDesktop"
+  private static let launchAgentLabel = Bundle.main.bundleIdentifier ?? "com.agentsync.app"
 
   override func awakeFromNib() {
     styleMask.insert(.fullSizeContentView)

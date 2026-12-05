@@ -21,5 +21,5 @@ codesign "${sign_args[@]}" --entitlements "$repo_dir/desktop/macos/Runner/Releas
 codesign --verify --strict --deep "$app"
 
 if [ "$identity" != "-" ]; then
-  codesign --verify -R='anchor apple generic and identifier "com.agentsync.agentSyncDesktop" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' "$app"
+  codesign --verify -R='anchor apple generic and identifier "com.agentsync.app" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' "$app"
 fi

@@ -154,12 +154,12 @@ jobs:
           else
             echo "Developer ID credentials were not supplied. Producing an ad hoc signed build."
           fi
-          ditto "$app" "$stage/volume/Agent Sync Desktop.app"
-          bash desktop/tool/sign_macos_app.sh "$stage/volume/Agent Sync Desktop.app" "$identity"
+          ditto "$app" "$stage/volume/Agent Sync.app"
+          bash desktop/tool/sign_macos_app.sh "$stage/volume/Agent Sync.app" "$identity"
           ln -s /Applications "$stage/volume/Applications"
           mkdir -p desktop/build/installers
           image="desktop/build/installers/$INSTALLER_NAME.dmg"
-          hdiutil create -volname "Agent Sync Desktop" -srcfolder "$stage/volume" -format UDZO "$image"
+          hdiutil create -volname "Agent Sync" -srcfolder "$stage/volume" -format UDZO "$image"
           if [ "$identity" != - ]; then
             codesign --sign "$identity" --keychain "$MAC_SIGNING_KEYCHAIN" --timestamp "$image"
             codesign --verify "$image"
