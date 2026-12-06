@@ -42,6 +42,9 @@ void main() {
               final sandbox = IsolatedWidgetSandbox.create(seedWorkspace: true);
               addTearDown(sandbox.dispose);
 
+              SettingsStore(env: sandbox.env).saveSync(
+                const DesktopSettings(defaultTerminal: TerminalKind.windowsTerminal),
+              );
               await setViewportSize(tester, viewport);
               await tester.pumpWidget(
                 MediaQuery(

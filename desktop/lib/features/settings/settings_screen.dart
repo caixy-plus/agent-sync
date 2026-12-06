@@ -120,7 +120,7 @@ class SettingsScreen extends ConsumerWidget {
               onSaveCliOverride: viewCtrl.saveCliOverride,
             );
 
-            if (topConstraints.maxWidth >= 660) {
+            if (topConstraints.maxWidth >= 660 * textScale) {
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
