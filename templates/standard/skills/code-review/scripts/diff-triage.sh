@@ -12,7 +12,7 @@ Outputs a structured Markdown triage report:
   1. Diff range, file count, churn summary, and Top 10 changed hotspots.
   2. Large file (>500 changed lines) & build/runtime artifact warnings.
   3. Test vs. non-test file ratio.
-  4. Newly added test skip/focus markers (via agents-md-hook.sh audit-skips).
+  4. Newly added test skip/focus markers (via agent-sync audit-skips).
   5. Heuristic secret & hardcoded local user path scan (redacted output).
   6. Instruction/rule 3D budget & link audit when rule/instruction files changed.
 EOF
@@ -56,15 +56,13 @@ if ! git -C "$REPO" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
 fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-HOOK_SCRIPT=""
-if [ -n "${AGENT_SYNC_TOOL_DIR:-}" ] && [ -f "$AGENT_SYNC_TOOL_DIR/hooks/agents-md-hook.sh" ]; then
-  HOOK_SCRIPT="$AGENT_SYNC_TOOL_DIR/hooks/agents-md-hook.sh"
-elif [ -f "${AGENT_SYNC_HOME:-$HOME/.local/share/agent-sync}/hooks/agents-md-hook.sh" ]; then
-  HOOK_SCRIPT="${AGENT_SYNC_HOME:-$HOME/.local/share/agent-sync}/hooks/agents-md-hook.sh"
-elif [ -f "$SCRIPT_DIR/../../../hooks/agents-md-hook.sh" ]; then
-  HOOK_SCRIPT="$(cd "$SCRIPT_DIR/../../.." && pwd)/hooks/agents-md-hook.sh"
+SYNC_CLI=""
+if [ -n "${AGENT_SYNC_TOOL_DIR:-}" ] && [ -f "$AGENT_SYNC_TOOL_DIR/bin/agent-sync" ]; then
+  SYNC_CLI="$AGENT_SYNC_TOOL_DIR/bin/agent-sync"
 elif command -v agent-sync >/dev/null 2>&1; then
-  HOOK_SCRIPT="$(command -v agent-sync)"
+  SYNC_CLI="$(command -v agent-sync)"
+elif [ -f "$HOME/.local/bin/agent-sync" ]; then
+  SYNC_CLI="$HOME/.local/bin/agent-sync"
 fi
 
 TMP_WORK="$(mktemp -d "${TMPDIR:-/tmp}/diff-triage.XXXXXX")"
@@ -181,7 +179,7 @@ if [ -n "$LARGE_FILES" ] || [ -n "$ARTIFACTS" ]; then
   [ -n "$ARTIFACTS" ] && printf '%s\n' "$ARTIFACTS"
 fi
 
-if [ -n "$HOOK_SCRIPT" ] && [ -f "$HOOK_SCRIPT" ]; then
+if [ -n "$SYNC_CLI" ] && [ -f "$SYNC_CLI" ]; then
   echo ""
   echo "### Test Skip / Focus Marker Audit"
   skip_args=("$REPO")
@@ -190,7 +188,7 @@ if [ -n "$HOOK_SCRIPT" ] && [ -f "$HOOK_SCRIPT" ]; then
   elif [ "$MODE" = "base" ]; then
     skip_args+=("--base" "$BASE_REF")
   fi
-  if skip_out="$(bash "$HOOK_SCRIPT" audit-skips "${skip_args[@]}" 2>&1)"; then
+  if skip_out="$(bash "$SYNC_CLI" audit-skips "${skip_args[@]}" 2>&1)"; then
     echo "- $skip_out"
   else
     FINDINGS=1
@@ -238,16 +236,16 @@ RULE_CHANGED="$(awk '
   }
 ' "$NUMSTAT_FILE" | awk '!seen[$0]++')"
 
-if [ -n "$RULE_CHANGED" ] && [ -n "$HOOK_SCRIPT" ] && [ -f "$HOOK_SCRIPT" ]; then
+if [ -n "$RULE_CHANGED" ] && [ -n "$SYNC_CLI" ] && [ -f "$SYNC_CLI" ]; then
   echo ""
   echo "### Instruction Budget & Link Audit"
-  if chk_out="$(bash "$HOOK_SCRIPT" check "$REPO" 2>&1)"; then
+  if chk_out="$(bash "$SYNC_CLI" check "$REPO" 2>&1)"; then
     echo "- $chk_out"
   else
     FINDINGS=1
     printf '%s\n' "$chk_out" | sed 's/^/- /'
   fi
-  if lnk_out="$(bash "$HOOK_SCRIPT" check-links "$REPO" 2>&1)"; then
+  if lnk_out="$(bash "$SYNC_CLI" check-links "$REPO" 2>&1)"; then
     echo "- $lnk_out"
   else
     FINDINGS=1

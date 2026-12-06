@@ -40,7 +40,7 @@ Route each diagnosed fix to the narrowest, lowest-cost component that prevents r
 | Repeated mechanical extraction, diffing, or checks | `skills/<name>/scripts/` | Deterministic pure-Bash/POSIX script; link from `SKILL.md`. |
 | Missing multi-step SOP for a recurring task | `skills/<name>/SKILL.md` | Keep concise; include clear `Use when...` trigger in `description`. |
 | Reusable cross-session lesson with proof | `~/.agent-config/experience/INDEX.md` + `entries/` (or `<repo>/.agents/memory/`) | Require failure evidence, before/after metric, and retirement trigger; keep universal lessons sanitized. |
-| Deterministic safety or format invariant ignored in prose | `agent-sync` hook guard (`hooks/agents-md-hook.sh`) | **Hard gate**: promote to a blocking Hook/Middleware **only** after `>= 2` separate session trajectories show clear prose was ignored, and keep a bypass/env guard against over-tightening. |
+| Deterministic safety or format invariant ignored in prose | CLI validator or project CI | Add enforcement after two independent sessions show that prose guidance was ignored. |
 
 For edits to `AGENTS.md`, `global/instructions.md`, or `rules/*.md`, follow [`update-agents`](../update-agents/SKILL.md) (3D budget, deduplication, and `check`/`check-links` validation).
 

@@ -85,10 +85,10 @@ if [ "$DRY_RUN" = false ] && [ "$NO_SYNC" = false ]; then
 fi
 
 if [ "$NO_VERIFY" = false ]; then
-  HOOK_BIN="$TOOL_DIR/hooks/agents-md-hook.sh"
-  "${BASH:-bash}" "$HOOK_BIN" check "$AGENTS_DIR" >/dev/null
+  VALIDATOR="$TOOL_DIR/lib/validate.sh"
+  "${BASH:-bash}" "$VALIDATOR" check "$AGENTS_DIR" >/dev/null
   if [ -d "$AGENTS_DIR/skills" ]; then
-    "${BASH:-bash}" "$HOOK_BIN" check-skills "$AGENTS_DIR/skills" >/dev/null
+    "${BASH:-bash}" "$VALIDATOR" check-skills "$AGENTS_DIR/skills" >/dev/null
   fi
   link_targets=()
   for p in "$AGENTS_DIR/global/instructions.md" "$AGENTS_DIR/global/claude/instructions.md" \
@@ -96,7 +96,7 @@ if [ "$NO_VERIFY" = false ]; then
     [ -e "$p" ] && link_targets+=("$p")
   done
   if [ "${#link_targets[@]}" -gt 0 ]; then
-    "${BASH:-bash}" "$HOOK_BIN" check-links "${link_targets[@]}" >/dev/null
+    "${BASH:-bash}" "$VALIDATOR" check-links "${link_targets[@]}" >/dev/null
   fi
 fi
 

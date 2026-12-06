@@ -3,7 +3,7 @@ name: agent-config-ops
 description: >-
   Use when syncing, backing up, validating, or troubleshooting ~/.agent-config/
   with agent-sync — including adopting or excluding skills, managing the file
-  watcher, running doctor checks, or debugging lifecycle hooks.
+  watcher, and running doctor checks.
 ---
 
 # Agent Config Ops (`~/.agent-config/`)
@@ -14,7 +14,7 @@ Antigravity (AGY), Claude Code, Codex, Cursor, and OpenCode using `agent-sync`.
 ## 1. Scope Boundary
 
 - **`agent-config-ops`**: Operate `agent-sync` tooling (`sync`, `watch`,
-  `doctor`, `backup`, skill exclusions/adoption, hook diagnostics).
+  `doctor`, `backup`, and skill exclusions/adoption).
 - **[`setup-agents`](../setup-agents/SKILL.md)**: Scan a project repo and
   generate its initial `AGENTS.md` and thin `CLAUDE.md`.
 - **[`update-agents`](../update-agents/SKILL.md)**: Evolve, split, or audit
@@ -26,7 +26,7 @@ Antigravity (AGY), Claude Code, Codex, Cursor, and OpenCode using `agent-sync`.
   `agent-sync doctor`, `agent-sync watch status`, `agent-sync backup --dry-run`,
   `agent-sync check|check-skills|check-links|audit-skips|classify`.
 - **Local reversible state changes (run when requested)**:
-  `agent-sync sync [--only all|links|rules|hooks|agents] [-q|-v]`,
+  `agent-sync sync [--only all|links|rules|agents] [-q|-v]`,
   `agent-sync watch install`, editing `~/.agent-config/skills/skills-exclude.md`.
 - **Destructive or external side effects (preview & confirm first)**:
   - `agent-sync backup` (without `--dry-run`): commits and pushes to your own
@@ -41,7 +41,7 @@ Antigravity (AGY), Claude Code, Codex, Cursor, and OpenCode using `agent-sync`.
 
 - Full or targeted sync:
   ```bash
-  agent-sync sync [--only all|links|rules|hooks|agents] [-q|-v]
+  agent-sync sync [--only all|links|rules|agents] [-q|-v]
   ```
 - Exclude a skill per agent (`## agy`, `## claude`, `## codex`, `## public`, `## all`):
   append ``- `<skill-name>` — <reason>`` in

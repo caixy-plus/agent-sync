@@ -1,5 +1,7 @@
 #!/bin/bash
-# Diagnostic command verifying user config, 5-agent links, exclusions, hooks, and schema checks.
+# Diagnostic command verifying user config, agent links, exclusions and schema checks.
+# Covers the 5 instruction targets (AGY, Claude Code, Codex, Cursor, OpenCode) plus
+# MiniMax Code (MCode), which receives shared skills and custom agents only.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -14,7 +16,7 @@ usage() {
   cat <<'EOF'
 Usage: agent-sync doctor [--agents-dir <dir>] [--home <dir>]
 
-Inspect user data, 5-agent links, hooks, and run budget/schema/link checks.
+Inspect user data, agent links and run budget/schema/link checks.
 EOF
 }
 
@@ -33,6 +35,36 @@ TARGET_HOME="$(cd -P "$TARGET_HOME" && pwd)"
 if [ -d "$AGENTS_DIR" ]; then
   AGENTS_DIR="$(cd -P "$AGENTS_DIR" && pwd)"
 fi
+
+# MiniMax Code (MCode) data directory: default <home>/.minimax, overridable via
+# MINIMAX_DATA_DIR with MAVIS_DATA_DIR kept as a compatibility fallback.
+MCODE_DATA_DIR=""
+resolve_mcode_data_dir() {
+  local d=""
+  if [ -n "${MINIMAX_DATA_DIR:-}" ]; then
+    d="$MINIMAX_DATA_DIR"
+  elif [ -n "${MAVIS_DATA_DIR:-}" ]; then
+    d="$MAVIS_DATA_DIR"
+  else
+    d="$TARGET_HOME/.minimax"
+  fi
+  if [ -d "$d" ]; then
+    d="$(cd -P "$d" 2>/dev/null && pwd || printf '%s' "$d")"
+  fi
+  printf '%s' "$d"
+}
+MCODE_DATA_DIR="$(resolve_mcode_data_dir)"
+MCODE_SKILLS_DIR="$MCODE_DATA_DIR/skills"
+MCODE_AGENTS_DIR="$MCODE_DATA_DIR/agents"
+
+# Canonical agent name from a ~/.agent-config/agents/*.md frontmatter.
+mcode_agent_name() {
+  awk '
+    NR==1 && $0=="---" { fm=1; next }
+    fm && $0=="---" { exit }
+    fm && /^name:/ { v=$0; sub(/^name:[[:space:]]*/, "", v); gsub(/["\047]/, "", v); gsub(/[[:space:]]/, "", v); print v; exit }
+  ' "$1"
+}
 
 fails=0
 warns=0
@@ -59,7 +91,7 @@ else
   warn "missing $AGENTS_DIR/skills/"
 fi
 
-echo "2. Global instruction links (5 agents)"
+echo "2. Global instruction links (5 agents; MiniMax Code has no global instruction target)"
 for p in \
   "$TARGET_HOME/.gemini/config/AGENTS.md" \
   "$TARGET_HOME/.gemini/GEMINI.md" \
@@ -74,7 +106,7 @@ for p in \
   fi
 done
 
-echo "3. Skills & hooks"
+echo "3. Skills"
 for d in "$TARGET_HOME/.agents/skills" "$TARGET_HOME/.claude/skills" "$TARGET_HOME/.gemini/config/skills"; do
   if [ -d "$d" ]; then
     ok "skills dir: $d"
@@ -83,35 +115,61 @@ for d in "$TARGET_HOME/.agents/skills" "$TARGET_HOME/.claude/skills" "$TARGET_HO
   fi
 done
 
-for h in \
-  "$TARGET_HOME/.gemini/config/hooks.json" \
-  "$TARGET_HOME/.claude/settings.json" \
-  "$TARGET_HOME/.codex/hooks.json" \
-  "$TARGET_HOME/.cursor/hooks.json"; do
-  if [ -f "$h" ] && grep -Fq "agents-md-hook.sh" "$h" 2>/dev/null; then
-    ok "hook registered: $h"
-  else
-    fail "hook missing or not synced: $h"
-  fi
-done
-
-oc_plug="$TARGET_HOME/.config/opencode/plugins/agents-md-guard.js"
-if [ -e "$oc_plug" ]; then
-  ok "OpenCode plugin linked: $oc_plug"
+echo "4. MiniMax Code (MCode): shared skills + custom agents (no instructions/rules)"
+if [ ! -d "$MCODE_DATA_DIR" ]; then
+  warn "MCode data dir not present (MiniMax Code not set up for this profile): $MCODE_DATA_DIR"
 else
-  fail "OpenCode plugin missing: $oc_plug"
+  if [ -d "$MCODE_SKILLS_DIR" ]; then
+    mcode_skill_count=0
+    for s in "$MCODE_SKILLS_DIR"/*; do
+      [ -e "$s" ] || [ -L "$s" ] || continue
+      if [ -L "$s" ] && [ ! -e "$s" ]; then
+        warn "broken MCode skill link: $s (check its source before relinking)"
+      elif [ -d "$s" ]; then
+        mcode_skill_count=$((mcode_skill_count + 1))
+      fi
+    done
+    ok "skills dir: $MCODE_SKILLS_DIR ($mcode_skill_count skills)"
+  else
+    warn "missing MCode skills dir: $MCODE_SKILLS_DIR (run 'agent-sync sync')"
+  fi
+  mcode_agent_count=0
+  mcode_agent_missing=0
+  if [ -d "$AGENTS_DIR/agents" ]; then
+    for af in "$AGENTS_DIR"/agents/*.md; do
+      [ -f "$af" ] || continue
+      case "$(basename "$af")" in README.md|.*|*.bak-*|*.conflict-*) continue ;; esac
+      aname="$(mcode_agent_name "$af")"
+      [ -n "$aname" ] || aname="$(basename "$af" .md)"
+      mcode_agent_count=$((mcode_agent_count + 1))
+      if [ -f "$MCODE_AGENTS_DIR/$aname/agent.md" ]; then
+        ok "MCode agent: $MCODE_AGENTS_DIR/$aname/agent.md"
+      else
+        warn "missing MCode agent: $MCODE_AGENTS_DIR/$aname/agent.md (run 'agent-sync sync')"
+        mcode_agent_missing=$((mcode_agent_missing + 1))
+      fi
+    done
+  fi
+  mcode_present=0
+  for ad in "$MCODE_AGENTS_DIR"/*/; do
+    [ -d "$ad" ] || continue
+    case "$(basename "$ad")" in .*) continue ;; esac
+    [ -f "$ad/agent.md" ] || continue
+    mcode_present=$((mcode_present + 1))
+  done
+  echo "  MCode custom agents: $mcode_present present, $mcode_agent_count canonical, $mcode_agent_missing missing"
 fi
 
-echo "4. Budget, schema & link validators"
+echo "5. Budget, schema & link validators"
 if [ -d "$AGENTS_DIR" ]; then
-  HOOK_BIN="$TOOL_DIR/hooks/agents-md-hook.sh"
-  if "${BASH:-bash}" "$HOOK_BIN" check "$AGENTS_DIR" >/dev/null 2>&1; then
+  VALIDATOR="$TOOL_DIR/lib/validate.sh"
+  if "${BASH:-bash}" "$VALIDATOR" check "$AGENTS_DIR" >/dev/null 2>&1; then
     ok "3D instruction budget & rule schema"
   else
     fail "budget/schema check failed (run 'agent-sync check $AGENTS_DIR')"
   fi
   if [ -d "$AGENTS_DIR/skills" ]; then
-    if "${BASH:-bash}" "$HOOK_BIN" check-skills "$AGENTS_DIR/skills" >/dev/null 2>&1; then
+    if "${BASH:-bash}" "$VALIDATOR" check-skills "$AGENTS_DIR/skills" >/dev/null 2>&1; then
       ok "skill frontmatter & script syntax"
     else
       fail "skill check failed (run 'agent-sync check-skills $AGENTS_DIR/skills')"
@@ -123,7 +181,7 @@ if [ -d "$AGENTS_DIR" ]; then
     [ -e "$p" ] && link_targets+=("$p")
   done
   if [ "${#link_targets[@]}" -gt 0 ]; then
-    if "${BASH:-bash}" "$HOOK_BIN" check-links "${link_targets[@]}" >/dev/null 2>&1; then
+    if "${BASH:-bash}" "$VALIDATOR" check-links "${link_targets[@]}" >/dev/null 2>&1; then
       ok "local markdown links"
     else
       fail "broken markdown links (run 'agent-sync check-links ...')"

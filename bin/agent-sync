@@ -1,5 +1,5 @@
 #!/bin/bash
-# Unified CLI entrypoint for agent-sync (cross-agent instructions, rules, skills, subagents, hooks).
+# Unified CLI entrypoint for agent-sync (cross-agent instructions, rules, skills and subagents).
 # Pure Bash 3.2+ & POSIX tools — zero Python, jq, or Node.js dependencies.
 set -euo pipefail
 
@@ -20,7 +20,7 @@ VERSION="0.1.0"
 
 usage() {
   cat <<'EOF'
-agent-sync — Single source of truth for Antigravity, Claude Code, Codex, Cursor, and OpenCode
+agent-sync — Single source of truth for Antigravity, Claude Code, Codex, Cursor, OpenCode, and MiniMax Code
 
 Usage:
   agent-sync <command> [options]
@@ -29,8 +29,8 @@ Commands:
   init [--template minimal|standard] [--git] [--force]
       Initialize ~/.agent-config/ from a starter template without overwriting existing files.
 
-  sync [--only all|links|rules|hooks|agents] [--adopt] [-v|-q]
-      Sync instructions, skills, bidirectional rules, subagents, and lifecycle hooks.
+  sync [--only all|links|rules|agents] [--adopt] [-v|-q]
+      Sync instructions, skills, bidirectional rules, and subagents.
 
   watch <install|uninstall|status> [--no-load]
       Manage silent OS file watcher (macOS launchd WatchPaths / Linux systemd .path).
@@ -39,13 +39,10 @@ Commands:
       Optionally sync, check, commit, and push ~/.agent-config/ to your own git origin.
 
   doctor [--agents-dir <dir>] [--home <dir>]
-      Verify 5-agent links, exclusions, hooks, and run budget/schema/link checks.
+      Verify agent links, MiniMax Code skills/agents, exclusions and run budget/schema/link checks.
 
   check | check-skills | check-links | audit-skips | classify ...
       Run instruction budget, schema, link, or skip-marker validators.
-
-  hook <pre-tool-use|post-tool-use|pre-invocation|session-start|stop> --agent <name>
-      Lifecycle hook entrypoint invoked by agent hook configurations.
 
   version | help
       Show version or this help message.
@@ -77,10 +74,7 @@ case "$SUBCMD" in
     exec "${BASH:-bash}" "$TOOL_DIR/lib/doctor.sh" "$@"
     ;;
   check|check-skills|check-links|audit-skips|classify)
-    exec "${BASH:-bash}" "$TOOL_DIR/hooks/agents-md-hook.sh" "$SUBCMD" "$@"
-    ;;
-  hook)
-    exec "${BASH:-bash}" "$TOOL_DIR/hooks/agents-md-hook.sh" "$@"
+    exec "${BASH:-bash}" "$TOOL_DIR/lib/validate.sh" "$SUBCMD" "$@"
     ;;
   version|--version|-V)
     printf 'agent-sync %s\n' "$VERSION"

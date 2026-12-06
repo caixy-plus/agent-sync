@@ -12,4 +12,4 @@ trigger: always_on
    - **Permission / Hook denial**: Stop immediately, read the denial reason, and fix the command or confirm with the user — never work around or bypass a guard.
    - **Unexpected runtime error**: Inspect the error trace and workspace state before editing or re-running.
 2. **Bounded fallback (max 1)**: Allow at most one deliberate alternative strategy after a failure. Never repeat the exact same failing call twice in a row.
-3. **2-failure stop rule**: After 2 consecutive failures in the same error class, stop retrying, switch to root-cause diagnosis (`diagnosing-bugs`), or ask the user with the observed error. Hook-enabled agents also get an automatic reminder after 3 consecutive command failures of any class; it is a looser backstop, not a higher threshold.
+3. **2-failure stop rule**: After 2 consecutive failures in the same error class, stop retrying, switch to root-cause diagnosis (`diagnosing-bugs`), or ask the user with the observed error.

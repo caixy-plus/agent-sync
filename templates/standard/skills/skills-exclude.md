@@ -8,6 +8,7 @@
 > - `## agy` — skip Antigravity (`~/.gemini/config/skills/` + managed `skills.json` top-level `exclude`)
 > - `## claude` — skip Claude Code (`~/.claude/skills/`)
 > - `## codex` — skip Codex via managed `[[skills.config]]` entries in `~/.codex/config.toml`
+> - `## mcode` — skip MiniMax Code (`~/.minimax/skills/`; aliases `minimax`, `minimax-code`, `mavis`)
 > - `## public` — skip shared `~/.agents/skills/` (Codex, Cursor, OpenCode)
 
 ## agy
@@ -20,6 +21,10 @@
 <!-- - `some-skill-name` — optional reason -->
 
 ## codex
+
+<!-- - `some-skill-name` — optional reason -->
+
+## mcode
 
 <!-- - `some-skill-name` — optional reason -->
 

@@ -80,7 +80,9 @@ case "$frequency" in
   *) exit 2 ;;
 esac
 "$pl" -insert StartInterval -integer "$interval" "$job"
-if [ -f "$plist" ] && cmp -s "$job" "$plist" && loaded; then exit 0; fi
+if [ -f "$plist" ] && cmp -s "$job" "$plist" && loaded; then
+  exit 0
+fi
 [ ! -f "$plist" ] || cp -p "$plist" "$stage/previous"
 unload
 mv "$job" "$plist"

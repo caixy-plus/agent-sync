@@ -12,6 +12,9 @@ trap 'rm -rf "$TMP_ROOT"' EXIT
 export AGENTS_NO_NOTIFY=1
 export AGENTS_NO_SCHEDULE_LOAD=1
 
+# MiniMax Code (MCode) data-dir overrides must not leak into the isolated profiles.
+unset MINIMAX_DATA_DIR MAVIS_DATA_DIR
+
 IS_WINDOWS=false
 case "$(uname -s 2>/dev/null || true)" in
   MINGW*|MSYS*|CYGWIN*) IS_WINDOWS=true ;;
@@ -19,9 +22,9 @@ esac
 
 pass() { printf 'PASS: %s\n' "$1"; }
 
-echo "=== [1/9] Syntax & JS Runtime Check ==="
+echo "=== [1/9] Shell Syntax ==="
 bash -n "$CLI" "$REPO_SRC/install.sh"
-for sf in "$REPO_SRC/lib/"*.sh "$REPO_SRC/hooks/agents-md-hook.sh"; do
+for sf in "$REPO_SRC/lib/"*.sh; do
   bash -n "$sf"
 done
 while IFS= read -r hs; do
@@ -30,10 +33,7 @@ done < <(find "$REPO_SRC/templates" -type f -name '*.sh')
 for es in "$REPO_SRC/templates/standard/skills/executing-plans/scripts/"*; do
   [ -f "$es" ] && bash -n "$es"
 done
-if command -v node >/dev/null 2>&1; then
-  node --check "$REPO_SRC/hooks/opencode-plugin.js"
-fi
-pass "shell and JS syntax checks"
+pass "shell syntax checks"
 
 echo "=== [2/9] Init Templates (minimal & standard, non-destructive) ==="
 MIN_HOME="$TMP_ROOT/min_home"
@@ -62,19 +62,32 @@ HOME="$STD_HOME" bash "$CLI" init --template standard --home "$STD_HOME" >/dev/n
 grep -Fq '# custom user line' "$STD_HOME/.agent-config/global/instructions.md"
 pass "minimal & standard init (non-destructive, no default remote)"
 
-echo "=== [3/9] 5-Agent Sync, Exclusions, Subagents & Decoupled Hooks ==="
+echo "=== [3/9] 5-Agent Sync, Exclusions, Subagents, MCode & Native Settings ==="
 mkdir -p "$STD_HOME/.codex"
 printf 'model = "gpt-5"\n' > "$STD_HOME/.codex/config.toml"
 printf '\n## codex\n- `diagnosing-bugs` — test codex exclusion\n' >> "$STD_HOME/.agent-config/skills/skills-exclude.md"
+printf '\n## mcode\n- `diagnosing-bugs` — test mcode exclusion\n' >> "$STD_HOME/.agent-config/skills/skills-exclude.md"
+
+# MiniMax Code (MCode): a pre-existing custom agent must survive every sync.
+MCODE_DIR="$STD_HOME/.minimax"
+mkdir -p "$MCODE_DIR/agents/diff-auditor"
+cat > "$MCODE_DIR/agents/diff-auditor/agent.md" <<'MCODE_AGENT_EOF'
+---
+name: diff-auditor
+description: user-owned MCode agent
+x-mavis:
+  displayName: My Auditor
+---
+user owned body
+MCODE_AGENT_EOF
 
 mkdir -p "$STD_HOME/.config/opencode/rules" "$STD_HOME/.cursor/rules"
 printf 'local OpenCode rule\n' > "$STD_HOME/.config/opencode/rules/personal.md"
 printf 'local Cursor rule\n' > "$STD_HOME/.cursor/rules/frontend-ui.mdc"
 mkdir -p "$STD_HOME/.claude" "$STD_HOME/.gemini/config"
-printf '%s\n' '{"agents-md-guard":{"Stop":[{"type":"command","command":"my-agy-stop"}],"localSetting":true}}' > "$STD_HOME/.gemini/config/hooks.json"
-cat > "$STD_HOME/.claude/settings.json" <<'JSON'
-{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"bash \"/old/hooks/agents-md-hook.sh\" stop --agent claude"},{"type":"command","command":"my-personal-hook"}]},{"hooks":[{"type":"command","command":"echo agents-md-hook.sh"}]}]},"userPreference":true}
-JSON
+native_settings="$TMP_ROOT/native-settings.json"
+printf '%s\n' '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"my-personal-command"}]}]},"userPreference":true}' > "$native_settings"
+cp "$native_settings" "$STD_HOME/.claude/settings.json"
 
 HOME="$STD_HOME" bash "$CLI" sync --home "$STD_HOME" --verbose >/dev/null
 
@@ -99,35 +112,42 @@ grep -Fq '"executing-plans"' "$STD_HOME/.gemini/config/skills.json"
 grep -Fq 'name = "diagnosing-bugs"' "$STD_HOME/.codex/config.toml"
 grep -Fq 'model = "gpt-5"' "$STD_HOME/.codex/config.toml"
 
-# Subagents & decoupled hooks (pointing to REPO_SRC/hooks, NOT ~/.agent-config/hooks)
+# Subagents and native settings
 [ -f "$STD_HOME/.gemini/config/plugins/agent-config-subagents/agents/diff-auditor.md" ]
 [ -f "$STD_HOME/.claude/agents/diff-auditor.md" ]
-EXPECTED_HOOK_PATH="$REPO_SRC/hooks/agents-md-hook.sh"
-if [ "$IS_WINDOWS" = true ] && command -v cygpath >/dev/null 2>&1; then
-  EXPECTED_HOOK_PATH="$(cygpath -m "$EXPECTED_HOOK_PATH")"
-fi
-for hf in \
-  "$STD_HOME/.gemini/config/hooks.json" \
-  "$STD_HOME/.claude/settings.json" \
-  "$STD_HOME/.codex/hooks.json" \
-  "$STD_HOME/.cursor/hooks.json"; do
-  [ -f "$hf" ]
-  grep -Fq "$EXPECTED_HOOK_PATH" "$hf"
-done
-[ -e "$STD_HOME/.config/opencode/plugins/agents-md-guard.js" ]
-HOME="$STD_HOME" bash "$CLI" sync --home "$STD_HOME" -q
-! find "$STD_HOME/.config/opencode/plugins" -maxdepth 1 -name '*.bak-*' | grep -q .
+
+# MiniMax Code (MCode): shared skills + custom agents only
+[ -d "$MCODE_DIR/skills" ]
+[ -L "$MCODE_DIR/skills/code-review" ]
+[ ! -e "$MCODE_DIR/skills/diagnosing-bugs" ]
+[ -L "$STD_HOME/.claude/skills/diagnosing-bugs" ]
+[ -f "$MCODE_DIR/agents/docs-fact-checker/agent.md" ]
+grep -Fq 'name: docs-fact-checker' "$MCODE_DIR/agents/docs-fact-checker/agent.md"
+grep -Fq '  - read' "$MCODE_DIR/agents/docs-fact-checker/agent.md"
+grep -Fq '  - web_fetch' "$MCODE_DIR/agents/docs-fact-checker/agent.md"
+# Pre-existing MCode agent is preserved untouched (create-only, x-mavis survives)
+grep -Fq 'displayName: My Auditor' "$MCODE_DIR/agents/diff-auditor/agent.md"
+grep -Fq 'user owned body' "$MCODE_DIR/agents/diff-auditor/agent.md"
+# No global instructions and no modular rules in the MCode data dir
+[ ! -e "$MCODE_DIR/AGENTS.md" ]
+[ ! -e "$MCODE_DIR/CLAUDE.md" ]
+[ ! -e "$MCODE_DIR/GEMINI.md" ]
+[ ! -e "$MCODE_DIR/rules" ]
+[ ! -e "$MCODE_DIR/skills.json" ]
+[ ! -e "$MCODE_DIR/config.toml" ]
 grep -Fxq 'local OpenCode rule' "$STD_HOME/.config/opencode/rules/personal.md"
 grep -Fxq 'local Cursor rule' "$STD_HOME/.cursor/rules/frontend-ui.mdc"
 [ ! -e "$STD_HOME/.agent-config/rules/personal.md" ]
-grep -Fq 'my-agy-stop' "$STD_HOME/.gemini/config/hooks.json"
-grep -Fq 'localSetting' "$STD_HOME/.gemini/config/hooks.json"
-for preserved in 'my-personal-hook' 'echo agents-md-hook.sh' 'userPreference'; do
-  grep -Fq "$preserved" "$STD_HOME/.claude/settings.json"
-done
-if grep -Fq '/old/hooks/' "$STD_HOME/.claude/settings.json"; then exit 1; fi
-[ "$(grep -cF "$EXPECTED_HOOK_PATH" "$STD_HOME/.claude/settings.json")" -eq 3 ]
-pass "5-agent sync, exclusions, subagents, and decoupled hook paths"
+cp "$MCODE_DIR/agents/docs-fact-checker/agent.md" "$TMP_ROOT/mcode-agent-before.md"
+HOME="$STD_HOME" bash "$CLI" sync --home "$STD_HOME" -q
+cmp "$native_settings" "$STD_HOME/.claude/settings.json"
+# MCode custom agents are create-only: the second run must not rewrite them
+cmp "$TMP_ROOT/mcode-agent-before.md" "$MCODE_DIR/agents/docs-fact-checker/agent.md"
+[ ! -e "$STD_HOME/.gemini/config/hooks.json" ]
+[ ! -e "$STD_HOME/.codex/hooks.json" ]
+[ ! -e "$STD_HOME/.cursor/hooks.json" ]
+[ ! -d "$STD_HOME/.config/opencode/plugins" ]
+pass "5-agent sync, exclusions, subagents, MCode skills/agents, and native settings preservation"
 
 echo "=== [4/9] Doctor & Validators ==="
 HOME="$STD_HOME" bash "$CLI" check "$STD_HOME/.agent-config" >/dev/null
@@ -139,47 +159,19 @@ HOME="$STD_HOME" bash "$CLI" check-links \
   "$STD_HOME/.agent-config/experience" \
   "$STD_HOME/.agent-config/agents" >/dev/null
 HOME="$STD_HOME" bash "$CLI" doctor --home "$STD_HOME" >/dev/null
+HOME="$STD_HOME" bash "$CLI" doctor --home "$STD_HOME" > "$TMP_ROOT/doctor.out" 2>&1
+grep -Fq 'MiniMax Code' "$TMP_ROOT/doctor.out"
 pass "check, check-skills, check-links, and doctor"
 
-echo "=== [5/9] Hook Runtime Gates & OpenCode Sibling Resolution ==="
-pre_cc() {
-  printf '{"session_id":"t","tool_input":{"command":"%s"}}' "$2" |
-    HOME="$STD_HOME" AGENTS_DIR="$STD_HOME/.agent-config" bash "$CLI" hook pre-tool-use --agent "$1"
-}
-pre_cc claude 'npm test | tail -n 20' | grep -Fq '"permissionDecision":"deny"'
-pre_cc claude 'git reset --hard HEAD~1' | grep -Fq '"permissionDecision":"ask"'
-pre_cc claude 'git status' | grep -Fq '{}'
-printf '{"session_id":"t","tool_input":{"command":"npm test | tail -n 20"}}' |
-  HOME="$STD_HOME" bash "$REPO_SRC/hooks/agents-md-hook.sh" --agents-dir "$STD_HOME/.agent-config" pre-tool-use --agent claude |
-  grep -Fq '"permissionDecision":"deny"'
-
-# PostToolUse auto-sync triggered via $TOOL_DIR/lib/sync.sh (with a new rule file)
-cat > "$STD_HOME/.agent-config/rules/sample-rule.md" <<'EOF'
----
-trigger: always_on
-description: Sample rule for decoupled auto-sync check
----
-# Sample Rule
-EOF
-printf '{"session_id":"t","tool_input":{"file_path":"%s/.agent-config/rules/sample-rule.md"}}' "$STD_HOME" |
-  HOME="$STD_HOME" AGENTS_DIR="$STD_HOME/.agent-config" bash "$CLI" hook post-tool-use --agent claude >/dev/null
-[ -f "$STD_HOME/.claude/rules/sample-rule.md" ]
-
-# A desktop bundle delegates sync to its listener while retaining hook gates.
-DESKTOP_RESOURCES="$TMP_ROOT/desktop-resources"
-DESKTOP_TOOL="$DESKTOP_RESOURCES/agent-sync"
-mkdir -p "$DESKTOP_TOOL"
-cp -R "$REPO_SRC/hooks" "$REPO_SRC/lib" "$DESKTOP_TOOL/"
-touch "$DESKTOP_RESOURCES/agent-sync-desktop-mode"
-cp "$STD_HOME/.agent-config/rules/sample-rule.md" "$STD_HOME/.agent-config/rules/desktop-rule.md"
-printf '{"session_id":"desktop","tool_input":{"file_path":"%s/.agent-config/rules/desktop-rule.md"}}' "$STD_HOME" |
-  HOME="$STD_HOME" AGENTS_DIR="$STD_HOME/.agent-config" bash "$DESKTOP_TOOL/hooks/agents-md-hook.sh" post-tool-use --agent claude >/dev/null
-[ ! -e "$STD_HOME/.claude/rules/desktop-rule.md" ]
-printf '{"session_id":"desktop","tool_input":{"command":"npm test | tail -n 20"}}' |
-  HOME="$STD_HOME" AGENTS_DIR="$STD_HOME/.agent-config" bash "$DESKTOP_TOOL/hooks/agents-md-hook.sh" pre-tool-use --agent claude |
-  grep -Fq '"permissionDecision":"deny"'
-HOME="$STD_HOME" bash "$CLI" sync --only rules --home "$STD_HOME" -q
-[ -f "$STD_HOME/.claude/rules/desktop-rule.md" ]
+echo "=== [5/9] Manual Command and Diff Audits ==="
+if HOME="$STD_HOME" bash "$CLI" hook --help >/dev/null 2>&1 ||
+   HOME="$STD_HOME" bash "$CLI" sync --only hooks --home "$STD_HOME" >/dev/null 2>&1; then
+  echo "FAIL: retired lifecycle command is still available" >&2
+  exit 1
+fi
+HOME="$STD_HOME" bash "$CLI" classify 'npm test | tail -n 20' | grep -q '^deny'
+HOME="$STD_HOME" bash "$CLI" classify 'git reset --hard HEAD~1' | grep -q '^irreversible'
+HOME="$STD_HOME" bash "$CLI" classify 'git status' | grep -q '^none'
 
 # Dynamic secret string test in diff-triage (never commit literal token prefix+body)
 TRIAGE_REPO="$TMP_ROOT/triage_repo"
@@ -197,29 +189,7 @@ printf '%s\n' "$triage_out" | grep -Fq 'it.skip'
 printf '%s\n' "$triage_out" | grep -Fq '<REDACTED>'
 ! printf '%s\n' "$triage_out" | grep -Fq "$tok_val"
 
-if command -v node >/dev/null 2>&1; then
-  OC_PLUGIN_PATH="$STD_HOME/.config/opencode/plugins/agents-md-guard.js"
-  OC_WORKDIR="$STD_HOME"
-  if [ "$IS_WINDOWS" = true ] && command -v cygpath >/dev/null 2>&1; then
-    OC_PLUGIN_PATH="$(cygpath -m "$OC_PLUGIN_PATH")"
-    OC_WORKDIR="$(cygpath -m "$OC_WORKDIR")"
-  fi
-  oc_out="$(HOME="$STD_HOME" AGENTS_DIR="$TMP_ROOT/no_hooks_here" OC_PLUGIN_PATH="$OC_PLUGIN_PATH" OC_WORKDIR="$OC_WORKDIR" node -e '
-    import { pathToFileURL } from "node:url";
-    import(pathToFileURL(process.env.OC_PLUGIN_PATH).href).then(async m => {
-      const p = await m.AgentsMdGuardPlugin({ directory: process.env.OC_WORKDIR });
-      try {
-        await p["tool.execute.before"]({ tool: "bash" }, { args: { command: "npm test | tail" } });
-        process.exit(1);
-      } catch (e) {
-        if (!String(e.message).includes("pipefail")) process.exit(2);
-      }
-      console.log("OPENCODE_OK");
-    });
-  ')"
-  [ "$oc_out" = "OPENCODE_OK" ]
-fi
-pass "hook gates, auto-sync, diff-triage, and OpenCode sibling resolution"
+pass "manual command classification and diff triage"
 
 echo "=== [6/9] Minimal Backup (Missing Repo/Remote, Dry-Run, Push, Diverged Abort) ==="
 # (a) Missing git repo
@@ -300,6 +270,26 @@ HOME="$INST_HOME" bash "$INPLACE_DIR/install.sh" \
 pass "install.sh installs CLI (including in-place) without touching ~/.agent-config"
 
 echo "=== [9/9] Static Privacy & Hygiene Gate on agent-sync Repo ==="
+# The gate must inspect every file that can be committed (tracked files plus new
+# untracked, non-ignored files) and skip gitignored build output such as Flutter,
+# Dart and CocoaPods artifacts left in the tree by a local build.
+scan_source_files() {
+  if git -C "$REPO_SRC" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    git -C "$REPO_SRC" ls-files --cached --others --exclude-standard
+  else
+    find "$REPO_SRC" -type f \
+      -not -path '*/.git/*' \
+      -not -path '*/.generated/*' \
+      -not -path '*/.dart_tool/*' \
+      -not -path '*/build/*' \
+      -not -path '*/ephemeral/*' \
+      -not -path '*/Pods/*' \
+      -not -path '*/node_modules/*' \
+      | sed "s|^$REPO_SRC/||"
+  fi
+}
+SCAN_LIST="$TMP_ROOT/scan-files.txt"
+scan_source_files > "$SCAN_LIST"
 bad_hits=0
 p_mac="/Users/""[A-Za-z0-9_-]+"
 p_ghp="ghp_""[A-Za-z0-9]{10,}"
@@ -315,17 +305,20 @@ if [ -n "${AGENT_SYNC_EXTRA_DENY_PATTERNS:-}" ]; then
   IFS="$OLD_IFS"
 fi
 for pat in "${check_patterns[@]}"; do
-  if grep -rn -E "$pat" "$REPO_SRC" --exclude-dir=.git --exclude-dir=.generated >/dev/null 2>&1; then
+  pattern_hits="$(cd "$REPO_SRC" && tr '\n' '\0' < "$SCAN_LIST" | xargs -0 grep -nE "$pat" 2>/dev/null || true)"
+  if [ -n "$pattern_hits" ]; then
     echo "FAIL: privacy/hygiene pattern '$pat' matched in repo:" >&2
-    grep -rn -E "$pat" "$REPO_SRC" --exclude-dir=.git --exclude-dir=.generated >&2
+    printf '%s\n' "$pattern_hits" >&2
     bad_hits=1
   fi
 done
 [ "$bad_hits" -eq 0 ]
 
-# Check LF line endings across all text files in repo
-if find "$REPO_SRC" -type f -not -path '*/.git/*' -exec grep -l $'\r' {} + | grep -q .; then
+# Check LF line endings across all source files in repo
+crlf_hits="$(cd "$REPO_SRC" && tr '\n' '\0' < "$SCAN_LIST" | xargs -0 grep -l $'\r' 2>/dev/null || true)"
+if [ -n "$crlf_hits" ]; then
   echo "FAIL: CRLF line endings detected" >&2
+  printf '%s\n' "$crlf_hits" >&2
   exit 1
 fi
 

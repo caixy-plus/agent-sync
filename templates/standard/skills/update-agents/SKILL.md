@@ -23,7 +23,7 @@ Decide where the new or updated constraint belongs **before** editing any file:
 | Verified cross-task lesson (with evidence) | `~/.agent-config/experience/INDEX.md` (universal) or `<repo>/.agents/memory/` (project) | Distill via [`harness-reflect`](../harness-reflect/SKILL.md) before promoting to always-loaded rules |
 | Single-project architecture, commands, invariants | `<repo>/AGENTS.md` | If Claude Code is used, pair with a thin `<repo>/CLAUDE.md` importing `@AGENTS.md` |
 | Single-project domain details / long specs | `<repo>/.agents/rules/<topic>.md` or `<repo>/docs/<spec>.md` | Leave only a 1–2 line invariant + link + enforcing test path in `<repo>/AGENTS.md` |
-| Mechanical enforcement (must never be skipped) | Local Git Hook / CI check / agent lifecycle hook | Rules guide judgment; hooks enforce invariants deterministically |
+| Mechanical enforcement (must never be skipped) | CLI validator, Git hook or CI check | Rules guide judgment; hooks enforce invariants deterministically |
 
 **Single-agent overlays** (e.g., `~/.agent-config/global/claude/instructions.md`, `~/.agent-config/skills/skills-exclude.md`, or thin project `CLAUDE.md`) hold **only** tool-specific syntax or overrides — never duplicate generic guidance there.
 
@@ -67,9 +67,9 @@ The checker verifies:
 - Modular rules (`rules/*.md`): valid YAML frontmatter, recognized `trigger` (`always_on | glob | model_decision | manual`), non-empty `paths`/`globs` for `glob`, non-empty `description` for `model_decision`, and size `<= 24,000` bytes.
 - Local relative Markdown links (`check-links`): every `[label](relative/path)` points to an existing file (excluding code fences, URLs, anchors, and `<placeholder>` examples).
 
-Fix every reported violation before finishing (the `Stop` lifecycle hook will also block turn completion if edited instruction files fail these checks).
+Run these checks explicitly and fix reported violations before finishing.
 
 ## 4. Sync & Backup (`~/.agent-config/` Edits)
 
-- Edits sync silently via `PostToolUse` hooks (and optional `agent-sync watch` listener).
+- Use the Agent Sync desktop file listener or run `agent-sync sync` to apply edits.
 - For manual sync, skill adoption or exclusions, watcher control, diagnostics, or optional private git backup (`agent-sync backup`), use [`agent-config-ops`](../agent-config-ops/SKILL.md).

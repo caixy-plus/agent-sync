@@ -2,26 +2,29 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md)
 
-面向 **Antigravity (AGY)**、**Claude Code**、**Codex**、**Cursor** 和 **OpenCode** 的单源跨平台同步与护栏工具：一份配置同步 5 个编码助手的全局指令、模块化规则、Skills、只读子代理与生命周期 Hooks。支持 **macOS / Linux / WSL2 / Windows**，核心同步与校验**零 Python / Node.js / jq 依赖**。
+面向 **Antigravity (AGY)**、**Claude Code**、**Codex**、**Cursor**、**OpenCode** 和 **MiniMax Code (MCode)** 的单源跨平台同步与护栏工具：一份配置同步各编码助手的全局指令、模块化规则、Skills 与只读子代理。支持 **macOS / Linux / WSL2 / Windows**，核心同步与校验**零 Python / Node.js / jq 依赖**。
 
 macOS、Windows 和 Linux 桌面端提供同步面板、配置切换和备份。详见[桌面端运行与验证指南](desktop/README.md)。
 
 ## 核心设计：工具引擎与个人数据解耦
 
-- **工具引擎（`agent-sync`）**：安装在 `~/.local/share/agent-sync`，只包含 CLI、同步脚本、Hook 引擎与可选模板；升级引擎零冲突。
+- **工具引擎（`agent-sync`）**：安装在 `~/.local/share/agent-sync`，只包含 CLI、同步脚本、校验器与可选模板；升级引擎零冲突。
 - **个人数据（`~/.agent-config/`）**：完全属于用户自己的纯配置目录（`global/`、`rules/`、`skills/`、`agents/`），绝不绑定任何第三方远端仓库；可按需绑定到**你自己的**私有 Git 仓库备份。
 
 ## 五端映射总览
 
-| Agent | 全局指令 | 模块化规则 | 全局 Skills | 自定义子代理 | 生命周期 Hooks |
+| Agent | 全局指令 | 模块化规则 | 全局 Skills | 自定义子代理 |
 |---|---|---|---|---|---|
-| **AGY** | `~/.gemini/config/AGENTS.md` & `~/.gemini/GEMINI.md` | `~/.gemini/config/rules/*.md` | `~/.gemini/config/skills/<name>` + `~/.agents/skills/`（`## agy` 写入 `skills.json` 隐藏） | `~/.gemini/config/plugins/agent-config-subagents/agents/*.md` | `~/.gemini/config/hooks.json` |
-| **Claude Code** | `~/.claude/CLAUDE.md`（`@` 引入） | `~/.claude/rules/*.md` | `~/.claude/skills/<name>` | `~/.claude/agents/*.md` | `~/.claude/settings.json` |
-| **Codex** | `~/.codex/AGENTS.md`（合并渲染） | 内联 / 索引 | 原生读取 `~/.agents/skills/`（`## codex` 写入 `config.toml`） | — | `~/.codex/hooks.json` |
-| **Cursor** | `~/.cursor/AGENTS.md` | `~/.cursor/rules/*.mdc` | 原生读取 `~/.agents/skills/` | — | `~/.cursor/hooks.json` |
-| **OpenCode** | `~/.config/opencode/AGENTS.md`（合并渲染） | 内联 / 索引 | 原生读取 `~/.agents/skills/` | — | `~/.config/opencode/plugins/agents-md-guard.js` |
+| **AGY** | `~/.gemini/config/AGENTS.md` & `~/.gemini/GEMINI.md` | `~/.gemini/config/rules/*.md` | `~/.gemini/config/skills/<name>` + `~/.agents/skills/`（`## agy` 写入 `skills.json` 隐藏） | `~/.gemini/config/plugins/agent-config-subagents/agents/*.md` |
+| **Claude Code** | `~/.claude/CLAUDE.md`（`@` 引入） | `~/.claude/rules/*.md` | `~/.claude/skills/<name>` | `~/.claude/agents/*.md` |
+| **Codex** | `~/.codex/AGENTS.md`（合并渲染） | 内联 / 索引 | 原生读取 `~/.agents/skills/`（`## codex` 写入 `config.toml`） | — |
+| **Cursor** | `~/.cursor/AGENTS.md` | `~/.cursor/rules/*.mdc` | 原生读取 `~/.agents/skills/` | — |
+| **OpenCode** | `~/.config/opencode/AGENTS.md`（合并渲染） | 内联 / 索引 | 原生读取 `~/.agents/skills/` | — |
+| **MiniMax Code (MCode)** | —（无可验证的用户级全局指令文件） | —（无模块化规则目录） | `~/.minimax/skills/<name>` | `~/.minimax/agents/<name>/agent.md`（仅创建） |
 
-详见 [docs/architecture.md](docs/architecture.md) 与 [docs/hooks.md](docs/hooks.md)。
+> **MiniMax Code (MCode) 仅同步 Skills 与自定义 Agent。** 全局指令与模块化规则**不会**同步到 MCode：它没有模块化规则目录，且无法验证其用户级全局指令文件，因此 agent-sync 只会写入 MCode 数据目录下的 `skills/` 与 `agents/`。MCode 的自定义 Agent 为**仅创建**语义——已存在的 `agents/<name>/` 目录（含其中的 `x-mavis` 元数据）绝不会被修改、替换或删除。
+
+详见 [docs/architecture.md](docs/architecture.md) 与 [校验器文档](docs/validation.md)。
 
 ## 快速上手
 
@@ -35,7 +38,7 @@ export PATH="$HOME/.local/bin:$PATH"   # 写入 ~/.zshrc 或 ~/.bashrc
 # 1. 初始化 ~/.agent-config/（可选 minimal 或 standard 模板）
 agent-sync init --template standard
 
-# 2. 同步到 5 个 agent 并体检
+# 2. 同步到各 agent 并体检
 agent-sync sync --verbose
 agent-sync doctor
 
@@ -58,9 +61,9 @@ agent-sync sync --verbose
 | 命令 | 说明 |
 |---|---|
 | `agent-sync init [--template minimal\|standard] [--git] [--force]` | 非破坏式初始化 `~/.agent-config/` |
-| `agent-sync sync [--only all\|links\|rules\|hooks\|agents] [--adopt] [-v\|-q]` | 同步指令、Skills、双向规则、子代理与 Hooks |
+| `agent-sync sync [--only all\|links\|rules\|agents] [--adopt] [-v\|-q]` | 同步指令、Skills、双向规则、子代理 |
 | `agent-sync watch <install\|uninstall\|status> [--no-load]` | 管理静默 OS 文件监听 |
-| `agent-sync doctor` | 检查 5 端软链、Hook 注册、并执行预算与链接校验 |
+| `agent-sync doctor` | 检查各端软链、MCode Skills/Agent 并执行预算与链接校验 |
 | `agent-sync check / check-skills / check-links / audit-skips` | 独立运行 3D 预算、Skill 格式、相对链接与测试跳过标记检查 |
 | `agent-sync backup [--dry-run] [-m "<msg>"] [-y]` | 可选备份：校验后提交并推送到**你自己配置的**私有 `origin` |
 
