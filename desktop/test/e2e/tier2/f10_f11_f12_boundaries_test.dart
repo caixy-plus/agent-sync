@@ -625,8 +625,7 @@ void main() {
       );
       await tester.ensureVisible(claudeBtn);
       await tester.tap(claudeBtn);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pumpAndSettle();
 
       expect(find.textContaining('未检测到 claude CLI'), findsOneWidget);
       expect(find.text('去配置'), findsOneWidget);
