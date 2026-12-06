@@ -3,6 +3,7 @@ name: Desktop CI
 on:
   push:
     branches: [main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -15,12 +16,15 @@ on:
           - all
         default: windows
 
+permissions:
+  contents: read
+
 jobs:
   desktop:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.platforms == 'windows' && '["windows-latest"]' || '["macos-latest", "windows-latest", "ubuntu-24.04"]') }}
+        os: ${{ fromJSON(github.ref_type != 'tag' && github.event_name == 'workflow_dispatch' && inputs.platforms == 'windows' && '["windows-latest"]' || '["macos-latest", "windows-latest", "ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os }}
     env:
       FLUTTER_SUPPRESS_ANALYTICS: 'true'
@@ -28,6 +32,16 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Check tagged release version
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          version="$(awk '/^version:/{print $2}' desktop/pubspec.yaml)"
+          if [ "v${version%%+*}" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Release tag $GITHUB_REF_NAME does not match desktop version $version"
+            exit 1
+          fi
 
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
@@ -92,8 +106,8 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         env:
-          MAC_CSC_LINK: ${{ github.event_name == 'push' && secrets.MAC_CSC_LINK || '' }}
-          MAC_CSC_KEY_PASSWORD: ${{ github.event_name == 'push' && secrets.MAC_CSC_KEY_PASSWORD || '' }}
+          MAC_CSC_LINK: ${{ (github.event_name == 'push' || github.ref_type == 'tag') && secrets.MAC_CSC_LINK || '' }}
+          MAC_CSC_KEY_PASSWORD: ${{ (github.event_name == 'push' || github.ref_type == 'tag') && secrets.MAC_CSC_KEY_PASSWORD || '' }}
         run: |
           set -euo pipefail
           app=desktop/build/macos/Build/Products/Release/agent_sync_desktop.app
@@ -119,6 +133,9 @@ jobs:
             security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$MAC_SIGNING_KEYCHAIN" >/dev/null
             identity="$(security find-identity -v -p codesigning "$MAC_SIGNING_KEYCHAIN" | awk '/Developer ID Application/ { print $2 }')"
             [[ "$identity" =~ ^[0-9A-F]{40}$ ]]
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+            echo "::error::A Developer ID Application certificate is required to publish a release."
+            exit 1
           else
             echo "Developer ID credentials were not supplied. Producing an ad hoc signed build."
           fi
@@ -133,6 +150,39 @@ jobs:
             codesign --verify "$image"
           fi
           hdiutil verify "$image"
+
+      - name: Notarize and verify macOS release
+        if: runner.os == 'macOS' && github.ref_type == 'tag'
+        shell: bash
+        env:
+          MAC_NOTARY_API_KEY: ${{ secrets.MAC_NOTARY_API_KEY }}
+          MAC_NOTARY_KEY_ID: ${{ secrets.MAC_NOTARY_KEY_ID }}
+          MAC_NOTARY_ISSUER_ID: ${{ secrets.MAC_NOTARY_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$MAC_NOTARY_API_KEY" || -z "$MAC_NOTARY_KEY_ID" || -z "$MAC_NOTARY_ISSUER_ID" ]]; then
+            echo "::error::Configure the three MAC_NOTARY secrets to publish a macOS release."
+            exit 1
+          fi
+          umask 077
+          stage="$(mktemp -d)"
+          trap 'rm -rf "$stage"' EXIT
+          printf '%s\n' "$MAC_NOTARY_API_KEY" > "$stage/notary.p8"
+          unset MAC_NOTARY_API_KEY
+          credentials=(--key "$stage/notary.p8" --key-id "$MAC_NOTARY_KEY_ID" --issuer "$MAC_NOTARY_ISSUER_ID")
+          image="desktop/build/installers/$INSTALLER_NAME.dmg"
+          xcrun notarytool submit "$image" "${credentials[@]}" --wait --timeout 60m --output-format json > "$stage/result.json"
+          status="$(plutil -extract status raw "$stage/result.json")"
+          if [ "$status" != Accepted ]; then
+            submission="$(plutil -extract id raw "$stage/result.json")"
+            xcrun notarytool log "$submission" "${credentials[@]}"
+            echo "::error::Apple notarization status: $status"
+            exit 1
+          fi
+          xcrun stapler staple "$image"
+          xcrun stapler validate "$image"
+          codesign --verify --strict "$image"
+          spctl --assess --type open --context context:primary-signature --verbose=4 "$image"
 
       - name: Package and verify Windows installer
         if: runner.os == 'Windows'
@@ -170,3 +220,46 @@ jobs:
           name: ${{ env.INSTALLER_NAME }}
           path: desktop/build/installers/${{ env.INSTALLER_NAME }}.*
           if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: desktop
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-${{ github.ref }}
+    steps:
+      - name: Download all installers from this build
+        uses: actions/download-artifact@v4
+        with:
+          path: installers
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          mac_installers=(installers/Agent-Sync-macOS-*/Agent-Sync-macOS-*.dmg)
+          test "${#mac_installers[@]}" -eq 1
+          installers=(
+            "${mac_installers[0]}"
+            installers/Agent-Sync-Windows-x64/Agent-Sync-Windows-x64.exe
+            installers/Agent-Sync-Linux-x64/Agent-Sync-Linux-x64.tar.gz
+          )
+          for installer in "${installers[@]}"; do
+            test -s "$installer"
+          done
+          if draft="$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)"; then
+            if [ "$draft" = false ]; then
+              echo "Release $GITHUB_REF_NAME is already published."
+              exit 0
+            fi
+          else
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --draft --title "Agent Sync $GITHUB_REF_NAME" --notes-from-tag
+          fi
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber "${installers[@]}"
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest

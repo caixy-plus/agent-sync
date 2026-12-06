@@ -36,7 +36,14 @@ Use `bash test/e2e/run_e2e.sh --feature=F05` for profile integration tests, or `
 
 Desktop CI builds release bundles, checks the packaged files, and uploads each installer as a workflow artifact. Run it manually with `platforms=all` for macOS, Windows, and Linux or use the default `windows` option to build Windows only.
 
-The macOS DMG contains a single-architecture app and an Applications shortcut. The Windows x64 installer installs per user and includes the Visual C++ runtime DLLs. Git for Windows is required for sync. On pushes to the main branch, the macOS job uses the Developer ID Application identity when the repository has both `MAC_CSC_LINK` (base64-encoded PKCS#12) and `MAC_CSC_KEY_PASSWORD`. Manual and pull request builds use an ad hoc signature. Public macOS distribution also requires Apple notarization.
+Pushing an annotated `vX.Y.Z` tag builds all three platforms and publishes the
+installers to GitHub Releases after verification. Match the tag to the desktop
+version in `pubspec.yaml` and put the release notes in the tag annotation. The
+release requires the macOS signing secrets and the App Store Connect credentials
+`MAC_NOTARY_API_KEY`, `MAC_NOTARY_KEY_ID`, and `MAC_NOTARY_ISSUER_ID` in GitHub
+Actions secrets. The macOS installer is notarized and stapled before publication.
+
+The macOS DMG contains a single-architecture app and an Applications shortcut. The Windows x64 installer installs per user and includes the Visual C++ runtime DLLs. Git for Windows is required for sync. Branch pushes and tagged releases use the Developer ID Application identity when the repository has both `MAC_CSC_LINK` (base64-encoded PKCS#12) and `MAC_CSC_KEY_PASSWORD`. Pull request and manual branch builds use an ad hoc signature.
 
 To reproduce the macOS CI build in the desktop directory, select the host architecture explicitly. This also works with Xcode versions that reject Flutter's universal binary verification command.
 
