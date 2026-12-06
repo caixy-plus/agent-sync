@@ -38,7 +38,8 @@ Desktop CI builds release bundles, checks the packaged files, and uploads each i
 
 Pushing an annotated `vX.Y.Z` tag builds all three platforms and publishes the
 installers to GitHub Releases after verification. Match the tag to the desktop
-version in `pubspec.yaml` and put the release notes in the tag annotation. The
+version in `pubspec.yaml` and use
+`git tag -a --cleanup=verbatim vX.Y.Z -F release-notes.md` to keep Markdown in the tag annotation. The
 release requires the macOS signing secrets and the App Store Connect credentials
 `MAC_NOTARY_API_KEY`, `MAC_NOTARY_KEY_ID`, and `MAC_NOTARY_ISSUER_ID` in GitHub
 Actions secrets. The macOS installer is notarized and stapled before publication.

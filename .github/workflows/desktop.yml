@@ -252,14 +252,20 @@ jobs:
           for installer in "${installers[@]}"; do
             test -s "$installer"
           done
-          if draft="$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)"; then
+          if draft="$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null)"; then
             if [ "$draft" = false ]; then
               echo "Release $GITHUB_REF_NAME is already published."
               exit 0
             fi
           else
+            tag_object="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME" --jq '.object | select(.type == "tag") | .sha')"
+            if [ -z "$tag_object" ]; then
+              echo "::error::Use an annotated release tag with release notes."
+              exit 1
+            fi
+            gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_object" --jq .message > "$RUNNER_TEMP/release-notes.md"
             gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-              --draft --title "Agent Sync $GITHUB_REF_NAME" --notes-from-tag
+              --draft --title "Agent Sync $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/release-notes.md"
           fi
           gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber "${installers[@]}"
           gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest
