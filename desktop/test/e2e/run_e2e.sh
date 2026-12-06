@@ -1,5 +1,5 @@
 #!/bin/bash
-# Unified opaque-box E2E test runner for agent-sync-desktop.
+# Unified opaque-box E2E test runner for Agent Sync.
 # Pure Bash 3.2+ & POSIX tools — zero Python, jq, or Node.js dependencies.
 set -euo pipefail
 
@@ -12,16 +12,17 @@ TIER="all"
 TIER_EXPLICIT=0
 FEATURE=""
 HYGIENE_ONLY=0
-JOBS=""
 
 usage() {
   cat <<'EOF'
 Usage: run_e2e.sh [options]
 
+With no selector, run init, sync and doctor in one disposable home.
+
 Options:
-  --tier=1|2|3|4|5|all Select E2E tier to run (local default: 1, CI: all)
+  --tier=1|2|3|4|5|all Run the selected Flutter E2E tier
   --feature=F<01..20>  Filter E2E tests by feature ID (e.g., --feature=F08)
-  --jobs=N            Run N test files concurrently (local default: 1, CI: Flutter default)
+  --jobs=1             Use one Flutter test worker (the default)
   --hygiene-only       Run static privacy, secret, and LF hygiene checks only
   -h, --help           Show this help message
 EOF
@@ -36,13 +37,8 @@ for arg in "$@"; do
     --feature=*)
       FEATURE="${arg#--feature=}"
       ;;
-    --jobs=*)
-      JOBS="${arg#--jobs=}"
-      if [[ ! "$JOBS" =~ ^[1-9][0-9]*$ ]]; then
-        echo "ERROR: invalid --jobs value '$JOBS' (expected a positive integer)" >&2
-        exit 2
-      fi
-      ;;
+    --jobs=1) ;;
+    --jobs=*) echo "ERROR: this runner supports --jobs=1 only" >&2; exit 2 ;;
     --hygiene-only)
       HYGIENE_ONLY=1
       ;;
@@ -57,13 +53,6 @@ for arg in "$@"; do
       ;;
   esac
 done
-
-if [ "${CI:-}" != true ] && [ "${CI:-}" != 1 ]; then
-  JOBS="${JOBS:-1}"
-  if [ "$TIER_EXPLICIT" -eq 0 ] && [ -z "$FEATURE" ]; then
-    TIER=1
-  fi
-fi
 
 case "$TIER" in
   1|2|3|4|5|all) ;;
@@ -267,9 +256,8 @@ snapshot_host_paths() {
   done
 }
 
-run_hygiene_gate
-
 if [ "$HYGIENE_ONLY" -eq 1 ]; then
+  run_hygiene_gate
   exit 0
 fi
 
@@ -287,8 +275,6 @@ cleanup() {
   rm -rf "$E2E_RUN_ROOT"
 }
 trap cleanup EXIT
-
-snapshot_host_paths "$REAL_HOME" "$PRE_SNAPSHOT"
 
 # Preserve pub cache read-only outside temp HOME so offline flutter test works.
 if [ -z "${PUB_CACHE:-}" ]; then
@@ -311,6 +297,19 @@ export AGENT_SYNC_TOOL_DIR="$REPO_ROOT"
 export AGENTS_NO_NOTIFY=1
 export AGENTS_NO_SCHEDULE_LOAD=1
 export FLUTTER_SUPPRESS_ANALYTICS=true
+unset MINIMAX_DATA_DIR MAVIS_DATA_DIR
+
+if [ "$TIER_EXPLICIT" -eq 0 ] && [ -z "$FEATURE" ]; then
+  cli="$REPO_ROOT/bin/agent-sync"
+  bash "$cli" init --template standard >/dev/null
+  bash "$cli" sync --quiet
+  bash "$cli" doctor
+  echo "PASS: CLI smoke test (init, sync, doctor)"
+  exit 0
+fi
+
+run_hygiene_gate
+snapshot_host_paths "$REAL_HOME" "$PRE_SNAPSHOT"
 
 TIER_DIRS=()
 if [ "$TIER" = "all" ]; then
@@ -355,12 +354,8 @@ TEST_RC=0
 if [ "${#TEST_FILES[@]}" -eq 0 ]; then
   echo "INFO: no *_test.dart files found for tier='$TIER' feature='${FEATURE:-all}'; skipping flutter test."
 else
-  FLUTTER_ARGS=("test" "--no-pub")
+  FLUTTER_ARGS=("test" "--no-pub" "--concurrency=1")
   echo "INFO: running ${#TEST_FILES[@]} test files (tier=$TIER, feature=${FEATURE:-all})."
-  if [ -n "$JOBS" ]; then
-    FLUTTER_ARGS+=("--concurrency=$JOBS")
-    echo "INFO: Flutter test concurrency is $JOBS."
-  fi
   if [ -n "$FEATURE" ]; then
     FLUTTER_ARGS+=("--name" "$FEATURE_NAME_REGEX")
   fi

@@ -91,6 +91,7 @@ class IsolatedSandbox {
 
   EnvContext get envContext => EnvContext.fromEnvironment(
         homeDirOverride: homeDir,
+        mcodeDataDirOverride: p.join(homeDir, '.minimax'),
         defaultAgentsDirOverride: agentsDir,
         toolDirOverride: toolDir,
         appDataDirOverride: stateDir,

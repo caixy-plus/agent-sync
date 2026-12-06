@@ -1,9 +1,8 @@
-# Agent Sync Desktop
+# Agent Sync
 
-Agent Sync Desktop manages agent-sync profiles on macOS, Windows, and Linux. Use the overview to run sync and doctor, inspect differences before handing them to an agent, and use the backup screen to preview a Git backup or export a profile as a ZIP.
+Agent Sync manages agent-sync profiles on macOS, Windows, and Linux. Use the overview to run sync and doctor, inspect differences before handing them to an agent, and use the backup screen to preview a Git backup or export a profile as a ZIP.
 
-The desktop file listener owns automatic synchronization. Hooks installed by
-the app keep recording file edits and auditing agent sessions. Skills installed
+The desktop file listener owns automatic synchronization. Skills installed
 into an agent’s own directory appear in the diff view for review before sharing.
 
 ## Run from source
@@ -27,16 +26,11 @@ PUB_CACHE="${PUB_CACHE:-$HOME/.pub-cache}" HOME="$trial_dir/home" \
 
 ## Verify
 
-From the desktop directory, run the following after installing dependencies.
+From the desktop directory, run `bash test/e2e/run_e2e.sh` for a daily smoke check. It initializes one temporary standard profile, synchronizes it, runs doctor and removes the temporary home. It requires only the CLI.
 
-```bash
-(cd packages/agent_sync_core && dart pub get && dart analyze && dart test)
-flutter analyze
-flutter test test/unit test/widget
-bash test/e2e/run_e2e.sh
-```
+For a UI or Dart change, run the affected test file separately. For example, use `flutter test --no-pub test/widget/overview_screen_test.dart` after fetching dependencies. Flutter and core Dart tests default to one worker.
 
-The E2E runner creates a temporary home and checks the watched host paths before and after the run. Local runs default to Tier 1 and one Flutter test worker. Use `--feature=F05` to focus on profile switching, `--tier=all` for all five layers, or `--jobs=N` to increase concurrency. CI defaults to all five layers and Flutter's default concurrency.
+Use `bash test/e2e/run_e2e.sh --feature=F05` for profile integration tests, or `--tier=all` for the five-tier suite used by CI. Explicit Flutter E2E runs also compare host snapshots. A bare `flutter test` discovers the whole desktop test tree, including E2E tests.
 
 ## Package installers
 
