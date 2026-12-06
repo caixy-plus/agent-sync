@@ -34,22 +34,11 @@ void main() {
           sandbox = await IsolatedSandbox.create(prefix: 'e2e_t5_adv_02_');
           final engine = await initAndSync(sandbox, template: TemplateKind.standard);
 
-          // 1. Seed invalid UTF-8 bytes in rules/, agents/, and OpenCode plugin.
+          // 1. Seed invalid UTF-8 bytes in rules/ and agents/.
           await File(p.join(sandbox.agentsDir, 'rules', 'bad-utf8.md'))
               .writeAsBytes(<int>[0xff, 0xfe, 0x80, 0x81]);
           await File(p.join(sandbox.agentsDir, 'agents', 'bad-utf8.md'))
               .writeAsBytes(<int>[0xff, 0xfe, 0x82]);
-
-          final opencodePlugin = File(
-            p.join(sandbox.homeDir, '.config', 'opencode', 'plugins', 'agents-md-guard.js'),
-          );
-          if (await opencodePlugin.exists() ||
-              FileSystemEntity.typeSync(opencodePlugin.path, followLinks: false) !=
-                  FileSystemEntityType.notFound) {
-            await opencodePlugin.delete();
-          }
-          await opencodePlugin.create(recursive: true);
-          await opencodePlugin.writeAsBytes(<int>[0xff, 0xfe, 0x83]);
 
           // 2. Replace ~/.claude/CLAUDE.md with a directory collision.
           final claudeMdPath = p.join(sandbox.homeDir, '.claude', 'CLAUDE.md');
@@ -69,19 +58,15 @@ void main() {
         addTearDown(() => tester.runAsync(sandbox.verifyHostUntouchedAndDispose));
 
         expect(checkReport.passed, isFalse);
-        expect(parsedTargets, hasLength(5));
+        expect(parsedTargets, hasLength(6));
         expect(
           parsedTargets.firstWhere((s) => s.agent == AgentKind.claude).instructionState,
           InstructionLinkState.drifted,
         );
-        expect(
-          parsedTargets.firstWhere((s) => s.agent == AgentKind.opencode).hookStatus.registered,
-          isFalse,
-        );
         expect(budget.overallStatus, BudgetStatus.error);
         expect(budget.violations.any((v) => v.contains('bad-utf8.md')), isTrue);
 
-        // 3. Boot full AgentSyncApp and navigate Overview -> Skills (4 tabs) -> Diff.
+        // 3. Boot full AgentSyncApp and navigate Overview -> Skills (3 tabs) -> Diff.
         final handle = await pumpAgentSyncApp(
           tester,
           sandbox: sandbox,
@@ -94,7 +79,7 @@ void main() {
         await pumpUntilSettled(tester);
         expect(find.byType(SkillsScreen), findsOneWidget);
 
-        for (var i = 0; i < 4; i++) {
+        for (var i = 0; i < 3; i++) {
           handle.container.read(skillsSubTabProvider.notifier).select(i);
           await pumpUntilSettled(tester);
           expect(tester.takeException(), isNull);
@@ -297,7 +282,7 @@ void main() {
           finalSnap.budgetMetrics?.ruleFiles.any((r) => r.fileName == 'extra.md'),
           isTrue,
         );
-        expect(finalSnap.agentStatuses, hasLength(5));
+        expect(finalSnap.agentStatuses, hasLength(6));
         expect(finalSnap.diffOverview, isNotNull);
         expect(finalSnap.diffOverview!.driftFiles, isEmpty);
       },

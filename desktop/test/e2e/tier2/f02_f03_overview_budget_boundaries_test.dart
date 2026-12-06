@@ -6,7 +6,6 @@ import 'package:agent_sync_desktop/app/navigation.dart';
 import 'package:agent_sync_desktop/app/providers/workspace_providers.dart';
 import 'package:agent_sync_desktop/features/overview/overview_screen.dart';
 import 'package:agent_sync_desktop/features/overview/widgets/budget_health_card.dart';
-import 'package:agent_sync_desktop/features/overview/widgets/doctor_report_drawer.dart';
 import 'package:agent_sync_desktop/features/overview/widgets/overview_header_banner.dart';
 import 'package:agent_sync_desktop/shared/widgets/error_banner.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -58,55 +57,6 @@ void main() {
         );
         expect(find.byType(OverviewScreen), findsOneWidget);
         expect(find.text('异常'), findsAtLeastNWidgets(2));
-      },
-    );
-
-    testWidgets(
-      'E2E-T2-F02-02: missing hook config flags agent on OverviewScreen and DoctorReportDrawer reports warnings/failures',
-      (WidgetTester tester) async {
-        late IsolatedSandbox sandbox;
-        late DoctorReport report;
-        await tester.runAsync(() async {
-          sandbox = await IsolatedSandbox.create(prefix: 'e2e_t2_f02_02_');
-          final engine = await initAndSync(sandbox, template: TemplateKind.minimal);
-
-          final claudeSettings =
-              File(p.join(sandbox.homeDir, '.claude', 'settings.json'));
-          claudeSettings.writeAsStringSync('{"hooks": {}}\n');
-
-          report = await engine.doctor(agentsDir: sandbox.agentsDir);
-        });
-        addTearDown(() => tester.runAsync(sandbox.verifyHostUntouchedAndDispose));
-
-        expect(report.exitCode, isNot(0));
-        expect(report.isHealthy, isFalse);
-
-        final claudeStatus = const AgentTargetParser().inspectAgent(
-          AgentKind.claude,
-          env: sandbox.envContext,
-          agentsDir: sandbox.agentsDir,
-        );
-        expect(claudeStatus.hookStatus.registered, isFalse);
-        expect(claudeStatus.health, HealthSeverity.warning);
-
-        await pumpAgentSyncApp(
-          tester,
-          sandbox: sandbox,
-          initialTab: AppTab.overview,
-        );
-        expect(find.byType(OverviewScreen), findsOneWidget);
-        expect(find.text('待处理'), findsWidgets);
-
-        await tester.tap(find.text('健康检查'));
-        await pumpUntilSettled(tester);
-
-        expect(find.byType(DoctorReportDrawer), findsOneWidget);
-        expect(
-          find.text('${report.failureCount} 项失败 · ${report.warningCount} 警告'),
-          findsOneWidget,
-        );
-        await tester.tap(find.text('关闭'));
-        await tester.pumpAndSettle();
       },
     );
 

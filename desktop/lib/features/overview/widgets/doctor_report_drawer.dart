@@ -96,7 +96,10 @@ class DoctorReportDrawer extends StatelessWidget {
                   Expanded(
                     child: Text(
                       'Doctor 环境健康检查报告',
-                      style: t.sans(fontSize: 15, fontWeight: FontWeight.w700),
+                      style: t.sans(
+                        fontSize: AppMetrics.fontTitle,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                   StatusPill(severity: severity, label: summaryLabel),
@@ -126,14 +129,20 @@ class DoctorReportDrawer extends StatelessWidget {
                       'AGENTS_DIR: ${report.configDir}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: t.tabularMono(fontSize: 10, color: t.textSecondary),
+                      style: t.tabularMono(
+                        fontSize: AppMetrics.fontMicro,
+                        color: t.textSecondary,
+                      ),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       'TOOL_DIR: ${report.toolDir}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: t.tabularMono(fontSize: 10, color: t.textMuted),
+                      style: t.tabularMono(
+                        fontSize: AppMetrics.fontMicro,
+                        color: t.textMuted,
+                      ),
                     ),
                   ],
                 ),
@@ -155,7 +164,7 @@ class DoctorReportDrawer extends StatelessWidget {
                             report.rawOutput.trim().isEmpty
                                 ? 'Doctor 未返回检查项 (exit=${report.exitCode})'
                                 : report.rawOutput,
-                            style: t.tabularMono(fontSize: 11),
+                            style: t.tabularMono(fontSize: AppMetrics.fontCaption),
                           ),
                         )
                       : Column(
@@ -167,7 +176,7 @@ class DoctorReportDrawer extends StatelessWidget {
                                 child: Text(
                                   entry.key,
                                   style: t.sans(
-                                    fontSize: 12,
+                                    fontSize: AppMetrics.fontBody,
                                     fontWeight: FontWeight.w600,
                                     color: t.textSecondary,
                                   ),
@@ -279,7 +288,7 @@ class _DoctorRow extends StatelessWidget {
                 Text(
                   item.message,
                   style: t.sans(
-                    fontSize: 11,
+                    fontSize: AppMetrics.fontCaption,
                     color: t.textPrimary,
                   ),
                 ),
@@ -289,7 +298,7 @@ class _DoctorRow extends StatelessWidget {
                     child: Text(
                       item.path!,
                       style: t.tabularMono(
-                        fontSize: 10,
+                        fontSize: AppMetrics.fontMicro,
                         color: t.textMuted,
                       ),
                     ),

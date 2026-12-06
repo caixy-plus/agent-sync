@@ -222,8 +222,8 @@ void main() {
 
       await tester.tap(find.text('minimal（极简模板）'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('初始化并一键同步 5 个智能体'));
-      await tester.tap(find.text('初始化并一键同步 5 个智能体'));
+      await tester.ensureVisible(find.text('初始化并一键同步 6 个智能体'));
+      await tester.tap(find.text('初始化并一键同步 6 个智能体'));
       await pumpUntilSettled(tester);
 
       expect(find.byType(AppShell), findsOneWidget);

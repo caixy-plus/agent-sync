@@ -44,9 +44,13 @@ void main() {
         ..writeAsStringSync('#!/bin/sh\necho claude 1.0\n');
       final nonExecCodex = File(p.join(fakeBinDir, 'codex'))
         ..writeAsStringSync('#!/bin/sh\necho codex\n');
+      final mcodeBin = File(
+        p.join(fakeBinDir, Platform.isWindows ? 'mcode.cmd' : 'mcode'),
+      )..writeAsStringSync('#!/bin/sh\necho mcode 1.0\n');
       if (!Platform.isWindows) {
         Process.runSync('chmod', <String>['755', claudeBin.path]);
         Process.runSync('chmod', <String>['644', nonExecCodex.path]);
+        Process.runSync('chmod', <String>['755', mcodeBin.path]);
       }
 
       final customAgy = File(p.join(tempRoot.path, 'custom-agy'))
@@ -93,6 +97,14 @@ void main() {
       }
       expect(byAgent[AgentKind.opencode]!.isAvailable, isFalse);
 
+      // MiniMax Code CLI is probed as 'mcode' on PATH like every other agent.
+      expect(byAgent[AgentKind.mcode]!.command, 'mcode');
+      expect(byAgent[AgentKind.mcode]!.isAvailable, isTrue);
+      expect(
+        byAgent[AgentKind.mcode]!.resolvedPath,
+        p.normalize(mcodeBin.path),
+      );
+
       // Windows .cmd probing with isWindowsOverride: true
       const winBin = r'C:\sandbox\win_bin';
       final winCursorCmd = p.windows.join(winBin, 'cursor.cmd');
@@ -111,6 +123,27 @@ void main() {
       final winCursor = await winLauncher.probeAgent(AgentKind.cursor);
       expect(winCursor.isAvailable, isTrue);
       expect(winCursor.resolvedPath?.toLowerCase(), winCursorCmd.toLowerCase());
+    });
+
+    test('finds the MCode installer launcher outside the desktop PATH', () async {
+      for (final windows in [false, true]) {
+        final paths = windows ? p.windows : p.posix;
+        final testHome = windows ? r'C:\sandbox\home' : '/home/fixture';
+        final testEnv = EnvContext.fromEnvironment(
+          homeDirOverride: testHome,
+          isWindowsOverride: windows,
+        );
+        final root = paths.join(testHome, '.minimax-code');
+        final exe = windows ? paths.join(root, 'mcode.cmd') : paths.join(root, 'bin', 'mcode');
+        final launcher = AgentCliLauncher(
+          env: testEnv,
+          isWindowsOverride: windows,
+          isMacOSOverride: false,
+          hostEnvOverride: const {'PATH': ''},
+          isExecutableOverride: (candidate) => candidate == exe,
+        );
+        expect((await launcher.probeAgent(AgentKind.mcode)).resolvedPath, exe);
+      }
     });
 
     test('desktop PATH still detects OpenCode in its user install directory', () async {

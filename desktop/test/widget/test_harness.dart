@@ -5,6 +5,7 @@ import 'package:agent_sync_core/agent_sync_core.dart';
 import 'package:agent_sync_desktop/app/app.dart';
 import 'package:agent_sync_desktop/app/navigation.dart';
 import 'package:agent_sync_desktop/core/system/window_tray_coordinator.dart';
+import 'package:agent_sync_desktop/core/watcher/directory_watcher_service.dart';
 import 'package:agent_sync_desktop/shared/services/desktop_opener.dart';
 import 'package:agent_sync_desktop/shared/services/native_file_picker.dart';
 import 'package:flutter/material.dart';
@@ -470,6 +471,7 @@ class IsolatedWidgetSandbox {
     ProcessRunner? processRunnerOverride,
     AgentSyncEngine? engineOverride,
     WindowTrayCoordinator? trayCoordinatorOverride,
+    DirectoryWatcherService? watcherOverride,
   }) {
     final effectiveRunner = processRunnerOverride ?? processRunner;
     final effectiveEngine = engineOverride ?? engine;
@@ -492,6 +494,8 @@ class IsolatedWidgetSandbox {
             trayCoordinatorOverride,
           ),
         agentSyncEngineProvider.overrideWithValue(effectiveEngine),
+        if (watcherOverride != null)
+          directoryWatcherServiceProvider.overrideWithValue(watcherOverride),
         nativeFilePickerProvider.overrideWithValue(picker),
         desktopOpenerProvider.overrideWithValue(opener),
         processRunnerProvider.overrideWithValue(effectiveRunner),

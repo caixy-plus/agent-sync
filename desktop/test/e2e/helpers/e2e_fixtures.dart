@@ -107,7 +107,7 @@ Future<String> bindBareGitOrigin(
   return bareRemote;
 }
 
-/// Asserts all 5 agent global instruction targets and lifecycle hook targets exist.
+/// Asserts all 5 agent global instruction targets exist.
 void assertFiveAgentTargetsExist(String homeDir) {
   final instructionTargets = <String>[
     p.join(homeDir, '.gemini', 'config', 'AGENTS.md'),
@@ -125,20 +125,6 @@ void assertFiveAgentTargetsExist(String homeDir) {
     );
   }
 
-  final hookTargets = <String>[
-    p.join(homeDir, '.gemini', 'config', 'hooks.json'),
-    p.join(homeDir, '.claude', 'settings.json'),
-    p.join(homeDir, '.codex', 'hooks.json'),
-    p.join(homeDir, '.cursor', 'hooks.json'),
-    p.join(homeDir, '.config', 'opencode', 'plugins', 'agents-md-guard.js'),
-  ];
-  for (final hook in hookTargets) {
-    expect(
-      FileSystemEntity.typeSync(hook, followLinks: true),
-      isNot(FileSystemEntityType.notFound),
-      reason: 'Expected synced hook target: $hook',
-    );
-  }
 }
 
 String resolvedDirPath(String path) => Directory(path).resolveSymbolicLinksSync();

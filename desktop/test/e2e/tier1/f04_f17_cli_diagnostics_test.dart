@@ -193,7 +193,7 @@ void main() {
       await tester.runAsync(() async {
         sandbox = await IsolatedSandbox.create(prefix: 'e2e_t1_f04_05_');
         await initAndSync(sandbox, template: TemplateKind.standard);
-        for (final cli in <String>['agy', 'claude', 'opencode', 'codex']) {
+        for (final cli in <String>['agy', 'claude', 'opencode', 'codex', 'mcode']) {
           sandbox.createFakeCliBinary(cli);
         }
         before = sandbox.snapshotTree(Directory(sandbox.agentsDir));
@@ -220,6 +220,7 @@ void main() {
         (AgentKind.claude, 'Claude Code'),
         (AgentKind.opencode, 'OpenCode'),
         (AgentKind.codex, 'Codex'),
+        (AgentKind.mcode, 'MiniMax Code'),
       ];
       for (final (_, label) in pillSpecs) {
         final pill = find.descendant(
@@ -232,7 +233,7 @@ void main() {
         await pumpUntilSettled(tester);
       }
 
-      expect(runner.calls, hasLength(4));
+      expect(runner.calls, hasLength(5));
       for (var i = 0; i < pillSpecs.length; i++) {
         final (agent, _) = pillSpecs[i];
         final call = runner.calls[i];
@@ -268,7 +269,7 @@ void main() {
 
       final launcher = createSandboxCliLauncher(sandbox);
       final statuses = await launcher.probeAll();
-      expect(statuses, hasLength(5));
+      expect(statuses, hasLength(6));
       for (final st in statuses) {
         expect(st.isAvailable, isTrue, reason: '${st.command} should be found');
         expect(st.resolvedPath, expected[st.agent]);

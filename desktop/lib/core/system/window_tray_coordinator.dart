@@ -44,7 +44,7 @@ class TrayProfileItem {
 class TrayMenuSnapshot {
   const TrayMenuSnapshot({
     this.status = TrayHealthStatus.healthy,
-    this.summary = 'default-config (main) · 5 Agent 一致',
+    this.summary = 'default-config (main) · 6 Agent 一致',
     this.activeProfilePath,
     this.profiles = const <TrayProfileItem>[],
     this.diffCount = 0,

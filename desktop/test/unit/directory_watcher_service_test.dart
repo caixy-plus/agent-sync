@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:agent_sync_core/agent_sync_core.dart';
 import 'package:agent_sync_desktop/core/logs/app_log_service.dart';
 import 'package:agent_sync_desktop/core/watcher/directory_watcher_service.dart';
+import 'package:agent_sync_desktop/core/watcher/skill_directory_change.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:watcher/watcher.dart';
@@ -142,6 +143,48 @@ void main() {
       );
     });
 
+    test('a stop supersedes a pending watcher start', () async {
+      final enteredLegacyCheck = Completer<void>();
+      final legacyResult = Completer<bool>();
+      final service = DirectoryWatcherService(
+        env: env,
+        engine: engine,
+        watcherFactory: fakeWatcherFactory,
+        legacyWatcherLoaded: () {
+          enteredLegacyCheck.complete();
+          return legacyResult.future;
+        },
+      );
+      addTearDown(service.dispose);
+      final starting = service.start(agentsDir: agentsDir);
+      await enteredLegacyCheck.future;
+      await service.stop();
+      legacyResult.complete(false);
+      await starting;
+      expect(service.isRunning, isFalse);
+      expect(controllers, isEmpty);
+    });
+
+    test('the startup scan catches an auxiliary edit while SKILL.md stays unchanged', () {
+      final shared = p.join(homeDir, '.agents', 'skills');
+      final skill = p.join(shared, 'sample');
+      final main = File(p.join(skill, 'SKILL.md'))..createSync(recursive: true);
+      final script = File(p.join(skill, 'scripts', 'helper.sh'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('first');
+      final inventory = SkillDirectoryInventory({shared}, agentsDir);
+      final before = inventory.snapshotFiles(shared, DirectoryWatcherService.shouldIgnorePath);
+      final mainStat = main.statSync().modified;
+
+      script.writeAsStringSync('second version');
+
+      expect(
+        inventory.changesSince(shared, before, DirectoryWatcherService.shouldIgnorePath),
+        {skill},
+      );
+      expect(main.statSync().modified, mainStat);
+    });
+
     test('defers to the running legacy sync job and starts after it is unloaded', () async {
       var legacyLoaded = true;
       final service = DirectoryWatcherService(
@@ -236,6 +279,89 @@ void main() {
         activities.any((a) => a.kind == WatchActivityKind.skillDirectoryChanged),
         isTrue,
       );
+    });
+
+    test(
+      'batches skill installs from separate directories and ignores managed links',
+      () async {
+        final shared = p.join(homeDir, '.agents', 'skills');
+        final claude = p.join(homeDir, '.claude', 'skills');
+        final mcode = p.join(env.mcodeDataDir, 'skills');
+        Directory(mcode).createSync(recursive: true);
+        Directory(shared).createSync(recursive: true);
+        final service = DirectoryWatcherService(
+          env: env,
+          engine: engine,
+          watcherFactory: fakeWatcherFactory,
+          debounceDuration: const Duration(milliseconds: 30),
+        );
+        addTearDown(service.dispose);
+        final activities = <WatchActivity>[];
+        final sub = service.activities.listen(activities.add);
+        addTearDown(sub.cancel);
+        await service.start(agentsDir: agentsDir);
+
+        for (final (root, name) in [(shared, 'alpha'), (claude, 'beta'), (mcode, 'gamma')]) {
+          final path = p.join(root, name, 'SKILL.md');
+          File(path)
+            ..createSync(recursive: true)
+            ..writeAsStringSync('# $name');
+          controllers[root]!.add(WatchEvent(ChangeType.ADD, path));
+          controllers[root]!.add(WatchEvent(ChangeType.MODIFY, path));
+        }
+        final managed = p.join(agentsDir, 'skills', 'managed');
+        File(p.join(managed, 'SKILL.md')).createSync(recursive: true);
+        final managedLink = p.join(shared, 'managed');
+        Link(managedLink).createSync(managed);
+        controllers[shared]!.add(WatchEvent(ChangeType.ADD, managedLink));
+
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        final changes = activities
+            .where(
+              (activity) =>
+                  activity.kind == WatchActivityKind.skillDirectoryChanged,
+            )
+            .single;
+        expect(changes.path, isNull, reason: 'a batch covers multiple paths');
+        expect(
+          changes.skillChanges.map((record) => (record.name, record.kind.name)),
+          unorderedEquals([('alpha', 'added'), ('beta', 'added'), ('gamma', 'added')]),
+        );
+        expect(engine.syncCalls, 0);
+      },
+    );
+
+    test('tracks a new skill directory and reports its removal without a file event', () async {
+      final shared = p.join(homeDir, '.agents', 'skills');
+      final service = DirectoryWatcherService(
+        env: env,
+        engine: engine,
+        watcherFactory: fakeWatcherFactory,
+        debounceDuration: const Duration(milliseconds: 40),
+        skillDirectoryPollInterval: const Duration(milliseconds: 20),
+      );
+      addTearDown(service.dispose);
+      await service.start(agentsDir: agentsDir);
+      Future<WatchActivity> nextChange() => service.activities
+          .firstWhere((activity) => activity.skillChanges.isNotEmpty)
+          .timeout(const Duration(seconds: 1));
+
+      File(p.join(agentsDir, 'skills', 'same-name', 'SKILL.md')).createSync(recursive: true);
+      final path = p.join(shared, 'same-name', 'SKILL.md');
+      final installed = nextChange();
+      File(path).createSync(recursive: true);
+      final added = (await installed).skillChanges.single;
+      expect(added.kind.name, 'added');
+      expect(added.hasSameName, isTrue);
+
+      final modified = nextChange();
+      File(path).writeAsStringSync('# updated');
+      expect((await modified).skillChanges.single.kind.name, 'updated');
+
+      final uninstalled = nextChange();
+      Directory(shared).renameSync(p.join(tempRoot.path, 'uninstalled'));
+      expect((await uninstalled).skillChanges.single.kind.name, 'removed');
+      expect(engine.syncCalls, 0);
     });
 
     test('skips sync cleanly when SyncLock is held externally and tolerates stream errors', () async {

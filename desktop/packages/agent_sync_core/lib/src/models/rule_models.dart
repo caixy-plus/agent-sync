@@ -50,6 +50,7 @@ class SubagentFile {
     required this.tools,
     required this.mappedAgyTools,
     required this.mappedClaudeTools,
+    required this.mappedMcodeTools,
     required this.targets,
     required this.body,
     required this.validationErrors,
@@ -65,6 +66,10 @@ class SubagentFile {
   final List<String> tools;
   final List<String> mappedAgyTools;
   final List<String> mappedClaudeTools;
+
+  /// Canonical tool names mapped onto MiniMax Code (MCode) tool names
+  /// (lowercase snake_case, e.g. `read`, `grep`, `bash`).
+  final List<String> mappedMcodeTools;
   final List<AgentKind> targets;
   final String body;
   final List<String> validationErrors;

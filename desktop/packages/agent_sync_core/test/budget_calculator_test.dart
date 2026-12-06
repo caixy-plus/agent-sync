@@ -140,7 +140,7 @@ void main() {
       expect(rune101.passed, isTrue);
     });
 
-    test('matches hooks/agents-md-hook.sh check on macOS multi-byte and 12288/12289 boundaries', () async {
+    test('matches agent-sync check on macOS multi-byte and 12288/12289 boundaries', () async {
       if (!Platform.isMacOS) return;
 
       final tempRoot = Directory.systemTemp.createTempSync('agent_sync_budget_cli_');
@@ -152,13 +152,13 @@ void main() {
         ..parent.createSync(recursive: true);
 
       final toolDir = EnvContext.fromEnvironment().toolDir;
-      final hookScript = p.join(toolDir, 'hooks', 'agents-md-hook.sh');
+      final cli = p.join(toolDir, 'bin', 'agent-sync');
 
-      Future<bool> runHookCheck(String content) async {
+      Future<bool> runCliCheck(String content) async {
         instrFile.writeAsStringSync(content);
         final res = await Process.run(
           '/bin/bash',
-          <String>[hookScript, 'check', instrFile.path],
+          <String>[cli, 'check', instrFile.path],
           environment: <String, String>{
             'HOME': homeDir,
             'AGENTS_DIR': agentsDir,
@@ -178,7 +178,7 @@ void main() {
       };
 
       for (final entry in cases.entries) {
-        final cliPassed = await runHookCheck(entry.value);
+        final cliPassed = await runCliCheck(entry.value);
         final dartMetrics = calc.measureContent(entry.value, path: instrFile.path);
         expect(
           dartMetrics.passed,

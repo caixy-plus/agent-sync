@@ -15,6 +15,8 @@ class EnvContext {
     required this.toolDir,
     required this.appDataDir,
     required this.isIsolatedTestMode,
+    required this.mcodeDataDir,
+    this.mcodeDataDirOverride,
   });
 
   final String homeDir;
@@ -23,12 +25,25 @@ class EnvContext {
   final String appDataDir;
   final bool isIsolatedTestMode;
 
+  /// MiniMax Code (MCode) data directory holding shared user skills
+  /// (`<mcodeDataDir>/skills/<name>/SKILL.md`) and custom agents
+  /// (`<mcodeDataDir>/agents/<name>/agent.md`).
+  ///
+  /// Defaults to `<homeDir>/.minimax`. `MINIMAX_DATA_DIR` overrides it and
+  /// `MAVIS_DATA_DIR` is the compatibility fallback (`MINIMAX_DATA_DIR` wins).
+  final String mcodeDataDir;
+
+  /// Explicit `MINIMAX_DATA_DIR` / `MAVIS_DATA_DIR` override, or `null` when
+  /// the default `<homeDir>/.minimax` location applies.
+  final String? mcodeDataDirOverride;
+
   factory EnvContext.fromEnvironment({
     Map<String, String>? environment,
     String? homeDirOverride,
     String? defaultAgentsDirOverride,
     String? toolDirOverride,
     String? appDataDirOverride,
+    String? mcodeDataDirOverride,
     bool? isIsolatedTestModeOverride,
     String? currentWorkingDir,
     String? executablePath,
@@ -52,8 +67,15 @@ class EnvContext {
 
     final rawStateDir = appDataDirOverride ??
         _nonEmpty(env['AGENT_SYNC_DESKTOP_STATE_DIR']) ??
-        pathCtx.join(home, '.config', 'agent-sync-desktop');
+        pathCtx.join(home, '.config', 'agent-sync');
     final stateDir = pathCtx.normalize(rawStateDir);
+
+    final rawMcodeDataDir = mcodeDataDirOverride ??
+        _nonEmpty(env['MINIMAX_DATA_DIR']) ??
+        _nonEmpty(env['MAVIS_DATA_DIR']);
+    final mcodeDataDir = pathCtx.normalize(
+      rawMcodeDataDir ?? pathCtx.join(home, '.minimax'),
+    );
 
     final rawToolDir = toolDirOverride ??
         _nonEmpty(env['AGENT_SYNC_TOOL_DIR']) ??
@@ -76,6 +98,10 @@ class EnvContext {
       toolDir: tool,
       appDataDir: stateDir,
       isIsolatedTestMode: isolated,
+      mcodeDataDir: mcodeDataDir,
+      mcodeDataDirOverride: rawMcodeDataDir == null
+          ? null
+          : pathCtx.normalize(rawMcodeDataDir),
     );
   }
 
@@ -93,6 +119,7 @@ class EnvContext {
       'AGENT_SYNC_TOOL_DIR': toolDir,
       'AGENTS_NO_NOTIFY': '1',
       if (isIsolatedTestMode) 'AGENTS_NO_SCHEDULE_LOAD': '1',
+      if (mcodeDataDirOverride != null) 'MINIMAX_DATA_DIR': mcodeDataDir,
     };
   }
 

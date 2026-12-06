@@ -2,6 +2,7 @@ import 'package:agent_sync_core/agent_sync_core.dart';
 import 'package:flutter/material.dart';
 
 import '../../../app/theme/app_theme.dart';
+import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/budget_meter.dart';
 import '../../../shared/widgets/status_pill.dart';
 
@@ -42,13 +43,8 @@ class BudgetHealthCard extends StatelessWidget {
     final maxAllowedLineChars =
         primary?.maxAllowedLineChars ?? BudgetCalculator.defaultMaxLineChars;
 
-    return Container(
+    return AppCard(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: t.bgSurface,
-        borderRadius: BorderRadius.circular(AppMetrics.cardRadius),
-        border: Border.all(color: t.borderSubtle),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
@@ -60,7 +56,7 @@ class BudgetHealthCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: t.sans(
-                    fontSize: 13,
+                    fontSize: AppMetrics.fontLabel,
                     fontWeight: FontWeight.w600,
                     color: t.textPrimary,
                   ),
@@ -103,7 +99,7 @@ class BudgetHealthCard extends StatelessWidget {
               child: Text(
                 'Rules: ${budgetMetrics!.ruleFiles.length} 条 · ${(budgetMetrics!.rulesTotalBytes / 1024).toStringAsFixed(1)} / ${(budgetMetrics!.rulesTotalCapBytes / 1024).toStringAsFixed(1)} KB',
                 style: t.tabularMono(
-                  fontSize: 10,
+                  fontSize: AppMetrics.fontMicro,
                   color: onTapRulesTab != null ? t.accentPrimary : t.textMuted,
                 ),
               ),

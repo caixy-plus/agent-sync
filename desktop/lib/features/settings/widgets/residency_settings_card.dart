@@ -4,6 +4,7 @@ import 'package:agent_sync_core/agent_sync_core.dart';
 import 'package:flutter/material.dart';
 
 import '../../../app/theme/app_theme.dart';
+import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/app_choice_chip.dart';
 import '../../../shared/widgets/app_toggle.dart';
 
@@ -59,13 +60,7 @@ class ResidencySettingsCard extends StatelessWidget {
     final t = context.tokens;
     final terminals = _availableTerminals();
 
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: t.bgSurface,
-        borderRadius: BorderRadius.circular(AppMetrics.cardRadius),
-        border: Border.all(color: t.borderSubtle),
-      ),
+    return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -73,12 +68,12 @@ class ResidencySettingsCard extends StatelessWidget {
           Text(
             '常驻与启动行为',
             style: t.sans(
-              fontSize: 13,
+              fontSize: AppMetrics.fontLabel,
               fontWeight: FontWeight.w600,
               color: t.textPrimary,
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: AppMetrics.spaceMd),
           _ToggleSettingRow(
             title: '开机自动启动 (Login Item)',
             subtitle: isIsolatedTestMode
@@ -89,7 +84,7 @@ class ResidencySettingsCard extends StatelessWidget {
             semanticLabel: '开机自动启动',
             onChanged: onToggleLaunchAtStartup,
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppMetrics.spaceSm),
           _ToggleSettingRow(
             title: '开机时静默驻留状态栏 (--hidden)',
             subtitle: '启动时隐藏主窗口，仅在菜单栏/托盘保持运行',
@@ -97,7 +92,7 @@ class ResidencySettingsCard extends StatelessWidget {
             semanticLabel: '开机静默驻留状态栏',
             onChanged: onToggleStartHidden,
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppMetrics.spaceSm),
           _ToggleSettingRow(
             title: '关闭主窗口时最小化到托盘',
             subtitle: '拦截关闭按钮以保持文件监听与定时备份生效',
@@ -105,26 +100,26 @@ class ResidencySettingsCard extends StatelessWidget {
             semanticLabel: '关闭窗口最小化到托盘',
             onChanged: onToggleMinimizeToTray,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppMetrics.spaceMd),
           Divider(height: 1, color: t.borderSubtle),
-          const SizedBox(height: 10),
+          const SizedBox(height: AppMetrics.spaceMd),
           Wrap(
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 6,
+            spacing: AppMetrics.spaceSm,
+            runSpacing: AppMetrics.spaceXs,
             children: <Widget>[
               Text(
                 '界面主题',
                 style: t.sans(
-                  fontSize: 12,
+                  fontSize: AppMetrics.fontBody,
                   fontWeight: FontWeight.w500,
                   color: t.textPrimary,
                 ),
               ),
               Wrap(
-                spacing: 6,
-                runSpacing: 6,
+                spacing: AppMetrics.spaceXs,
+                runSpacing: AppMetrics.spaceXs,
                 children: <Widget>[
                   AppChoiceChip(
                     label: '浅色',
@@ -148,37 +143,37 @@ class ResidencySettingsCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: AppMetrics.spaceMd),
           Wrap(
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 6,
+            spacing: AppMetrics.spaceSm,
+            runSpacing: AppMetrics.spaceXs,
             children: <Widget>[
               Text(
                 '默认终端',
                 style: t.sans(
-                  fontSize: 12,
+                  fontSize: AppMetrics.fontBody,
                   fontWeight: FontWeight.w500,
                   color: t.textPrimary,
                 ),
               ),
               DropdownButtonHideUnderline(
-                child: Container(
+                child: AppCard(
+                  color: t.bgCanvas,
+                  radius: AppMetrics.controlRadius,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
                     vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: t.bgCanvas,
-                    borderRadius: BorderRadius.circular(7),
-                    border: Border.all(color: t.borderSubtle),
                   ),
                   child: DropdownButton<TerminalKind>(
                     value: settings.defaultTerminal,
                     isDense: true,
                     dropdownColor: t.bgSurface,
-                    style: t.sans(fontSize: 11.5, color: t.textPrimary),
+                    style: t.sans(
+                      fontSize: AppMetrics.fontBody,
+                      color: t.textPrimary,
+                    ),
                     items: <DropdownMenuItem<TerminalKind>>[
                       for (final kind in terminals)
                         DropdownMenuItem<TerminalKind>(
@@ -194,24 +189,24 @@ class ResidencySettingsCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: AppMetrics.spaceMd),
           Wrap(
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 6,
+            spacing: AppMetrics.spaceSm,
+            runSpacing: AppMetrics.spaceXs,
             children: <Widget>[
               Text(
                 '监听防抖间隔',
                 style: t.sans(
-                  fontSize: 12,
+                  fontSize: AppMetrics.fontBody,
                   fontWeight: FontWeight.w500,
                   color: t.textPrimary,
                 ),
               ),
               Wrap(
-                spacing: 6,
-                runSpacing: 6,
+                spacing: AppMetrics.spaceXs,
+                runSpacing: AppMetrics.spaceXs,
                 children: <Widget>[
                   for (final ms in _debounceOptions)
                     AppChoiceChip(
@@ -272,7 +267,7 @@ class _ToggleSettingRow extends StatelessWidget {
                 title,
                 softWrap: true,
                 style: t.sans(
-                  fontSize: 12,
+                  fontSize: AppMetrics.fontBody,
                   fontWeight: FontWeight.w500,
                   color: t.textPrimary,
                 ),
@@ -281,12 +276,15 @@ class _ToggleSettingRow extends StatelessWidget {
               Text(
                 subtitle,
                 softWrap: true,
-                style: t.sans(fontSize: 10.5, color: t.textMuted),
+                style: t.sans(
+                  fontSize: AppMetrics.fontCaption,
+                  color: t.textMuted,
+                ),
               ),
             ],
           ),
         ),
-        const SizedBox(width: 10),
+        const SizedBox(width: AppMetrics.spaceMd),
         AppToggle(
           value: value,
           semanticLabel: semanticLabel,

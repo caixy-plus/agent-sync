@@ -104,7 +104,7 @@ void main() {
       ];
       final expanded = iconBounds();
       for (final toggle in ['收起侧栏', '展开侧栏']) {
-        await tester.tap(find.byTooltip(toggle));
+        await tester.tap(find.byTooltip(RegExp('^$toggle')));
         await tester.pump();
         for (var frame = 0; frame < 15; frame++) {
           await tester.pump(const Duration(milliseconds: 16));
@@ -126,7 +126,7 @@ void main() {
         final page = tester.element(settings);
         final expandedWidth = tester.getSize(settings).width;
 
-        await tester.tap(find.byTooltip('收起侧栏'));
+        await tester.tap(find.byTooltip(RegExp('^收起侧栏')));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 80));
         final midTransitionWidth = tester.getSize(settings).width;
@@ -140,7 +140,7 @@ void main() {
         final semantics = tester.ensureSemantics();
         try {
           for (final tab in AppTab.values) {
-            expect(find.byTooltip(tab.label), findsOneWidget);
+            expect(find.byTooltip(RegExp('^${tab.label}')), findsOneWidget);
             final button = find.bySemanticsLabel(tab.label);
             expect(button, findsOneWidget);
             expect(
@@ -156,19 +156,19 @@ void main() {
         }
         expect(tester.element(settings), same(page));
 
-        await tester.tap(find.byTooltip('展开侧栏'));
+        await tester.tap(find.byTooltip(RegExp('^展开侧栏')));
         await tester.pumpAndSettle();
 
         expect(find.text('总览'), findsOneWidget);
         expect(tester.element(settings), same(page));
         expect(tester.getSize(settings).width, expandedWidth);
 
-        await tester.tap(find.byTooltip('收起侧栏'));
+        await tester.tap(find.byTooltip(RegExp('^收起侧栏')));
         await tester.pumpAndSettle();
-        await tester.tap(find.byTooltip('总览'));
+        await tester.tap(find.byTooltip(RegExp('^总览')));
         await tester.pumpAndSettle();
         expect(find.text('多智能体配置总览'), findsOneWidget);
-        expect(find.byTooltip('展开侧栏'), findsOneWidget);
+        expect(find.byTooltip(RegExp('^展开侧栏')), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
       variant: TargetPlatformVariant.only(TargetPlatform.macOS),

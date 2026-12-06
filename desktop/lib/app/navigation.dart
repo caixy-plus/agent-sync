@@ -37,7 +37,7 @@ class SkillsSubTabNotifier extends Notifier<int> {
   int build() => 0;
 
   void select(int index) {
-    state = index.clamp(0, 3);
+    state = index.clamp(0, 2);
   }
 }
 

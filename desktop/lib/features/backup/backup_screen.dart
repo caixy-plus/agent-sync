@@ -10,8 +10,11 @@ import '../../../app/providers/core_providers.dart';
 import '../../../app/providers/workspace_providers.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../shared/widgets/app_button.dart';
+import '../../../shared/widgets/app_snack_bar.dart';
+import '../../../shared/widgets/app_text_field.dart';
 import '../../../shared/widgets/confirm_dialog.dart';
 import '../../../shared/widgets/error_banner.dart';
+import '../../../shared/widgets/page_header.dart';
 import '../../../shared/widgets/status_pill.dart';
 import 'backup_controller.dart';
 import 'widgets/git_backup_card.dart';
@@ -117,12 +120,7 @@ class BackupScreen extends ConsumerWidget {
     );
     if (!context.mounted) return;
     if (ok) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(
-          content: Text('已导入配置套「${selection.profileName}」'),
-          duration: const Duration(seconds: 2),
-        ),
-      );
+      showAppSnackBar(context, '已导入配置套「${selection.profileName}」');
     }
   }
 
@@ -134,12 +132,31 @@ class BackupScreen extends ConsumerWidget {
     final scheduleState =
         workspace.backupSchedule ?? ref.read(backupSchedulerProvider).currentState;
 
+    final inspection = backupState.inspection;
+    final (HealthSeverity severity, String severityLabel) =
+        backupState.isDiverged
+            ? (HealthSeverity.error, '远端分支已分叉')
+            : (inspection == null || !inspection.isGitRepo)
+                ? (HealthSeverity.warning, '未绑定 Git')
+                : !inspection.hasOriginRemote
+                    ? (HealthSeverity.warning, '仅本地 Git')
+                    : inspection.detachedHead
+                        ? (HealthSeverity.warning, 'HEAD 游离')
+                        : (HealthSeverity.healthy, 'Git origin 已连接');
+
     return SingleChildScrollView(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          _BackupHeader(backupState: backupState),
-          const SizedBox(height: 14),
+          PageHeader(
+            title: 'Git 备份、定时调度与本地导出',
+            subtitle:
+                'Git 云端备份可选；即使无 Git 也可随时打包导出与导入完整配置',
+            actions: <Widget>[
+              StatusPill(severity: severity, label: severityLabel),
+            ],
+          ),
+          const SizedBox(height: AppMetrics.spaceLg),
           if (backupState.isDiverged) ...<Widget>[
             ErrorBanner(
               title: 'Git 远端分支已分叉 — 已安全中止推送',
@@ -150,7 +167,7 @@ class BackupScreen extends ConsumerWidget {
               onRetry: () =>
                   unawaited(ctrl.refreshPreview(fetchRemote: true)),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppMetrics.spaceMd),
           ],
           if (backupState.errorMessage != null) ...<Widget>[
             ErrorBanner(
@@ -160,7 +177,7 @@ class BackupScreen extends ConsumerWidget {
               isWarning: backupState.lockBusy,
               onDismiss: ctrl.clearError,
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppMetrics.spaceMd),
           ],
           LayoutBuilder(
             builder: (BuildContext ctx, BoxConstraints constraints) {
@@ -187,7 +204,7 @@ class BackupScreen extends ConsumerWidget {
                     onOpenProfilesForBranch: () =>
                         ref.read(navigationProvider.notifier).goTo(AppTab.profiles),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: AppMetrics.spaceMd),
                   ScheduledBackupCard(
                     scheduleState: scheduleState,
                     isRunningNow: backupState.isRunningSchedule,
@@ -216,7 +233,7 @@ class BackupScreen extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
                     Expanded(child: leftColumn),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: AppMetrics.spaceMd),
                     SizedBox(width: 280, child: rightColumn),
                   ],
                 );
@@ -225,7 +242,7 @@ class BackupScreen extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
                   leftColumn,
-                  const SizedBox(height: 12),
+                  const SizedBox(height: AppMetrics.spaceMd),
                   rightColumn,
                 ],
               );
@@ -233,71 +250,6 @@ class BackupScreen extends ConsumerWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _BackupHeader extends StatelessWidget {
-  const _BackupHeader({required this.backupState});
-
-  final BackupPageState backupState;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final inspection = backupState.inspection;
-    final (HealthSeverity sev, String label) = backupState.isDiverged
-        ? (HealthSeverity.error, '远端分支已分叉')
-        : (inspection == null || !inspection.isGitRepo)
-            ? (HealthSeverity.warning, '未绑定 Git')
-            : !inspection.hasOriginRemote
-                ? (HealthSeverity.warning, '仅本地 Git')
-                : inspection.detachedHead
-                    ? (HealthSeverity.warning, 'HEAD 游离')
-                    : (HealthSeverity.healthy, 'Git origin 已连接');
-
-    final titleCol = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Text(
-          'Git 备份、定时调度与本地导出',
-          style: t.sans(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: t.textPrimary,
-          ),
-        ),
-        const SizedBox(height: 3),
-        Text(
-          'Git 云端备份可选；即使无 Git 也可随时打包导出与导入完整配置',
-          style: t.sans(fontSize: 12, color: t.textSecondary),
-        ),
-      ],
-    );
-
-    final pill = StatusPill(severity: sev, label: label);
-
-    return LayoutBuilder(
-      builder: (BuildContext ctx, BoxConstraints constraints) {
-        if (constraints.maxWidth >= 560) {
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Expanded(child: titleCol),
-              const SizedBox(width: 12),
-              pill,
-            ],
-          );
-        }
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            titleCol,
-            const SizedBox(height: 8),
-            pill,
-          ],
-        );
-      },
     );
   }
 }
@@ -336,32 +288,17 @@ class _SavePathDialogState extends State<_SavePathDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final t = context.tokens;
     return ModalDialogShell(
       title: widget.title,
       maxWidth: 440,
-      body: TextField(
+      body: AppTextField(
         controller: _ctrl,
-        style: t.tabularMono(fontSize: 12, color: t.textPrimary),
-        decoration: InputDecoration(
-          labelText: widget.labelText,
-          labelStyle: t.sans(fontSize: 11, color: t.textSecondary),
-          filled: true,
-          fillColor: t.bgCanvas,
-          isDense: true,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 10,
-            vertical: 9,
-          ),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(7),
-            borderSide: BorderSide(color: t.borderSubtle),
-          ),
-        ),
+        labelText: widget.labelText,
+        mono: true,
       ),
       footer: Wrap(
         alignment: WrapAlignment.end,
-        spacing: 8,
+        spacing: AppMetrics.spaceSm,
         children: <Widget>[
           AppButton.secondary(
             label: '取消',

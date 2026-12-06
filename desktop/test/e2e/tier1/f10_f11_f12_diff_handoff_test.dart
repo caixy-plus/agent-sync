@@ -26,7 +26,7 @@ void main() {
       final engine = await initAndSync(sandbox, template: TemplateKind.standard);
       const parser = AgentTargetParser();
       final targetDirs = parser.allSkillTargetDirs(sandbox.envContext);
-      expect(targetDirs.length, 7);
+      expect(targetDirs.length, 8);
       expect(
         targetDirs,
         equals(<String>[
@@ -37,6 +37,7 @@ void main() {
           p.join(sandbox.homeDir, '.cursor', 'skills'),
           p.join(sandbox.homeDir, '.config', 'opencode', 'skills'),
           p.join(sandbox.homeDir, '.gemini', 'antigravity-cli', 'skills'),
+          p.join(sandbox.homeDir, '.minimax', 'skills'),
         ]),
       );
 
@@ -194,7 +195,7 @@ void main() {
           env: sandbox.envContext,
           agentsDir: sandbox.agentsDir,
         );
-        expect(statuses.length, 5);
+        expect(statuses.length, 6);
 
         final overview = await const DiffInspectionService().inspect(
           env: sandbox.envContext,
@@ -420,32 +421,6 @@ void main() {
       expect(sandbox.snapshotTree(Directory(sandbox.homeDir)), equals(beforeHome));
     });
 
-    test('E2E-T1-F11-05: AgentTargetParser detects OpenCode plugin drift read-only', () async {
-      final sandbox = await IsolatedSandbox.create(prefix: 'e2e_t1_f11_05_');
-      addTearDown(sandbox.verifyHostUntouchedAndDispose);
-
-      await initAndSync(sandbox, template: TemplateKind.standard);
-      final pluginPath = p.join(
-        sandbox.homeDir,
-        '.config',
-        'opencode',
-        'plugins',
-        'agents-md-guard.js',
-      );
-      await Link(pluginPath).delete();
-      await File(pluginPath).writeAsString('// tampered plugin\n');
-
-      final beforeHome = sandbox.snapshotTree(Directory(sandbox.homeDir));
-
-      final status = const AgentTargetParser().inspectAgent(
-        AgentKind.opencode,
-        env: sandbox.envContext,
-        agentsDir: sandbox.agentsDir,
-      );
-      expect(status.hookStatus.registered, isFalse);
-      expect(status.health, HealthSeverity.warning);
-      expect(sandbox.snapshotTree(Directory(sandbox.homeDir)), equals(beforeHome));
-    });
   });
 
   group('Tier 1 — F12: Handoff Prompt Builder & AI Delegation', () {
@@ -648,7 +623,7 @@ void main() {
 
       expect(find.byType(DiffScreen), findsOneWidget);
       expect(find.text('技能探测与跨智能体 Diff 检查'), findsOneWidget);
-      expect(find.text('5 个智能体配置完全一致'), findsOneWidget);
+      expect(find.text('6 个智能体配置完全一致'), findsOneWidget);
       expect(find.text('复制提示词'), findsWidgets);
       expect(find.textContaining(sandbox.agentsDir), findsWidgets);
 

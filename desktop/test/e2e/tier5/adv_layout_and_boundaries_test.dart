@@ -22,7 +22,7 @@ import '../helpers/isolated_sandbox.dart';
 void main() {
   group('Tier 5 Adversarial — Accessibility Layout & Parser/Lock Boundaries', () {
     testWidgets(
-      'E2E-T5-ADV-07: 840x560 @ 2.0x textScale sweep across Light & Dark themes renders Onboarding, all 6 tabs, all 4 Skills subtabs (dirty + SyncLockBusy), and 5 modals with zero overflows',
+      'E2E-T5-ADV-07: 840x560 @ 2.0x textScale sweep across Light & Dark themes renders Onboarding, all 6 tabs, all 3 Skills subtabs (dirty + SyncLockBusy), and 5 modals with zero overflows',
       (WidgetTester tester) async {
         // 1. Uninitialized OnboardingScreen at 840x560 @ 2.0x (Light + Dark)
         for (final ThemeMode themeMode in const <ThemeMode>[
@@ -91,7 +91,7 @@ void main() {
             );
 
             if (tab == AppTab.skills) {
-              for (var sub = 0; sub < 4; sub++) {
+              for (var sub = 0; sub < 3; sub++) {
                 handle.container.read(skillsSubTabProvider.notifier).select(sub);
                 await pumpUntilSettled(tester);
                 expect(

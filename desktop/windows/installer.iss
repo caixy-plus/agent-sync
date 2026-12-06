@@ -3,9 +3,9 @@
 
 [Setup]
 AppId=com.agentsync.agentSyncDesktop
-AppName=Agent Sync Desktop
+AppName=Agent Sync
 AppVersion={#GetVersionNumbersString(AddBackslash(BundleDir) + AppExe)}
-DefaultDirName={localappdata}\Programs\Agent Sync Desktop
+DefaultDirName={localappdata}\Programs\Agent Sync
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 OutputDir=..\build\installers
@@ -18,5 +18,8 @@ SolidCompression=yes
 Source: "{#BundleDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#CrtDir}\*.dll"; DestDir: "{app}"; Flags: ignoreversion
 
+[InstallDelete]
+Type: files; Name: "{userprograms}\Agent Sync Desktop.lnk"
+
 [Icons]
-Name: "{userprograms}\Agent Sync Desktop"; Filename: "{app}\{#AppExe}"
+Name: "{userprograms}\Agent Sync"; Filename: "{app}\{#AppExe}"

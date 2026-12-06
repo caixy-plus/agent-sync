@@ -1,9 +1,10 @@
 import 'package:agent_sync_core/agent_sync_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path/path.dart' as p;
 
 import '../../app/providers/core_providers.dart';
 import '../../app/providers/workspace_providers.dart';
+
+export '../../shared/services/home_path_display.dart';
 
 class DiffPageState {
   const DiffPageState({
@@ -250,13 +251,3 @@ class DiffController extends Notifier<DiffPageState> {
 final diffControllerProvider = NotifierProvider<DiffController, DiffPageState>(
   DiffController.new,
 );
-
-/// Abbreviates [homeDir] prefix to `~` purely for visual display while callers
-/// still copy the unredacted absolute path on clipboard actions.
-String abbreviateHomePath(String rawPath, String homeDir) {
-  if (rawPath.trim().isEmpty || homeDir.trim().isEmpty) return rawPath;
-  if (p.equals(rawPath, homeDir)) return '~';
-  if (!p.isWithin(homeDir, rawPath)) return rawPath;
-  final relativePath = p.relative(rawPath, from: homeDir);
-  return '~/${p.split(relativePath).join('/')}';
-}

@@ -2,6 +2,7 @@ import 'package:agent_sync_core/agent_sync_core.dart';
 import 'package:flutter/material.dart';
 
 import '../../../app/theme/app_theme.dart';
+import '../../../shared/widgets/app_card.dart';
 
 /// Quick launcher bar (`Qmyyb`) for `AGY`, `Claude Code`, `OpenCode`, `Codex`
 /// launching in `cwd = activeProfile.path`.
@@ -22,6 +23,7 @@ class CliQuickLauncherBar extends StatelessWidget {
     AgentKind.claude,
     AgentKind.opencode,
     AgentKind.codex,
+    AgentKind.mcode,
   ];
 
   @override
@@ -31,14 +33,8 @@ class CliQuickLauncherBar extends StatelessWidget {
       for (final s in cliStatuses) s.agent: s,
     };
 
-    return Container(
-      width: double.infinity,
+    return AppCard(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: t.bgSurface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: t.borderSubtle),
-      ),
       child: LayoutBuilder(
         builder: (BuildContext ctx, BoxConstraints constraints) {
           final titleRow = Row(
@@ -52,7 +48,7 @@ class CliQuickLauncherBar extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: t.sans(
-                    fontSize: 12,
+                    fontSize: AppMetrics.fontBody,
                     fontWeight: FontWeight.w600,
                     color: t.textPrimary,
                   ),
@@ -81,22 +77,12 @@ class CliQuickLauncherBar extends StatelessWidget {
             ],
           );
 
-          if (constraints.maxWidth >= 600) {
-            return Row(
-              children: <Widget>[
-                Expanded(child: titleRow),
-                const SizedBox(width: 12),
-                pills,
-              ],
-            );
-          }
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              titleRow,
-              const SizedBox(height: 8),
-              pills,
-            ],
+          return Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 8,
+            children: [titleRow, pills],
           );
         },
       ),
@@ -132,6 +118,7 @@ class _CliPillButtonState extends State<_CliPillButton> {
       AgentKind.opencode => 'OpenCode',
       AgentKind.codex => 'Codex',
       AgentKind.cursor => 'Cursor',
+      AgentKind.mcode => 'MiniMax Code',
     };
     final tooltip = available
         ? '在当前配置目录打开 $label (${widget.status?.resolvedPath ?? widget.agent.cliCommand})'
@@ -145,13 +132,13 @@ class _CliPillButtonState extends State<_CliPillButton> {
         onExit: (_) => setState(() => _hovered = false),
         child: InkWell(
           onTap: widget.onTap,
-          borderRadius: BorderRadius.circular(7),
+          borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 110),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             decoration: BoxDecoration(
               color: _hovered ? t.bgMuted : t.bgCanvas,
-              borderRadius: BorderRadius.circular(7),
+              borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
               border: Border.all(color: t.borderSubtle),
             ),
             child: Row(
@@ -169,7 +156,7 @@ class _CliPillButtonState extends State<_CliPillButton> {
                 Text(
                   label,
                   style: t.sans(
-                    fontSize: 11,
+                    fontSize: AppMetrics.fontCaption,
                     fontWeight: FontWeight.w500,
                     color: available ? t.textPrimary : t.textSecondary,
                   ),

@@ -4,7 +4,9 @@ import 'package:flutter/services.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../../shared/widgets/app_button.dart';
+import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/app_choice_chip.dart';
+import '../../../shared/widgets/app_snack_bar.dart';
 
 /// AI handoff prompt builder and one-click CLI delegation card matching `.pen`
 /// `04` `klqwy`. Remains accessible even in `04b` clean state so 3D budget
@@ -46,6 +48,7 @@ class AiHandoffCard extends StatefulWidget {
     AgentKind.claude,
     AgentKind.opencode,
     AgentKind.codex,
+    AgentKind.mcode,
   ];
 
   @override
@@ -91,14 +94,9 @@ class _AiHandoffCardState extends State<AiHandoffCard> {
       for (final s in widget.cliStatuses) s.agent: s,
     };
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: t.accentTint,
-        borderRadius: BorderRadius.circular(AppMetrics.cardRadius),
-        border: Border.all(color: t.accentPrimary),
-      ),
+    return AppCard(
+      color: t.accentTint,
+      borderColor: t.accentPrimary,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -118,7 +116,7 @@ class _AiHandoffCardState extends State<AiHandoffCard> {
                     child: Text(
                       '一键转交智能体处理（精简提示词 · 拒绝无效追问）',
                       style: t.sans(
-                        fontSize: 13,
+                        fontSize: AppMetrics.fontLabel,
                         fontWeight: FontWeight.w600,
                         color: t.textPrimary,
                       ),
@@ -139,16 +137,12 @@ class _AiHandoffCardState extends State<AiHandoffCard> {
                         final available =
                             statusByAgent[agent]?.isAvailable ?? false;
                         if (!available) {
-                          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                '未检测到 ${agent.cliCommand} CLI，请先在「设置与日志」配置路径',
-                              ),
-                              action: SnackBarAction(
-                                label: '去配置',
-                                onPressed: widget.onConfigureMissingCli,
-                              ),
-                            ),
+                          showAppSnackBar(
+                            context,
+                            '未检测到 ${agent.cliCommand} CLI，请先在「设置与日志」配置路径',
+                            actionLabel: '去配置',
+                            onAction: widget.onConfigureMissingCli,
+                            duration: const Duration(seconds: 4),
                           );
                           return;
                         }
@@ -168,7 +162,7 @@ class _AiHandoffCardState extends State<AiHandoffCard> {
               Text(
                 '预设任务:',
                 style: t.sans(
-                  fontSize: 11,
+                  fontSize: AppMetrics.fontCaption,
                   fontWeight: FontWeight.w600,
                   color: t.textSecondary,
                 ),
@@ -185,25 +179,18 @@ class _AiHandoffCardState extends State<AiHandoffCard> {
           TextField(
             controller: _noteController,
             onChanged: widget.onCustomNoteChanged,
-            style: t.sans(fontSize: 11.5, color: t.textPrimary),
+            style: t.sans(
+              fontSize: AppMetrics.fontBody,
+              color: t.textPrimary,
+            ),
             decoration: InputDecoration(
               hintText: '补充给智能体的附加说明（可选，例如保留某段本地配置）...',
-              hintStyle: t.sans(fontSize: 11, color: t.textMuted),
-              isDense: true,
+              hintStyle: t.sans(
+                fontSize: AppMetrics.fontCaption,
+                color: t.textMuted,
+              ),
               filled: true,
               fillColor: t.bgSurface,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 10,
-                vertical: 8,
-              ),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
-                borderSide: BorderSide(color: t.borderSubtle),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
-                borderSide: BorderSide(color: t.borderSubtle),
-              ),
             ),
           ),
           const SizedBox(height: 8),
@@ -213,7 +200,7 @@ class _AiHandoffCardState extends State<AiHandoffCard> {
             minLines: 4,
             maxLines: 7,
             style: t.tabularMono(
-              fontSize: 11,
+              fontSize: AppMetrics.fontCaption,
               color: t.textPrimary,
               height: 1.45,
             ),
@@ -221,14 +208,6 @@ class _AiHandoffCardState extends State<AiHandoffCard> {
               filled: true,
               fillColor: t.bgSurface,
               contentPadding: const EdgeInsets.all(10),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
-                borderSide: BorderSide(color: t.borderSubtle),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
-                borderSide: BorderSide(color: t.borderSubtle),
-              ),
             ),
           ),
           const SizedBox(height: 8),
@@ -242,7 +221,10 @@ class _AiHandoffCardState extends State<AiHandoffCard> {
                 widget.defaultTerminal == TerminalKind.warp
                     ? 'Warp 终端会自动将提示词写入剪贴板，启动后可直接粘贴'
                     : '启动 CLI 时将以当前配置目录作为 cwd，并可随时编辑上方提示词',
-                style: t.sans(fontSize: 10.5, color: t.textSecondary),
+                style: t.sans(
+                  fontSize: AppMetrics.fontCaption,
+                  color: t.textSecondary,
+                ),
               ),
               Wrap(
                 spacing: 8,
@@ -263,12 +245,7 @@ class _AiHandoffCardState extends State<AiHandoffCard> {
                       Clipboard.setData(
                         ClipboardData(text: _promptController.text),
                       );
-                      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                        const SnackBar(
-                          content: Text('已复制转交提示词到剪贴板'),
-                          duration: Duration(seconds: 2),
-                        ),
-                      );
+                      showAppSnackBar(context, '已复制转交提示词到剪贴板');
                     },
                   ),
                 ],
@@ -312,12 +289,14 @@ class _HandoffCliButton extends StatelessWidget {
           : '未检测到 ${agent.cliCommand}（点击跳转配置）',
       child: InkWell(
         onTap: isLaunching ? null : onPressed,
-        borderRadius: BorderRadius.circular(7),
+        hoverColor: t.bgMuted,
+        focusColor: t.accentTint,
+        borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
           decoration: BoxDecoration(
             color: t.bgSurface,
-            borderRadius: BorderRadius.circular(7),
+            borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
             border: Border.all(color: t.borderSubtle),
           ),
           child: Row(
@@ -345,7 +324,7 @@ class _HandoffCliButton extends StatelessWidget {
               Text(
                 agent.displayName,
                 style: t.sans(
-                  fontSize: 11,
+                  fontSize: AppMetrics.fontCaption,
                   fontWeight: FontWeight.w600,
                   color: available ? t.textPrimary : t.textSecondary,
                 ),

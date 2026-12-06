@@ -6,10 +6,10 @@ import 'package:path/path.dart' as p;
 import 'package:watcher/watcher.dart';
 
 import '../logs/app_log_service.dart';
+import 'skill_directory_change.dart';
 
-typedef WatcherEventStreamFactory = Stream<WatchEvent> Function(
-  String directoryPath,
-);
+typedef WatcherEventStreamFactory =
+    Stream<WatchEvent> Function(String directoryPath);
 
 enum WatchActivityKind {
   started,
@@ -28,20 +28,21 @@ class WatchActivity {
     required this.timestamp,
     this.path,
     this.message,
+    this.skillChanges = const [],
   });
 
   final WatchActivityKind kind;
   final DateTime timestamp;
   final String? path;
   final String? message;
+  final List<SkillDirectoryChange> skillChanges;
 }
 
 /// Watches `<agentsDir>` and agent target rule/skill/plugin directories using
 /// `package:watcher`, with 500ms debounce, 1s post-sync cooldown, ignore filters,
 /// and [SyncLock] coordination.
 ///
-/// Never invokes `--adopt` when target skill directories change; instead emits
-/// [WatchActivityKind.skillDirectoryChanged] notifications for read-only review.
+/// Reports changes to local skills for review without modifying their files.
 class DirectoryWatcherService {
   DirectoryWatcherService({
     required this.env,
@@ -51,31 +52,34 @@ class DirectoryWatcherService {
     WatcherEventStreamFactory? watcherFactory,
     Duration debounceDuration = const Duration(milliseconds: 500),
     this.cooldownDuration = const Duration(seconds: 1),
+    this.skillDirectoryPollInterval = const Duration(seconds: 2),
     DateTime Function()? now,
     SyncLock Function(String agentsDir)? lockFactory,
-  })  : _watcherFactory =
-            watcherFactory ?? ((String dir) => DirectoryWatcher(dir).events),
-        _debounceDuration = debounceDuration,
-        _now = now ?? DateTime.now,
-        _lockFactory = lockFactory ??
-            ((String dir) => SyncLock(
-                  agentsDir: dir,
-                  maxAttempts: 1,
-                  retryDelay: Duration.zero,
-                ));
+  }) : _watcherFactory = watcherFactory,
+       _debounceDuration = debounceDuration,
+       _now = now ?? DateTime.now,
+       _lockFactory =
+           lockFactory ??
+           ((String dir) => SyncLock(
+             agentsDir: dir,
+             maxAttempts: 1,
+             retryDelay: Duration.zero,
+           ));
 
   final EnvContext env;
   final AgentSyncEngine engine;
   final AppLogService? logService;
   final Future<bool> Function()? legacyWatcherLoaded;
-  final WatcherEventStreamFactory _watcherFactory;
+  final WatcherEventStreamFactory? _watcherFactory;
   Duration _debounceDuration;
   final Duration cooldownDuration;
+  final Duration skillDirectoryPollInterval;
   final DateTime Function() _now;
   final SyncLock Function(String agentsDir) _lockFactory;
 
   final List<StreamSubscription<WatchEvent>> _subscriptions =
       <StreamSubscription<WatchEvent>>[];
+  final Map<String, StreamSubscription<WatchEvent>> _skillSubscriptions = {};
   final StreamController<WatchActivity> _activityController =
       StreamController<WatchActivity>.broadcast();
 
@@ -85,10 +89,14 @@ class DirectoryWatcherService {
   bool _isRunning = false;
   bool _isSyncing = false;
   bool _disposed = false;
+  int _watchGeneration = 0;
   Future<void>? _activeSyncFuture;
   CancellationToken? _activeSyncCancelToken;
   DateTime? _cooldownUntil;
-  DateTime? _lastSkillNotifyAt;
+  SkillDirectoryInventory? _skillInventory;
+  final Set<String> _pendingSkillPaths = {};
+  Timer? _skillBatchTimer;
+  Timer? _skillDirectoryTimer;
 
   String? get activeAgentsDir => _agentsDir;
   Duration get debounceDuration => _debounceDuration;
@@ -109,8 +117,7 @@ class DirectoryWatcherService {
     }
   }
 
-  /// Returns `true` for internal/ephemeral paths matching
-  /// `hooks/agents-md-hook.sh:371` (`is_sync_trigger_path`).
+  /// Returns `true` for internal and ephemeral paths.
   static bool shouldIgnorePath(String path) {
     final segments = p.split(path);
     for (final seg in segments) {
@@ -133,68 +140,46 @@ class DirectoryWatcherService {
 
   Future<void> start({required String agentsDir}) async {
     if (_disposed) return;
-    await stop();
+    final generation = ++_watchGeneration;
+    await _stop();
+    if (_disposed || generation != _watchGeneration) return;
 
-    if (await legacyWatcherLoaded?.call() == true) {
+    final legacyLoaded = await legacyWatcherLoaded?.call() == true;
+    if (_disposed || generation != _watchGeneration) return;
+    if (legacyLoaded) {
       _log(LogLevel.info, LogCategory.watch, '旧版后台任务正在监听，已暂停桌面端自动同步');
       return;
     }
-    if (_disposed) return;
     final normalized = p.normalize(agentsDir);
     _agentsDir = normalized;
 
-    final skillTargetDirs = _skillTargetDirs()
-        .map(p.normalize)
-        .toSet();
+    final skillTargetDirs = const AgentTargetParser().allSkillTargetDirs(env).map(p.normalize).toSet();
+    final inventory = SkillDirectoryInventory(skillTargetDirs, normalized);
+    _skillInventory = inventory;
     final watchDirs = <String>{
       normalized,
       p.join(env.homeDir, '.gemini', 'config', 'rules'),
       p.join(env.homeDir, '.claude', 'rules'),
       p.join(env.homeDir, '.cursor', 'rules'),
       p.join(env.homeDir, '.config', 'opencode', 'plugins'),
-      ...skillTargetDirs,
     };
 
     for (final dirPath in watchDirs) {
-      if (!Directory(dirPath).existsSync()) {
-        continue;
-      }
-      final isSkillTarget = skillTargetDirs.contains(p.normalize(dirPath));
-      try {
-        final sub = _watcherFactory(dirPath).listen(
-          (WatchEvent event) => _handleWatchEvent(
-            event,
-            isSkillTargetDir: isSkillTarget,
-          ),
-          onError: (Object err, StackTrace st) {
-            _log(
-              LogLevel.warn,
-              LogCategory.watch,
-              'Watcher error on $dirPath: $err',
-            );
-            _emit(
-              WatchActivityKind.error,
-              path: dirPath,
-              message: err.toString(),
-            );
-          },
-          cancelOnError: false,
-        );
-        _subscriptions.add(sub);
-      } on FileSystemException catch (err) {
-        _log(
-          LogLevel.warn,
-          LogCategory.watch,
-          'Skipped unreadable watch dir $dirPath: ${err.message}',
-        );
-      }
+      if (!Directory(dirPath).existsSync()) continue;
+      final sub = _listenToDirectory(dirPath, _handleWatchEvent);
+      if (sub != null) _subscriptions.add(sub);
     }
 
     _isRunning = true;
+    _refreshSkillDirectories(inventory, initial: true);
+    _skillDirectoryTimer = Timer.periodic(
+      skillDirectoryPollInterval,
+      (_) => _refreshSkillDirectories(inventory),
+    );
     _log(
       LogLevel.info,
       LogCategory.watch,
-      'Started watching $normalized (${_subscriptions.length} directories)',
+      'Started watching $normalized (${_subscriptions.length + _skillSubscriptions.length} directories)',
     );
     _emit(WatchActivityKind.started, path: normalized);
   }
@@ -204,59 +189,217 @@ class DirectoryWatcherService {
     await start(agentsDir: newAgentsDir);
   }
 
-  Future<void> stop() async {
+  Future<void> stop() {
+    _watchGeneration++;
+    return _stop();
+  }
+
+  Future<void> _stop() async {
     _debounceTimer?.cancel();
     _debounceTimer = null;
     _pendingTriggerPath = null;
+    _skillBatchTimer?.cancel();
+    _skillDirectoryTimer?.cancel();
+    _flushSkillChanges();
+    _skillInventory = null;
     final wasRunning = _isRunning;
     _isRunning = false;
-    for (final sub in _subscriptions) {
-      await sub.cancel();
-    }
+    final subscriptions = [..._subscriptions, ..._skillSubscriptions.values];
     _subscriptions.clear();
+    _skillSubscriptions.clear();
     _activeSyncCancelToken?.cancel();
     final inFlight = _activeSyncFuture;
-    if (inFlight != null) {
-      await inFlight;
-    }
     if (wasRunning) {
       _log(LogLevel.info, LogCategory.watch, 'Stopped directory watcher');
       _emit(WatchActivityKind.stopped, path: _agentsDir);
     }
+    for (final sub in subscriptions) {
+      await sub.cancel();
+    }
+    if (inFlight != null) {
+      await inFlight;
+    }
   }
 
   Future<void> dispose() async {
+    _flushSkillChanges();
     _disposed = true;
     await stop();
     await _activityController.close();
   }
 
-  void _handleWatchEvent(
-    WatchEvent event, {
-    required bool isSkillTargetDir,
+  StreamSubscription<WatchEvent>? _listenToDirectory(
+    String path,
+    void Function(WatchEvent) onEvent, {
+    Stream<WatchEvent>? events,
+    void Function()? onDone,
   }) {
+    final generation = _watchGeneration;
+    try {
+      final stream =
+          events ??
+          _watcherFactory?.call(path) ??
+          DirectoryWatcher(path).events;
+      return stream.listen(
+        (event) {
+          if (generation == _watchGeneration) onEvent(event);
+        },
+        onDone: onDone,
+        onError: (Object err, StackTrace st) {
+          if (generation != _watchGeneration) return;
+          _log(
+            LogLevel.warn,
+            LogCategory.watch,
+            'Watcher error on $path: $err',
+          );
+          _emit(WatchActivityKind.error, path: path, message: err.toString());
+        },
+      );
+    } on FileSystemException catch (err) {
+      _log(
+        LogLevel.warn,
+        LogCategory.watch,
+        'Cannot watch $path: ${err.message}',
+      );
+      return null;
+    }
+  }
+
+  void _refreshSkillDirectories(
+    SkillDirectoryInventory inventory, {
+    bool initial = false,
+  }) {
+    for (final root in inventory.roots) {
+      try {
+        final exists = SkillDirectoryInventory.isRealDirectory(root);
+        if (!exists) {
+          final sub = _skillSubscriptions.remove(root);
+          if (sub != null) unawaited(sub.cancel());
+        } else if (!_skillSubscriptions.containsKey(root)) {
+          _attachSkillWatcher(root, inventory);
+        }
+        final changed = inventory.poll(root, exists: exists, initial: initial);
+        _queueSkillPaths(changed.difference(_pendingSkillPaths));
+      } on FileSystemException catch (err) {
+        _log(
+          LogLevel.warn,
+          LogCategory.watch,
+          'Cannot scan $root: ${err.message}',
+        );
+      }
+    }
+  }
+
+  void _attachSkillWatcher(String root, SkillDirectoryInventory inventory) {
+    final watcher = _watcherFactory == null ? DirectoryWatcher(root) : null;
+    Map<String, SkillFileStamps>? before;
+    if (watcher != null) {
+      try {
+        before = inventory.snapshotFiles(root, shouldIgnorePath);
+      } on FileSystemException catch (err) {
+        _log(
+          LogLevel.warn,
+          LogCategory.watch,
+          'Cannot snapshot $root: ${err.message}',
+        );
+      }
+    }
+    late final StreamSubscription<WatchEvent>? sub;
+    sub = _listenToDirectory(
+      root,
+      (event) => _handleSkillEvent(root, event),
+      events: watcher?.events,
+      onDone: () {
+        if (identical(_skillSubscriptions[root], sub)) {
+          _skillSubscriptions.remove(root);
+        }
+      },
+    );
+    if (sub == null) return;
+    _skillSubscriptions[root] = sub;
+    if (watcher != null && before != null) {
+      unawaited(
+        _reconcileWatcherStartup(root, inventory, watcher, sub, before),
+      );
+    }
+  }
+
+  Future<void> _reconcileWatcherStartup(
+    String root,
+    SkillDirectoryInventory inventory,
+    DirectoryWatcher watcher,
+    StreamSubscription<WatchEvent> sub,
+    Map<String, SkillFileStamps> before,
+  ) async {
+    // Native watchers can drop events while building their initial file index.
+    await watcher.ready;
+    if (!identical(_skillSubscriptions[root], sub) ||
+        !identical(_skillInventory, inventory)) {
+      return;
+    }
+    try {
+      final changed = inventory.changesSince(root, before, shouldIgnorePath);
+      _queueSkillPaths(changed.difference(_pendingSkillPaths));
+    } on FileSystemException catch (err) {
+      _log(
+        LogLevel.warn,
+        LogCategory.watch,
+        'Cannot reconcile $root: ${err.message}',
+      );
+    }
+  }
+
+  void _handleSkillEvent(String root, WatchEvent event) {
+    if (_disposed || !_isRunning || shouldIgnorePath(event.path)) return;
+    final path = p.normalize(event.path);
+    if (!p.isWithin(root, path)) return;
+    final name = p.split(p.relative(path, from: root)).first;
+    if (name.startsWith('.')) return;
+    _queueSkillPaths([p.join(root, name)]);
+  }
+
+  void _queueSkillPaths(Iterable<String> paths) {
+    if (paths.isEmpty) return;
+    _pendingSkillPaths.addAll(paths);
+    _skillBatchTimer?.cancel();
+    _skillBatchTimer = Timer(_debounceDuration, _flushSkillChanges);
+  }
+
+  void _flushSkillChanges() {
+    if (_pendingSkillPaths.isEmpty) return;
+    final paths = Set<String>.of(_pendingSkillPaths);
+    _pendingSkillPaths.clear();
+    try {
+      final changes =
+          _skillInventory?.reconcile(paths) ?? const <SkillDirectoryChange>[];
+      if (changes.isNotEmpty) {
+        _log(
+          LogLevel.info,
+          LogCategory.watch,
+          'Detected ${changes.length} local skill changes',
+        );
+      }
+      _emit(
+        WatchActivityKind.skillDirectoryChanged,
+        path: paths.length == 1 ? paths.single : null,
+        skillChanges: changes,
+      );
+    } on FileSystemException catch (err) {
+      _log(
+        LogLevel.warn,
+        LogCategory.watch,
+        'Cannot inspect skill changes: ${err.message}',
+      );
+    }
+  }
+
+  void _handleWatchEvent(WatchEvent event) {
     if (_disposed || !_isRunning) return;
     if (shouldIgnorePath(event.path)) return;
 
     final currentNow = _now();
     if (_isSyncing) return;
     if (_cooldownUntil != null && currentNow.isBefore(_cooldownUntil!)) {
-      return;
-    }
-
-    if (isSkillTargetDir) {
-      // Never auto-adopt target skills; notify UI for read-only inspection only.
-      if (_lastSkillNotifyAt != null &&
-          currentNow.difference(_lastSkillNotifyAt!) < cooldownDuration) {
-        return;
-      }
-      _lastSkillNotifyAt = currentNow;
-      _log(
-        LogLevel.info,
-        LogCategory.watch,
-        'Detected target skill directory change (read-only notice): ${event.path}',
-      );
-      _emit(WatchActivityKind.skillDirectoryChanged, path: event.path);
       return;
     }
 
@@ -349,11 +492,7 @@ class DirectoryWatcherService {
         );
       }
     } catch (err) {
-      _log(
-        LogLevel.error,
-        LogCategory.sync,
-        'Auto-sync threw exception: $err',
-      );
+      _log(LogLevel.error, LogCategory.sync, 'Auto-sync threw exception: $err');
       _emit(
         WatchActivityKind.syncFailed,
         path: triggerPath,
@@ -370,19 +509,6 @@ class DirectoryWatcherService {
       }
       _activeSyncFuture = null;
     }
-  }
-
-  List<String> _skillTargetDirs() {
-    final home = env.homeDir;
-    return <String>[
-      p.join(home, '.agents', 'skills'),
-      p.join(home, '.claude', 'skills'),
-      p.join(home, '.gemini', 'config', 'skills'),
-      p.join(home, '.codex', 'skills'),
-      p.join(home, '.cursor', 'skills'),
-      p.join(home, '.config', 'opencode', 'skills'),
-      p.join(home, '.gemini', 'antigravity-cli', 'skills'),
-    ];
   }
 
   void _log(
@@ -404,11 +530,13 @@ class DirectoryWatcherService {
     WatchActivityKind kind, {
     String? path,
     String? message,
+    List<SkillDirectoryChange> skillChanges = const [],
   }) {
     if (!_disposed && !_activityController.isClosed) {
       _activityController.add(
         WatchActivity(
           kind: kind,
+          skillChanges: List.unmodifiable(skillChanges),
           timestamp: _now(),
           path: path,
           message: message,

@@ -171,7 +171,7 @@ class AgentHandoffPromptBuilder {
       HandoffTaskFocus.trim3DBudget =>
         'Task: Trim always-loaded instructions and modular rules to satisfy the 3D instruction budget (<= 200 lines, <= 12 KB, <= 300 chars/line, <= 24 KB rules).',
       HandoffTaskFocus.troubleshootSync =>
-        'Task: Troubleshoot agent sync, symlink, hook, or doctor errors across the configured coding agents.',
+        'Task: Troubleshoot agent sync, symlink, or doctor errors across the configured coding agents.',
       HandoffTaskFocus.createSkillOrRule =>
         'Task: Author a new canonical skill or modular rule under SSOT following repository conventions and frontmatter requirements.',
     };

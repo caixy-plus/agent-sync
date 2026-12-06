@@ -21,6 +21,7 @@ dependencies:
   window_manager: ^0.5.2
   windows_single_instance: ">=1.1.0 <1.2.0"
   yaml: ^3.1.4
+  flutter_local_notifications: ^22.3.3
 
 dev_dependencies:
   flutter_lints: ^6.0.0

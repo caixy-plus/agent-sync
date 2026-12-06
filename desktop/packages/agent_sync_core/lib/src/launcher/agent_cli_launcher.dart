@@ -13,7 +13,8 @@ import '../models/log_models.dart';
 import 'secret_redactor.dart';
 import 'settings_store.dart';
 
-/// Probes AI CLI binaries (`agy`, `claude`, `opencode`, `codex`, `cursor`),
+/// Probes AI CLI binaries (`agy`, `claude`, `opencode`, `codex`, `cursor`,
+/// `mcode`),
 /// manages `<appDataDir>/settings.json`, launches CLIs in `cwd = activeProfile`,
 /// and builds redacted diagnostic bundles.
 class AgentCliLauncher {
@@ -57,7 +58,7 @@ class AgentCliLauncher {
   Future<void> saveSettings(DesktopSettings settings) =>
       _settingsStore.save(settings);
 
-  /// Probes all 5 supported coding agent CLIs in canonical order.
+  /// Probes all 6 supported coding agent CLIs in canonical order.
   Future<List<CliProbeStatus>> probeAll({
     DesktopSettings? settings,
     bool probeVersions = false,
@@ -312,7 +313,9 @@ class AgentCliLauncher {
       buf.writeln('--- Agent Sync Targets ---');
       for (final st in agentStatuses) {
         buf.writeln(
-          '- ${st.displayName}: ${st.health.name} (${st.instructionState.name}) | ${st.summaryLine}',
+          '- ${st.displayName}: ${st.health.name} '
+              '(${st.instructionState?.name ?? 'no global instruction file'}) '
+              '| ${st.summaryLine}',
         );
         for (final issue in st.issues) {
           buf.writeln('  ! $issue');
@@ -412,10 +415,16 @@ class AgentCliLauncher {
   }
 
   List<String> _defaultStandardDirs(AgentKind agent) {
+    final paths = _isWindows ? p.windows : p.posix;
+    final override = _hostEnv['MCODE_INSTALL_DIR'];
+    final mcodeRoot = override != null && override.trim().isNotEmpty
+        ? override
+        : paths.join(env.homeDir, '.minimax-code');
     if (_isWindows) {
       final localAppData = _hostEnv['LOCALAPPDATA'];
       final appData = _hostEnv['APPDATA'];
       return <String>[
+        if (agent == AgentKind.mcode) mcodeRoot,
         if (localAppData != null && localAppData.isNotEmpty)
           p.windows.join(
             localAppData,
@@ -438,6 +447,7 @@ class AgentCliLauncher {
       p.join(env.homeDir, '.npm-global', 'bin'),
       p.join(env.homeDir, '.bun', 'bin'),
       if (agent == AgentKind.opencode) p.join(env.homeDir, '.opencode', 'bin'),
+      if (agent == AgentKind.mcode) paths.join(mcodeRoot, 'bin'),
     ];
   }
 

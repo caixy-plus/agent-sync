@@ -3,15 +3,17 @@ import 'package:flutter/material.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../../shared/widgets/app_button.dart';
+import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/status_pill.dart';
 import '../diff_controller.dart';
 
 /// Read-only card displaying unmanaged skill directories discovered across the
-/// 7 target agent skill directories. Never exposes `--adopt` or mutation CTAs.
+/// configured target agent skill directories. Never exposes `--adopt` or mutation CTAs.
 class UnmanagedSkillsCard extends StatelessWidget {
   const UnmanagedSkillsCard({
     required this.skills,
     required this.homeDir,
+    required this.scannedTargets,
     required this.onOpenDirectory,
     super.key,
   });
@@ -20,28 +22,13 @@ class UnmanagedSkillsCard extends StatelessWidget {
   final String homeDir;
   final ValueChanged<String> onOpenDirectory;
 
-  static const List<String> _scannedTargets = <String>[
-    '~/.agents/skills',
-    '~/.claude/skills',
-    '~/.gemini/config/skills',
-    '~/.codex/skills',
-    '~/.cursor/skills',
-    '~/.config/opencode/skills',
-    '~/.gemini/antigravity-cli/skills',
-  ];
+  final List<String> scannedTargets;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: t.bgSurface,
-        borderRadius: BorderRadius.circular(AppMetrics.cardRadius),
-        border: Border.all(color: t.borderSubtle),
-      ),
+    return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -66,10 +53,10 @@ class UnmanagedSkillsCard extends StatelessWidget {
                   Flexible(
                     child: Text(
                       skills.isEmpty
-                          ? '未探测到未纳管新技能（已扫描 7 个目标目录）'
+                          ? '未探测到未纳管新技能（已扫描 ${scannedTargets.length} 个目标目录）'
                           : '自动探测到 ${skills.length} 个未纳管新技能（只读检查）',
                       style: t.sans(
-                        fontSize: 13,
+                        fontSize: AppMetrics.fontLabel,
                         fontWeight: FontWeight.w600,
                         color: t.textPrimary,
                       ),
@@ -88,9 +75,9 @@ class UnmanagedSkillsCard extends StatelessWidget {
           const SizedBox(height: 8),
           if (skills.isEmpty)
             Text(
-              '已扫描目录：${_scannedTargets.join(' · ')}',
+              '已扫描目录：${scannedTargets.map((dir) => abbreviateHomePath(dir, homeDir)).join(' · ')}',
               style: t.tabularMono(
-                fontSize: 11,
+                fontSize: AppMetrics.fontCaption,
                 color: t.textMuted,
                 height: 1.4,
               ),
@@ -161,7 +148,7 @@ class _UnmanagedSkillRow extends StatelessWidget {
                   Text(
                     skill.name,
                     style: t.tabularMono(
-                      fontSize: 12,
+                      fontSize: AppMetrics.fontBody,
                       fontWeight: FontWeight.w600,
                       color: t.textPrimary,
                     ),
@@ -199,7 +186,7 @@ class _UnmanagedSkillRow extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: t.tabularMono(
-                    fontSize: 10.5,
+                    fontSize: AppMetrics.fontCaption,
                     color: t.textSecondary,
                   ),
                 ),
@@ -211,7 +198,7 @@ class _UnmanagedSkillRow extends StatelessWidget {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: t.sans(
-                    fontSize: 11,
+                    fontSize: AppMetrics.fontCaption,
                     color: t.textMuted,
                   ),
                 ),
@@ -269,12 +256,12 @@ class _TagChip extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(5),
+        borderRadius: BorderRadius.circular(AppMetrics.chipRadius),
       ),
       child: Text(
         label,
         style: t.sans(
-          fontSize: 10,
+          fontSize: AppMetrics.fontMicro,
           fontWeight: FontWeight.w600,
           color: fg,
         ),

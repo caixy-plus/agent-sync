@@ -30,6 +30,9 @@ abstract final class FrontmatterDocument {
   static final RegExp _unquotedGlobLinePattern =
       RegExp(r'^(\s*(?:paths|globs|glob)\s*:\s*)(.+)$');
 
+  /// Plain (unquoted) YAML scalars limited to `A-Za-z0-9._-`.
+  static final RegExp _plainYamlScalar = RegExp(r'^[A-Za-z0-9._-]+$');
+
   static String normalizeLineEndings(String raw) =>
       raw.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
 
@@ -289,6 +292,16 @@ abstract final class FrontmatterDocument {
   static String yamlQuote(String value) {
     final escaped = value.replaceAll(r'\', r'\\').replaceAll('"', r'\"');
     return '"$escaped"';
+  }
+
+  /// Renders a YAML scalar: plain when the value only contains safe
+  /// characters, otherwise double-quoted.
+  ///
+  /// Mirrors `yaml_scalar()` in `lib/sync.sh`.
+  static String yamlScalar(String value) {
+    if (value.isEmpty) return yamlQuote(value);
+    if (_plainYamlScalar.hasMatch(value)) return value;
+    return yamlQuote(value);
   }
 
   static String collapseWhitespace(String value) =>

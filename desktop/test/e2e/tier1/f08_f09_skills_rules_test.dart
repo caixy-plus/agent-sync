@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:agent_sync_core/agent_sync_core.dart';
 import 'package:agent_sync_desktop/app/navigation.dart';
 import 'package:agent_sync_desktop/features/skills/skills_screen.dart';
-import 'package:agent_sync_desktop/features/skills/widgets/hooks_tab.dart';
 import 'package:agent_sync_desktop/features/skills/widgets/rules_budget_tab.dart';
 import 'package:agent_sync_desktop/features/skills/widgets/subagents_tab.dart';
 import 'package:flutter/material.dart';
@@ -355,7 +354,7 @@ void main() {
     });
   });
 
-  group('Tier 1 — F09: Rules (3D Budget), Subagents & Hooks', () {
+  group('Tier 1 — F09: Rules (3D Budget), Subagents', () {
     test('E2E-T1-F09-01: all 4 rule triggers parse, pass checkAll, and render across agents', () async {
       final sandbox = await IsolatedSandbox.create(prefix: 'e2e_t1_f09_01_');
       addTearDown(sandbox.verifyHostUntouchedAndDispose);
@@ -568,7 +567,7 @@ void main() {
       expect(agyYaml['mainAgent'], isFalse);
     });
 
-    testWidgets('E2E-T1-F09-05: 5-agent hooks register cleanly and SkillsScreen renders all 4 segmented tabs', (
+    testWidgets('E2E-T1-F09-05: five synced agents are healthy and SkillsScreen renders its three tabs', (
       WidgetTester tester,
     ) async {
       late IsolatedSandbox sandbox;
@@ -582,21 +581,9 @@ void main() {
         env: sandbox.envContext,
         agentsDir: sandbox.agentsDir,
       );
-      expect(statuses.length, 5);
+      expect(statuses.length, 6);
       for (final status in statuses) {
-        expect(
-          status.hookStatus.registered,
-          isTrue,
-          reason: '${status.agent.name} hook not registered: ${status.hookStatus.error}',
-        );
-        expect(status.hookStatus.events, isNotEmpty);
         expect(status.health, HealthSeverity.healthy);
-      }
-
-      if (!Platform.isWindows) {
-        final claudeSettings = File(p.join(sandbox.homeDir, '.claude', 'settings.json'));
-        expect(claudeSettings.existsSync(), isTrue);
-        expect(claudeSettings.statSync().mode & 0x1FF, 0x180);
       }
 
       await pumpAgentSyncApp(
@@ -609,7 +596,6 @@ void main() {
       expect(find.text('Skills 排除矩阵 (14)'), findsOneWidget);
       expect(find.text('全局指令 & Rules (3D 预算)'), findsOneWidget);
       expect(find.text('Subagents (3)'), findsOneWidget);
-      expect(find.text('Hooks (5)'), findsOneWidget);
 
       await tester.ensureVisible(find.text('全局指令 & Rules (3D 预算)'));
       await tester.tap(find.text('全局指令 & Rules (3D 预算)'));
@@ -623,13 +609,8 @@ void main() {
       await pumpUntilSettled(tester);
       expect(find.byType(SubagentsTab), findsOneWidget);
       expect(find.text('diff-auditor.md'), findsOneWidget);
-      expect(find.text('分发目标: AGY · Claude'), findsWidgets);
+      expect(find.text('分发目标: AGY · Claude · MCode（仅创建）'), findsWidgets);
 
-      await tester.ensureVisible(find.text('Hooks (5)'));
-      await tester.tap(find.text('Hooks (5)'));
-      await pumpUntilSettled(tester);
-      expect(find.byType(HooksTab), findsOneWidget);
-      expect(find.text('5 个智能体均已挂载'), findsOneWidget);
     });
   });
 }

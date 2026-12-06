@@ -33,7 +33,7 @@ void main() {
       }
     });
 
-    test('inspects all 5 synced agents in isolated HOME without mutating targets', () async {
+    test('inspects all 6 synced agents in isolated HOME without mutating targets', () async {
       final initRes = await adapter.initConfig(
         targetDir: agentsDir,
         template: TemplateKind.standard,
@@ -44,7 +44,7 @@ void main() {
       expect(syncRes.isSuccess, isTrue, reason: syncRes.combinedOutput);
 
       final statuses = parser.inspectAll(env: env, agentsDir: agentsDir);
-      expect(statuses, hasLength(5));
+      expect(statuses, hasLength(6));
 
       final agy = statuses.firstWhere((s) => s.agent == AgentKind.agy);
       expect(agy.instructionState, InstructionLinkState.linked);
@@ -52,32 +52,41 @@ void main() {
       expect(agy.excludedSkillsCount, 2); // writing-plans, executing-plans
       expect(agy.rulesCount, greaterThan(0));
       expect(agy.subagentsCount, greaterThan(0));
-      expect(agy.hookStatus.registered, isTrue);
       expect(agy.health, HealthSeverity.healthy);
 
       final claude = statuses.firstWhere((s) => s.agent == AgentKind.claude);
       expect(claude.instructionState, InstructionLinkState.linked);
       expect(claude.rulesCount, greaterThan(0));
       expect(claude.subagentsCount, greaterThan(0));
-      expect(claude.hookStatus.registered, isTrue);
       expect(claude.health, HealthSeverity.healthy);
 
       final codex = statuses.firstWhere((s) => s.agent == AgentKind.codex);
       expect(codex.instructionState, InstructionLinkState.consolidated);
       expect(codex.rulesConsolidated, isTrue);
-      expect(codex.hookStatus.registered, isTrue);
       expect(codex.health, HealthSeverity.healthy);
 
       final cursor = statuses.firstWhere((s) => s.agent == AgentKind.cursor);
       expect(cursor.instructionState, InstructionLinkState.linked);
       expect(cursor.rulesCount, greaterThan(0));
-      expect(cursor.hookStatus.registered, isTrue);
       expect(cursor.health, HealthSeverity.healthy);
 
       final opencode = statuses.firstWhere((s) => s.agent == AgentKind.opencode);
       expect(opencode.instructionState, InstructionLinkState.consolidated);
-      expect(opencode.hookStatus.registered, isTrue);
       expect(opencode.health, HealthSeverity.healthy);
+
+      final mcode = statuses.firstWhere((s) => s.agent == AgentKind.mcode);
+      expect(mcode.displayName, 'MiniMax Code');
+      expect(mcode.configRoot, p.join(env.homeDir, '.minimax'));
+      expect(mcode.instructionPath, isNull);
+      expect(mcode.instructionState, isNull);
+      expect(mcode.rulesDir, isNull);
+      expect(mcode.rulesCount, 0);
+      expect(mcode.rulesConsolidated, isFalse);
+      expect(mcode.skillsDir, p.join(env.homeDir, '.minimax', 'skills'));
+      expect(mcode.skillsCount, greaterThan(0));
+      expect(mcode.subagentsCount, greaterThan(0));
+      expect(mcode.health, HealthSeverity.healthy);
+      expect(mcode.summaryLine, contains('Skills'));
 
       expect(parser.countSharedPublicSkills(env), greaterThan(0));
     });
@@ -127,7 +136,7 @@ void main() {
       expect(canonicalFile.existsSync(), isTrue);
     });
 
-    test('survives directory-as-CLAUDE.md, non-UTF-8 OpenCode plugin, and non-UTF-8 Codex config.toml without throwing FileSystemException', () {
+    test('survives directory-as-CLAUDE.md, and non-UTF-8 Codex config.toml without throwing FileSystemException', () {
       Directory(p.join(agentsDir, 'global')).createSync(recursive: true);
       File(p.join(agentsDir, 'global', 'instructions.md'))
           .writeAsStringSync('# Canonical\n');
@@ -136,27 +145,17 @@ void main() {
       Directory(p.join(env.homeDir, '.claude', 'CLAUDE.md'))
           .createSync(recursive: true);
 
-      // Invalid UTF-8 bytes in OpenCode plugin & Codex config.toml.
-      final pluginFile = File(
-        p.join(env.homeDir, '.config', 'opencode', 'plugins', 'agents-md-guard.js'),
-      )..parent.createSync(recursive: true);
-      pluginFile.writeAsBytesSync(<int>[0xff, 0xfe, 0x00, 0x80]);
-
       final codexToml = File(p.join(env.homeDir, '.codex', 'config.toml'))
         ..parent.createSync(recursive: true);
       codexToml.writeAsBytesSync(<int>[0xff, 0xfe, 0x81]);
 
       final statuses = parser.inspectAll(env: env, agentsDir: agentsDir);
-      expect(statuses, hasLength(5));
+      expect(statuses, hasLength(6));
 
       final claude = statuses.firstWhere((s) => s.agent == AgentKind.claude);
       expect(claude.instructionState, InstructionLinkState.drifted);
       expect(claude.health, HealthSeverity.warning);
       expect(claude.issues.any((i) => i.contains('CLAUDE.md')), isTrue);
-
-      final opencode = statuses.firstWhere((s) => s.agent == AgentKind.opencode);
-      expect(opencode.hookStatus.registered, isFalse);
-      expect(opencode.hookStatus.error, isNotNull);
 
       final codex = statuses.firstWhere((s) => s.agent == AgentKind.codex);
       expect(codex.excludedSkillsCount, 0);

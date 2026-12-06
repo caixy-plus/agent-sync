@@ -52,13 +52,13 @@ class TemplateChoiceCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: t.sans(
-                        fontSize: 13,
+                        fontSize: AppMetrics.fontLabel,
                         fontWeight: FontWeight.w600,
                         color: t.textPrimary,
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: AppMetrics.spaceSm),
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 7,
@@ -72,7 +72,7 @@ class TemplateChoiceCard extends StatelessWidget {
                     child: Text(
                       badgeLabel,
                       style: t.sans(
-                        fontSize: 10,
+                        fontSize: AppMetrics.fontMicro,
                         fontWeight: FontWeight.w600,
                         color: recommended ? Colors.white : t.textSecondary,
                       ),
@@ -80,11 +80,11 @@ class TemplateChoiceCard extends StatelessWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: AppMetrics.spaceSm),
               Text(
                 description,
                 style: t.sans(
-                  fontSize: 11,
+                  fontSize: AppMetrics.fontCaption,
                   color: t.textSecondary,
                   height: 1.45,
                 ),

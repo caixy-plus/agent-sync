@@ -11,6 +11,7 @@ import '../../shared/widgets/app_button.dart';
 import '../../shared/widgets/confirm_dialog.dart';
 import '../../shared/widgets/empty_state_view.dart';
 import '../../shared/widgets/error_banner.dart';
+import '../../shared/widgets/page_header.dart';
 import 'profiles_controller.dart';
 import 'widgets/git_branch_dialog.dart';
 import 'widgets/profile_card.dart';
@@ -35,17 +36,17 @@ class ProfilesScreen extends ConsumerWidget {
       builder: (context) => AddExistingProfileDialog(
         initialPath: defaultIsRegistered ? '' : env.defaultAgentsDir,
         homeDir: env.homeDir,
-        onPickDirectory: (path) => picker.pickDirectory(
-          initialDirectory: path,
-          prompt: '选择现有配置目录',
-        ),
+        onPickDirectory: (path) =>
+            picker.pickDirectory(initialDirectory: path, prompt: '选择现有配置目录'),
         onRegister: (name, path) async {
           await manager.registerExistingProfile(name: name, path: path);
         },
       ),
     );
     if (added == true && context.mounted) {
-      await ref.read(workspaceControllerProvider.notifier).refreshSnapshotOnly();
+      await ref
+          .read(workspaceControllerProvider.notifier)
+          .refreshSnapshotOnly();
     }
   }
 
@@ -80,10 +81,8 @@ class ProfilesScreen extends ConsumerWidget {
       profiles: snapshot.registry.profiles,
       initialTemplateId: initialTemplateId,
       initialSourceProfileId: initialSourceProfileId,
-      onPickDirectory: (String? current) => picker.pickDirectory(
-        initialDirectory: current,
-        prompt: '选择配置套存储目录',
-      ),
+      onPickDirectory: (String? current) =>
+          picker.pickDirectory(initialDirectory: current, prompt: '选择配置套存储目录'),
     );
     if (!context.mounted || result == null) return;
 
@@ -157,23 +156,31 @@ class ProfilesScreen extends ConsumerWidget {
                 children: <Widget>[
                   Text(
                     '此操作将从桌面端注册表中移除该配置套。',
-                    style: t.sans(fontSize: 12, color: t.textSecondary),
+                    style: t.sans(
+                      fontSize: AppMetrics.fontBody,
+                      color: t.textSecondary,
+                    ),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: AppMetrics.spaceSm),
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
                       color: t.bgCanvas,
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(
+                        AppMetrics.controlRadius,
+                      ),
                       border: Border.all(color: t.borderSubtle),
                     ),
                     child: Text(
                       profile.path,
-                      style: t.tabularMono(fontSize: 11, color: t.textPrimary),
+                      style: t.tabularMono(
+                        fontSize: AppMetrics.fontCaption,
+                        color: t.textPrimary,
+                      ),
                     ),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: AppMetrics.spaceMd),
                   CheckboxListTile(
                     value: deleteDir,
                     onChanged: (bool? v) =>
@@ -183,7 +190,10 @@ class ProfilesScreen extends ConsumerWidget {
                     controlAffinity: ListTileControlAffinity.leading,
                     title: Text(
                       '同时删除磁盘目录及所有文件（不可恢复）',
-                      style: t.sans(fontSize: 12, color: t.statusError),
+                      style: t.sans(
+                        fontSize: AppMetrics.fontBody,
+                        color: t.statusError,
+                      ),
                     ),
                   ),
                 ],
@@ -232,7 +242,9 @@ class ProfilesScreen extends ConsumerWidget {
       profile: profile,
       gitStatus: gitStatus,
       onCheckout: ({required String branchName, required bool createNew}) {
-        return ref.read(workspaceControllerProvider.notifier).checkoutBranch(
+        return ref
+            .read(workspaceControllerProvider.notifier)
+            .checkoutBranch(
               profileId: profile.id,
               branchName: branchName,
               createNew: createNew,
@@ -242,7 +254,9 @@ class ProfilesScreen extends ConsumerWidget {
     if (branchResult != null && branchResult.success && context.mounted) {
       await ref
           .read(profilesControllerProvider.notifier)
-          .refreshGitStatuses(ref.read(workspaceControllerProvider).registry.profiles);
+          .refreshGitStatuses(
+            ref.read(workspaceControllerProvider).registry.profiles,
+          );
     }
   }
 
@@ -273,10 +287,13 @@ class ProfilesScreen extends ConsumerWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
                   Text(
-                    '选择合并策略（套用后将自动同步 5 个智能体）：',
-                    style: t.sans(fontSize: 12, color: t.textSecondary),
+                    '选择合并策略（套用后将自动同步 ${AgentKind.values.length} 个智能体）：',
+                    style: t.sans(
+                      fontSize: AppMetrics.fontBody,
+                      color: t.textSecondary,
+                    ),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: AppMetrics.spaceMd),
                   RadioGroup<TemplateApplyMode>(
                     groupValue: mode,
                     onChanged: (TemplateApplyMode? v) {
@@ -292,13 +309,16 @@ class ProfilesScreen extends ConsumerWidget {
                           title: Text(
                             '仅补齐缺失文件（推荐）',
                             style: t.sans(
-                              fontSize: 12,
+                              fontSize: AppMetrics.fontBody,
                               fontWeight: FontWeight.w500,
                             ),
                           ),
                           subtitle: Text(
                             '保留现有自定义修改，仅写入目标中缺少的规则与技能',
-                            style: t.sans(fontSize: 11, color: t.textMuted),
+                            style: t.sans(
+                              fontSize: AppMetrics.fontCaption,
+                              color: t.textMuted,
+                            ),
                           ),
                         ),
                         RadioListTile<TemplateApplyMode>(
@@ -308,13 +328,16 @@ class ProfilesScreen extends ConsumerWidget {
                           title: Text(
                             '覆盖同名规范文件',
                             style: t.sans(
-                              fontSize: 12,
+                              fontSize: AppMetrics.fontBody,
                               fontWeight: FontWeight.w500,
                             ),
                           ),
                           subtitle: Text(
                             '用模板中的文件覆盖目标配置目录中的同名文件',
-                            style: t.sans(fontSize: 11, color: t.textMuted),
+                            style: t.sans(
+                              fontSize: AppMetrics.fontCaption,
+                              color: t.textMuted,
+                            ),
                           ),
                         ),
                       ],
@@ -343,7 +366,9 @@ class ProfilesScreen extends ConsumerWidget {
     );
     if (!context.mounted || confirmed != true) return;
 
-    await ref.read(workspaceControllerProvider.notifier).applyTemplate(
+    await ref
+        .read(workspaceControllerProvider.notifier)
+        .applyTemplate(
           profileId: active.id,
           templateId: template.id,
           mode: mode,
@@ -363,7 +388,9 @@ class ProfilesScreen extends ConsumerWidget {
     );
     if (!context.mounted || result == null) return;
 
-    await ref.read(profilesControllerProvider.notifier).saveAsTemplate(
+    await ref
+        .read(profilesControllerProvider.notifier)
+        .saveAsTemplate(
           profileId: active.id,
           templateName: result.name,
           description: result.description,
@@ -386,70 +413,30 @@ class ProfilesScreen extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           // Header
-          LayoutBuilder(
-            builder: (BuildContext ctx, BoxConstraints constraints) {
-              final titleBlock = Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    '配置目录与模板中心',
-                    style: t.sans(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: t.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    '自由切换多套配置目录、Git 分支，或套用模板一键同步全部智能体',
-                    style: t.sans(fontSize: 12, color: t.textSecondary),
-                  ),
-                ],
-              );
-              final actions = Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  AppButton.secondary(
-                    label: '添加现有目录',
-                    icon: Icons.folder_open_outlined,
-                    onPressed: () => _addExistingProfile(context, ref),
-                  ),
-                  AppButton.primary(
-                    label: '新建配置套',
-                    icon: Icons.add,
-                    onPressed: () => _openNewOrCloneModal(
-                      context,
-                      ref,
-                      initialMode: NewProfileSourceMode.fromTemplate,
-                    ),
-                  ),
-                ],
-              );
-
-              if (constraints.maxWidth >= 540) {
-                return Row(
-                  children: <Widget>[
-                    Expanded(child: titleBlock),
-                    const SizedBox(width: 12),
-                    actions,
-                  ],
-                );
-              }
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  titleBlock,
-                  const SizedBox(height: 10),
-                  actions,
-                ],
-              );
-            },
+          PageHeader(
+            title: '配置目录与模板中心',
+            subtitle: '自由切换多套配置目录、Git 分支，或套用模板一键同步全部智能体',
+            actions: <Widget>[
+              AppButton.secondary(
+                label: '添加现有目录',
+                icon: Icons.folder_open_outlined,
+                onPressed: () => _addExistingProfile(context, ref),
+              ),
+              AppButton.primary(
+                label: '新建配置套',
+                icon: Icons.add,
+                onPressed: () => _openNewOrCloneModal(
+                  context,
+                  ref,
+                  initialMode: NewProfileSourceMode.fromTemplate,
+                ),
+              ),
+            ],
           ),
 
           if (pageState.errorMessage != null ||
               snapshot.errorMessage != null) ...<Widget>[
-            const SizedBox(height: 14),
+            const SizedBox(height: AppMetrics.spaceLg),
             ErrorBanner(
               title: pageState.errorMessage != null
                   ? '配置套操作失败'
@@ -465,16 +452,16 @@ class ProfilesScreen extends ConsumerWidget {
             ),
           ],
 
-          const SizedBox(height: 18),
+          const SizedBox(height: AppMetrics.spaceLg),
           Text(
             '已管理配置目录（支持复制、修改与 Git 分支切换）',
             style: t.sans(
-              fontSize: 12,
+              fontSize: AppMetrics.fontBody,
               fontWeight: FontWeight.w600,
               color: t.textSecondary,
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: AppMetrics.spaceMd),
 
           if (profiles.isEmpty)
             EmptyStateView(
@@ -494,25 +481,26 @@ class ProfilesScreen extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
                 for (var i = 0; i < profiles.length; i++) ...<Widget>[
-                  if (i > 0) const SizedBox(height: 10),
+                  if (i > 0) const SizedBox(height: AppMetrics.spaceMd),
                   ProfileCard(
                     profile: profiles[i],
                     isActive: profiles[i].id == activeId,
-                    isSyncing: snapshot.isSyncing && profiles[i].id == syncTarget,
+                    isSyncing:
+                        snapshot.isSyncing && profiles[i].id == syncTarget,
                     gitStatus:
                         pageState.gitStatusByProfileId[profiles[i].id] ??
-                            (profiles[i].id == activeId
-                                ? snapshot.activeGitStatus
-                                : null),
+                        (profiles[i].id == activeId
+                            ? snapshot.activeGitStatus
+                            : null),
                     onSwitchOrResync: canSwitch
                         ? () => _switchOrResync(context, ref, profiles[i].id)
                         : null,
                     onOpenBranchModal: () async {
                       final git =
                           pageState.gitStatusByProfileId[profiles[i].id] ??
-                              (profiles[i].id == activeId
-                                  ? snapshot.activeGitStatus
-                                  : null);
+                          (profiles[i].id == activeId
+                              ? snapshot.activeGitStatus
+                              : null);
                       if (git != null && git.isGitRepo) {
                         await _handleOpenBranchModal(
                           context,
@@ -544,34 +532,32 @@ class ProfilesScreen extends ConsumerWidget {
                       initialMode: NewProfileSourceMode.cloneExisting,
                       initialSourceProfileId: profiles[i].id,
                     ),
-                    onEdit: () =>
-                        _handleEditProfile(context, ref, profiles[i]),
+                    onEdit: () => _handleEditProfile(context, ref, profiles[i]),
                     onOpenFolder: () => ref
                         .read(profilesControllerProvider.notifier)
                         .openFolder(profiles[i].id),
-                    onDelete: (!profiles[i].isDefault &&
-                            profiles[i].id != activeId)
-                        ? () =>
-                            _handleDeleteProfile(context, ref, profiles[i])
+                    onDelete:
+                        (!profiles[i].isDefault && profiles[i].id != activeId)
+                        ? () => _handleDeleteProfile(context, ref, profiles[i])
                         : null,
                   ),
                 ],
               ],
             ),
 
-          const SizedBox(height: 22),
+          const SizedBox(height: AppMetrics.spaceXl),
 
           // Section 2 — Templates
           Wrap(
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 10,
-            runSpacing: 8,
+            spacing: AppMetrics.spaceMd,
+            runSpacing: AppMetrics.spaceSm,
             children: <Widget>[
               Text(
-                '模板库（一键套用并同步 5 个智能体）',
+                '模板库（一键套用并同步 ${AgentKind.values.length} 个智能体）',
                 style: t.sans(
-                  fontSize: 12,
+                  fontSize: AppMetrics.fontBody,
                   fontWeight: FontWeight.w600,
                   color: t.textSecondary,
                 ),
@@ -586,12 +572,12 @@ class ProfilesScreen extends ConsumerWidget {
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: AppMetrics.spaceMd),
 
           LayoutBuilder(
             builder: (BuildContext ctx, BoxConstraints constraints) {
               final cols = constraints.maxWidth >= 640 ? 3 : 2;
-              const gap = 12.0;
+              const gap = AppMetrics.spaceMd;
               final templates = snapshot.templates;
               final rows = <Widget>[];
               for (var i = 0; i < templates.length; i += cols) {
@@ -609,11 +595,8 @@ class ProfilesScreen extends ConsumerWidget {
                           Expanded(
                             child: TemplateCard(
                               template: slice[j],
-                              onApply: () => _handleApplyTemplate(
-                                context,
-                                ref,
-                                slice[j],
-                              ),
+                              onApply: () =>
+                                  _handleApplyTemplate(context, ref, slice[j]),
                               onCreateProfile: () => _openNewOrCloneModal(
                                 context,
                                 ref,

@@ -9,6 +9,7 @@ import '../../features/overview/widgets/doctor_report_drawer.dart';
 import '../navigation.dart';
 import 'core_providers.dart';
 import 'settings_providers.dart';
+import 'skill_change_providers.dart';
 import 'workspace_providers.dart';
 
 /// Mutable callback bridge passed to `WindowTrayCoordinator` at `main.dart`
@@ -39,14 +40,20 @@ class _TraySyncHostState extends ConsumerState<TraySyncHost> {
   TrayMenuSnapshot? _lastSentSnapshot;
   TrayActionDelegate? _boundDelegate;
   WindowTrayCoordinator? _boundCoordinator;
+  StreamSubscription<String>? _notificationSubscription;
   bool _isSwitchingProfileFromTray = false;
 
   @override
   void initState() {
     super.initState();
     _bindHandlers();
+    final notifications = ref.read(skillSystemNotificationsProvider);
+    _notificationSubscription = notifications.openedPaths.listen(
+      (path) => unawaited(_openSkillChange(path)),
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      unawaited(notifications.initialize());
       _syncTrayIfNeeded(
         ref.read(workspaceControllerProvider),
         ref.read(settingsControllerProvider),
@@ -64,10 +71,22 @@ class _TraySyncHostState extends ConsumerState<TraySyncHost> {
 
   @override
   void dispose() {
+    unawaited(_notificationSubscription?.cancel());
     _boundCoordinator?.bindDelegate(null);
     _boundCoordinator = null;
     _boundDelegate = null;
     super.dispose();
+  }
+
+  Future<void> _openSkillChange(String path) async {
+    if (!mounted) return;
+    final coordinator = ref.read(windowTrayCoordinatorProvider);
+    if (coordinator.isInitialized) await coordinator.showMainWindow();
+    if (!mounted) return;
+    await navigateWithGuard(context, ref, AppTab.diff);
+    if (mounted && ref.read(navigationProvider) == AppTab.diff) {
+      ref.read(skillChangeInboxProvider.notifier).focus(path);
+    }
   }
 
   void _bindHandlers() {

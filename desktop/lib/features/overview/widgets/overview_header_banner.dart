@@ -3,10 +3,11 @@ import 'package:flutter/material.dart';
 import '../../../app/providers/workspace_providers.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../shared/widgets/app_button.dart';
+import '../../../shared/widgets/page_header.dart';
 import '../../../shared/widgets/status_pill.dart';
 
 /// Header bar for `01-Overview-Light` / `08a-Overview-Dark` with responsive
-/// `Wrap` fallback below `620px` usable width.
+/// fallback below `620px` usable width.
 class OverviewHeaderBanner extends StatelessWidget {
   const OverviewHeaderBanner({
     required this.snapshot,
@@ -33,38 +34,22 @@ class OverviewHeaderBanner extends StatelessWidget {
         ? '未激活配置目录'
         : '当前配置套 ${active.path} ($branch) · $syncRelative';
 
-    final left = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Text(
-          '多智能体配置总览',
+    return PageHeader(
+      title: '多智能体配置总览',
+      breakpoint: 620,
+      subtitleWidget: Tooltip(
+        message: subtitleText,
+        child: Text(
+          subtitleText,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: t.sans(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: t.textPrimary,
+            fontSize: AppMetrics.fontBody,
+            color: t.textSecondary,
           ),
         ),
-        const SizedBox(height: 3),
-        Tooltip(
-          message: subtitleText,
-          child: Text(
-            subtitleText,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: t.sans(
-              fontSize: 12,
-              color: t.textSecondary,
-            ),
-          ),
-        ),
-      ],
-    );
-
-    final actions = Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: <Widget>[
+      ),
+      actions: <Widget>[
         StatusPill(
           severity: snapshot.overallHealth,
           label: snapshot.statusLabel,
@@ -86,29 +71,6 @@ class OverviewHeaderBanner extends StatelessWidget {
           onPressed: snapshot.needsOnboarding ? null : onSyncNow,
         ),
       ],
-    );
-
-    return LayoutBuilder(
-      builder: (BuildContext ctx, BoxConstraints constraints) {
-        if (constraints.maxWidth >= 620) {
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: <Widget>[
-              Expanded(child: left),
-              const SizedBox(width: 12),
-              actions,
-            ],
-          );
-        }
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            left,
-            const SizedBox(height: 10),
-            actions,
-          ],
-        );
-      },
     );
   }
 

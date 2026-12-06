@@ -32,14 +32,13 @@ void main() {
         agentsDir: sandbox.agentsDir,
       );
 
-      expect(statuses.length, 5);
+      expect(statuses.length, 6);
       for (final status in statuses) {
         expect(
           status.health,
           HealthSeverity.healthy,
           reason: '${status.displayName} issues: ${status.issues}',
         );
-        expect(status.hookStatus.registered, isTrue);
       }
 
       final byKind = <AgentKind, AgentTargetStatus>{
@@ -70,7 +69,7 @@ void main() {
     });
 
     test(
-        'E2E-T1-F02-02: sync creates per-skill links, rules, subagents, and 5 hooks',
+        'E2E-T1-F02-02: sync creates per-skill links, rules and subagents',
         () async {
       final sandbox = await IsolatedSandbox.create(prefix: 'e2e_t1_f02_02_');
       addTearDown(sandbox.verifyHostUntouchedAndDispose);
@@ -106,36 +105,6 @@ void main() {
       expect(byKind[AgentKind.claude]!.rulesCount, 3);
       expect(byKind[AgentKind.claude]!.subagentsCount, 3);
       expect(byKind[AgentKind.cursor]!.rulesCount, 3);
-
-      final claudeSettings =
-          File(p.join(sandbox.homeDir, '.claude', 'settings.json'));
-      expect(claudeSettings.existsSync(), isTrue);
-      expect(claudeSettings.readAsStringSync(), contains('agents-md-hook.sh'));
-      if (!Platform.isWindows) {
-        expect(claudeSettings.statSync().mode & 0x1ff, 0x180);
-      }
-
-      for (final hookPath in <String>[
-        p.join(sandbox.homeDir, '.gemini', 'config', 'hooks.json'),
-        p.join(sandbox.homeDir, '.codex', 'hooks.json'),
-        p.join(sandbox.homeDir, '.cursor', 'hooks.json'),
-      ]) {
-        expect(File(hookPath).existsSync(), isTrue);
-        expect(File(hookPath).readAsStringSync(), contains('agents-md-hook.sh'));
-      }
-      expect(
-        FileSystemEntity.typeSync(
-          p.join(
-            sandbox.homeDir,
-            '.config',
-            'opencode',
-            'plugins',
-            'agents-md-guard.js',
-          ),
-          followLinks: false,
-        ),
-        isNot(FileSystemEntityType.notFound),
-      );
     });
 
     test('E2E-T1-F02-03: doctor exits 0 with zero failures after clean sync',
@@ -149,7 +118,7 @@ void main() {
       expect(report.exitCode, 0);
       expect(report.failureCount, 0);
       expect(report.isHealthy, isTrue);
-      expect(report.okCount, greaterThanOrEqualTo(18));
+      expect(report.okCount, 18);
       expect(report.configDir, resolvedDirPath(sandbox.agentsDir));
       expect(report.homeDir, resolvedDirPath(sandbox.homeDir));
 

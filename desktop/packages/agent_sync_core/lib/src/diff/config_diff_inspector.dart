@@ -10,14 +10,21 @@ import '../parser/frontmatter_document.dart';
 import '../parser/frontmatter_parser.dart';
 import '../parser/sha256.dart';
 import '../parser/target_renderer.dart';
+import 'diff_target_probe.dart';
 import 'line_diff.dart';
+import 'mcode_diff_inspector.dart';
 
 /// Read-only cross-agent configuration drift inspector comparing canonical SSOT
 /// (`global/instructions.md`, `global/claude/instructions.md`, `rules/*.md`,
 /// `agents/*.md`) against deployed targets across AGY, Claude, Codex, Cursor,
-/// and OpenCode.
+/// MiniMax Code, and OpenCode.
 class ConfigDiffInspector {
   const ConfigDiffInspector();
+
+  static const DiffTargetProbe _probe = DiffTargetProbe();
+  static const McodeDiffInspector _mcodeInspector = McodeDiffInspector(
+    probe: _probe,
+  );
 
   List<DiffFile> inspect({
     required EnvContext env,
@@ -56,7 +63,7 @@ class ConfigDiffInspector {
         ),
       );
     } else {
-      globalRaw = _safeReadString(
+      globalRaw = _probe.safeReadString(
         canonicalGlobalPath,
         errorsOut,
         'instructions',
@@ -90,7 +97,7 @@ class ConfigDiffInspector {
       var claudeCanonicalPath = canonicalGlobalPath;
       var claudeExpected = globalRaw;
       if (File(claudeOverridePath).existsSync()) {
-        final overrideRaw = _safeReadString(
+        final overrideRaw = _probe.safeReadString(
           claudeOverridePath,
           errorsOut,
           'instructions:claude',
@@ -144,7 +151,7 @@ class ConfigDiffInspector {
       // AGY rule
       final agyFileName = '${rule.stem}.md';
       expectedAgyRuleNames.add(agyFileName);
-      _inspectRenderedTarget(
+      _probe.inspectRenderedTarget(
         diffs: diffs,
         errorsOut: errorsOut,
         frontmatterParser: frontmatterParser,
@@ -170,7 +177,7 @@ class ConfigDiffInspector {
       if (claudeExpected != null) {
         final claudeFileName = '${rule.stem}.md';
         expectedClaudeRuleNames.add(claudeFileName);
-        _inspectRenderedTarget(
+        _probe.inspectRenderedTarget(
           diffs: diffs,
           errorsOut: errorsOut,
           frontmatterParser: frontmatterParser,
@@ -189,7 +196,7 @@ class ConfigDiffInspector {
       // Cursor `.mdc` rule
       final cursorFileName = '${rule.stem}.mdc';
       expectedCursorRuleNames.add(cursorFileName);
-      _inspectRenderedTarget(
+      _probe.inspectRenderedTarget(
         diffs: diffs,
         errorsOut: errorsOut,
         frontmatterParser: frontmatterParser,
@@ -292,7 +299,7 @@ class ConfigDiffInspector {
       }
     }
 
-    // 4. Subagents.
+    // 4. Subagents (AGY & Claude).
     if (includeSubagents) {
       _inspectSubagents(
         home: home,
@@ -303,6 +310,18 @@ class ConfigDiffInspector {
         errorsOut: errorsOut,
       );
     }
+
+    // 5. MiniMax Code (MCode) shared skills and custom agents.
+    _mcodeInspector.inspect(
+      env: env,
+      normalizedAgentsDir: normalizedAgentsDir,
+      includeSubagents: includeSubagents,
+      managedOnly: managedOnly,
+      frontmatterParser: frontmatterParser,
+      targetRenderer: targetRenderer,
+      diffs: diffs,
+      errorsOut: errorsOut,
+    );
 
     return diffs;
   }
@@ -325,7 +344,7 @@ class ConfigDiffInspector {
         }
         final name = p.basename(entry.path);
         if (FrontmatterDocument.isIgnoredMarkdownName(name, '.md')) continue;
-        final raw = _safeReadString(entry.path, errorsOut, 'rules:$name');
+        final raw = _probe.safeReadString(entry.path, errorsOut, 'rules:$name');
         if (raw == null) continue;
         final parsed = frontmatterParser.parseRule(raw, path: entry.path);
         if (!parsed.isValid) {
@@ -374,7 +393,8 @@ class ConfigDiffInspector {
         }
         final name = p.basename(entry.path);
         if (FrontmatterDocument.isIgnoredMarkdownName(name, '.md')) continue;
-        final raw = _safeReadString(entry.path, errorsOut, 'subagents:$name');
+        final raw =
+            _probe.safeReadString(entry.path, errorsOut, 'subagents:$name');
         if (raw == null) continue;
         final subagent = frontmatterParser.parseSubagent(raw, path: entry.path);
 
@@ -387,7 +407,7 @@ class ConfigDiffInspector {
           'agents',
           '${subagent.name}.md',
         );
-        _inspectRenderedTarget(
+        _probe.inspectRenderedTarget(
           diffs: diffs,
           errorsOut: errorsOut,
           frontmatterParser: frontmatterParser,
@@ -406,7 +426,7 @@ class ConfigDiffInspector {
           'agents',
           '${subagent.name}.md',
         );
-        _inspectRenderedTarget(
+        _probe.inspectRenderedTarget(
           diffs: diffs,
           errorsOut: errorsOut,
           frontmatterParser: frontmatterParser,
@@ -476,7 +496,7 @@ class ConfigDiffInspector {
     }
 
     if (entityType == FileSystemEntityType.link) {
-      final resolved = _resolveLinkTarget(targetPath);
+      final resolved = _probe.resolveLinkTarget(targetPath);
       if (resolved == null || !File(resolved).existsSync()) {
         final lineDiff = computeLineDiff(
           oldText: '',
@@ -503,12 +523,13 @@ class ConfigDiffInspector {
       }
 
       final pointsToTarget =
-          p.normalize(resolved) == p.normalize(_safeResolve(canonicalPath));
+          p.normalize(resolved) == p.normalize(_probe.safeResolve(canonicalPath));
       if (pointsToTarget && !isConsolidated) {
         return;
       }
 
-      final actualText = _safeReadString(targetPath, errorsOut, 'diff:$id');
+      final actualText =
+          _probe.safeReadString(targetPath, errorsOut, 'diff:$id');
       if (isConsolidated && actualText == null) return;
       final lineDiff = computeLineDiff(
         oldText: actualText ?? '',
@@ -555,7 +576,7 @@ class ConfigDiffInspector {
       return;
     }
 
-    final actualText = _safeReadString(targetPath, errorsOut, 'diff:$id');
+    final actualText = _probe.safeReadString(targetPath, errorsOut, 'diff:$id');
     if (actualText == null) return;
     final lineDiff = computeLineDiff(
       oldText: actualText,
@@ -582,169 +603,6 @@ class ConfigDiffInspector {
         hunks: lineDiff.hunks,
         isLocallyEdited: !isConsolidated,
         isCanonicalNewer: isConsolidated,
-      ),
-    );
-  }
-
-  /// Unified probe for managed rendered target files (`rule` with SHA-256
-  /// marker classification, and `subagent` plain renders).
-  void _inspectRenderedTarget({
-    required List<DiffFile> diffs,
-    required List<DiffAgentError>? errorsOut,
-    required FrontmatterParser frontmatterParser,
-    required TargetRenderer targetRenderer,
-    required String id,
-    required AgentKind agent,
-    required DiffCategory category,
-    required String canonicalPath,
-    required String targetPath,
-    required String expectedContent,
-    String? expectedSourceSha,
-    bool isCursorMdc = false,
-  }) {
-    final isRule = expectedSourceSha != null;
-    final expectedRenderSha = isRule
-        ? frontmatterParser
-            .parseRule(
-              expectedContent,
-              path: targetPath,
-              isCursorMdc: isCursorMdc,
-            )
-            .renderSha256
-        : null;
-
-    final entityType =
-        FileSystemEntity.typeSync(targetPath, followLinks: false);
-    if (entityType == FileSystemEntityType.notFound) {
-      final lineDiff = computeLineDiff(
-        oldText: '',
-        newText: expectedContent,
-        oldLabel: targetPath,
-        newLabel: canonicalPath,
-      );
-      diffs.add(
-        DiffFile(
-          id: id,
-          agent: agent,
-          category: category,
-          driftKind: DiffDriftKind.missingTarget,
-          canonicalPath: canonicalPath,
-          targetPath: targetPath,
-          summary: isRule
-              ? 'Rendered rule file is missing from ${agent.displayName}.'
-              : 'Rendered ${category.name} missing from ${agent.displayName}.',
-          unifiedDiff: lineDiff.unifiedDiff,
-          hunks: lineDiff.hunks,
-          expectedRenderSha256: expectedRenderSha,
-          expectedSourceSha256: expectedSourceSha,
-          isCanonicalNewer: true,
-        ),
-      );
-      return;
-    }
-
-    if (entityType == FileSystemEntityType.link) {
-      final resolved = _resolveLinkTarget(targetPath);
-      final broken = resolved == null || !File(resolved).existsSync();
-      final actualText =
-          broken ? '' : (_safeReadString(targetPath, errorsOut, 'diff:$id') ?? '');
-      final lineDiff = computeLineDiff(
-        oldText: actualText,
-        newText: expectedContent,
-        oldLabel: targetPath,
-        newLabel: canonicalPath,
-      );
-      diffs.add(
-        DiffFile(
-          id: id,
-          agent: agent,
-          category: category,
-          driftKind:
-              broken ? DiffDriftKind.brokenSymlink : DiffDriftKind.symlinkMismatch,
-          canonicalPath: canonicalPath,
-          targetPath: targetPath,
-          summary: broken
-              ? (isRule
-                  ? 'Target rule symlink is broken.'
-                  : 'Target ${category.name} symlink is broken.')
-              : (isRule
-                  ? 'Target rule is a symlink instead of a managed rendered file.'
-                  : 'Target ${category.name} is a symlink instead of a rendered file.'),
-          unifiedDiff: lineDiff.unifiedDiff,
-          hunks: lineDiff.hunks,
-          expectedRenderSha256: expectedRenderSha,
-          expectedSourceSha256: expectedSourceSha,
-        ),
-      );
-      return;
-    }
-
-    final actualText = _safeReadString(targetPath, errorsOut, 'diff:$id');
-    if (actualText == null) return;
-    final lineDiff = computeLineDiff(
-      oldText: actualText,
-      newText: expectedContent,
-      oldLabel: targetPath,
-      newLabel: canonicalPath,
-    );
-    if (!lineDiff.hasChanges) return;
-
-    if (!isRule) {
-      diffs.add(
-        DiffFile(
-          id: id,
-          agent: agent,
-          category: category,
-          driftKind: DiffDriftKind.contentDrifted,
-          canonicalPath: canonicalPath,
-          targetPath: targetPath,
-          summary: 'Target ${category.name} differs from canonical render.',
-          unifiedDiff: lineDiff.unifiedDiff,
-          hunks: lineDiff.hunks,
-          isLocallyEdited: true,
-        ),
-      );
-      return;
-    }
-
-    final actualRule = frontmatterParser.parseRule(
-      actualText,
-      path: targetPath,
-      isCursorMdc: isCursorMdc,
-    );
-    final strippedActual =
-        targetRenderer.stripManagedMarkerFromDocument(actualText);
-    final computedActualRenderSha = PureSha256.stringHex12(strippedActual);
-    final isLocallyEdited = actualRule.renderSha256 == null ||
-        computedActualRenderSha != actualRule.renderSha256;
-    final isCanonicalNewer = actualRule.sourceSha256 != null &&
-        actualRule.sourceSha256 != expectedSourceSha;
-
-    final summary = isLocallyEdited && isCanonicalNewer
-        ? 'Both target rule and canonical rule changed.'
-        : isLocallyEdited
-            ? 'Target rule was edited locally.'
-            : isCanonicalNewer
-                ? 'Canonical rule updated since last sync.'
-                : 'Target rule content differs from expected render.';
-
-    diffs.add(
-      DiffFile(
-        id: id,
-        agent: agent,
-        category: category,
-        driftKind: DiffDriftKind.contentDrifted,
-        canonicalPath: canonicalPath,
-        targetPath: targetPath,
-        summary: summary,
-        unifiedDiff: lineDiff.unifiedDiff,
-        hunks: lineDiff.hunks,
-        expectedRenderSha256: expectedRenderSha,
-        actualRenderSha256: actualRule.renderSha256,
-        expectedSourceSha256: expectedSourceSha,
-        actualSourceSha256: actualRule.sourceSha256,
-        isLocallyEdited: isLocallyEdited,
-        isCanonicalNewer: isCanonicalNewer,
       ),
     );
   }
@@ -790,7 +648,7 @@ class ConfigDiffInspector {
       if (!matchesManagedExt) continue;
       if (expectedFileNames.contains(name)) continue;
 
-      final content = _safeReadString(
+      final content = _probe.safeReadString(
         entry.path,
         errorsOut,
         'rules:${agent.name}:$name',
@@ -817,44 +675,6 @@ class ConfigDiffInspector {
           isLocallyEdited: true,
         ),
       );
-    }
-  }
-
-  static String? _resolveLinkTarget(String linkPath) {
-    try {
-      final raw = Link(linkPath).targetSync();
-      final joined = p.isAbsolute(raw) ? raw : p.join(p.dirname(linkPath), raw);
-      return _safeResolve(joined);
-    } on FileSystemException {
-      return null;
-    }
-  }
-
-  static String _safeResolve(String path) {
-    try {
-      return File(path).resolveSymbolicLinksSync();
-    } on FileSystemException {
-      return p.normalize(path);
-    }
-  }
-
-  static String? _safeReadString(
-    String path,
-    List<DiffAgentError>? errorsOut,
-    String scope,
-  ) {
-    try {
-      return File(path).readAsStringSync();
-    } on FileSystemException catch (e) {
-      errorsOut?.add(
-        DiffAgentError(
-          scope: scope,
-          path: path,
-          message: e.message,
-          osErrorCode: e.osError?.errorCode,
-        ),
-      );
-      return null;
     }
   }
 }

@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../core/watcher/launchd_watcher_helper.dart';
 import '../../../shared/widgets/app_button.dart';
+import '../../../shared/widgets/app_card.dart';
+import '../../../shared/widgets/app_text_field.dart';
 import '../../../shared/widgets/confirm_dialog.dart';
 
 /// AI CLI probe + custom executable override + OS watcher (`launchd`/`systemd`)
@@ -44,34 +46,28 @@ class CliAndWatcherCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
 
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: t.bgSurface,
-        borderRadius: BorderRadius.circular(AppMetrics.cardRadius),
-        border: Border.all(color: t.borderSubtle),
-      ),
+    return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           Wrap(
-            spacing: 8,
-            runSpacing: 6,
+            spacing: AppMetrics.spaceSm,
+            runSpacing: AppMetrics.spaceXs,
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: <Widget>[
               Text(
                 '智能体 CLI 探测与监听协同',
                 style: t.sans(
-                  fontSize: 13,
+                  fontSize: AppMetrics.fontLabel,
                   fontWeight: FontWeight.w600,
                   color: t.textPrimary,
                 ),
               ),
               Wrap(
-                spacing: 6,
-                runSpacing: 6,
+                spacing: AppMetrics.spaceXs,
+                runSpacing: AppMetrics.spaceXs,
                 children: <Widget>[
                   AppButton.secondary(
                     label: '检测版本',
@@ -90,11 +86,11 @@ class CliAndWatcherCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: AppMetrics.spaceMd),
           if (cliStatuses.isEmpty)
             Text(
               '正在探测本地 AI CLI...',
-              style: t.sans(fontSize: 11.5, color: t.textMuted),
+              style: t.sans(fontSize: AppMetrics.fontBody, color: t.textMuted),
             )
           else
             for (final cli in cliStatuses) ...<Widget>[
@@ -102,7 +98,7 @@ class CliAndWatcherCard extends StatelessWidget {
                 status: cli,
                 onEdit: () => _openOverrideDialog(context, cli),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: AppMetrics.spaceXs),
             ],
         ],
       ),
@@ -137,20 +133,17 @@ class WatcherControlsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return Container(
+    return AppCard(
+      color: t.bgCanvas,
+      radius: AppMetrics.controlRadius,
       padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: t.bgCanvas,
-        borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
-        border: Border.all(color: t.borderSubtle),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           Text(
             '进程内监听：${isInProcessWatcherRunning ? '运行中' : '已暂停'} (${watcherDebounceMs}ms 防抖) · ${_osWatcherSummary()}',
             style: t.sans(
-              fontSize: 11,
+              fontSize: AppMetrics.fontCaption,
               fontWeight: FontWeight.w500,
               color: t.textSecondary,
             ),
@@ -159,13 +152,16 @@ class WatcherControlsCard extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               '隔离模式已启用 --no-load：安装/卸载仅作用于沙箱 plist，不触碰真实系统 LaunchAgents',
-              style: t.sans(fontSize: 10.5, color: t.textMuted),
+              style: t.sans(
+                fontSize: AppMetrics.fontCaption,
+                color: t.textMuted,
+              ),
             ),
           ],
-          const SizedBox(height: 8),
+          const SizedBox(height: AppMetrics.spaceSm),
           Wrap(
-            spacing: 6,
-            runSpacing: 6,
+            spacing: AppMetrics.spaceXs,
+            runSpacing: AppMetrics.spaceXs,
             children: <Widget>[
               AppButton.secondary(
                 label: isInProcessWatcherRunning ? '暂停进程监听' : '启动进程监听',
@@ -224,13 +220,10 @@ class _CliProbeRow extends StatelessWidget {
     final pathText =
         status.overrideError ?? status.resolvedPath ?? '未在 PATH 或标准路径检测到';
 
-    return Container(
+    return AppCard(
+      color: t.bgCanvas,
+      radius: AppMetrics.controlRadius,
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(
-        color: t.bgCanvas,
-        borderRadius: BorderRadius.circular(7),
-        border: Border.all(color: t.borderSubtle),
-      ),
       child: Row(
         children: <Widget>[
           Container(
@@ -238,7 +231,7 @@ class _CliProbeRow extends StatelessWidget {
             height: 6,
             decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: AppMetrics.spaceSm),
           SizedBox(
             width: 86,
             child: Text(
@@ -246,7 +239,7 @@ class _CliProbeRow extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: t.sans(
-                fontSize: 11.5,
+                fontSize: AppMetrics.fontBody,
                 fontWeight: FontWeight.w600,
                 color: t.textPrimary,
               ),
@@ -257,14 +250,17 @@ class _CliProbeRow extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
               decoration: BoxDecoration(
                 color: t.accentTint,
-                borderRadius: BorderRadius.circular(4),
+                borderRadius: BorderRadius.circular(AppMetrics.chipRadius),
               ),
               child: Text(
                 status.version!,
-                style: t.tabularMono(fontSize: 9.5, color: t.accentPrimary),
+                style: t.tabularMono(
+                  fontSize: AppMetrics.fontMicro,
+                  color: t.accentPrimary,
+                ),
               ),
             ),
-            const SizedBox(width: 6),
+            const SizedBox(width: AppMetrics.spaceXs),
           ],
           Expanded(
             child: Tooltip(
@@ -274,7 +270,7 @@ class _CliProbeRow extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: t.tabularMono(
-                  fontSize: 10.5,
+                  fontSize: AppMetrics.fontCaption,
                   color: status.overrideError != null
                       ? t.statusError
                       : t.textSecondary,
@@ -287,7 +283,7 @@ class _CliProbeRow extends StatelessWidget {
             message: '自定义 ${status.command} 路径',
             child: InkWell(
               onTap: onEdit,
-              borderRadius: BorderRadius.circular(5),
+              borderRadius: BorderRadius.circular(AppMetrics.chipRadius),
               child: Padding(
                 padding: const EdgeInsets.all(4),
                 child: Icon(
@@ -340,39 +336,28 @@ class _CliOverrideDialogState extends State<_CliOverrideDialog> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          TextField(
+          AppTextField(
             controller: _ctrl,
-            style: t.tabularMono(fontSize: 12, color: t.textPrimary),
-            decoration: InputDecoration(
-              labelText: '可执行文件路径',
-              hintText: '/usr/local/bin/${status.command}',
-              labelStyle: t.sans(fontSize: 11, color: t.textSecondary),
-              filled: true,
-              fillColor: t.bgCanvas,
-              isDense: true,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 10,
-                vertical: 9,
-              ),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(7),
-                borderSide: BorderSide(color: t.borderSubtle),
-              ),
-            ),
+            labelText: '可执行文件路径',
+            hintText: '/usr/local/bin/${status.command}',
+            mono: true,
           ),
           if (status.overrideError != null) ...<Widget>[
-            const SizedBox(height: 8),
+            const SizedBox(height: AppMetrics.spaceSm),
             Text(
               status.overrideError!,
-              style: t.sans(fontSize: 11, color: t.statusError),
+              style: t.sans(
+                fontSize: AppMetrics.fontCaption,
+                color: t.statusError,
+              ),
             ),
           ],
         ],
       ),
       footer: Wrap(
         alignment: WrapAlignment.end,
-        spacing: 8,
-        runSpacing: 8,
+        spacing: AppMetrics.spaceSm,
+        runSpacing: AppMetrics.spaceSm,
         children: <Widget>[
           if (status.isCustomOverride)
             AppButton.destructive(

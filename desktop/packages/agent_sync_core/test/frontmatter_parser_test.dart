@@ -173,7 +173,7 @@ description: Just a summary without trigger
       );
       expect(
         diffAuditor.targets,
-        equals(const <AgentKind>[AgentKind.agy, AgentKind.claude]),
+        equals(const <AgentKind>[AgentKind.agy, AgentKind.claude, AgentKind.mcode]),
       );
     });
 

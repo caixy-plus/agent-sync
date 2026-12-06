@@ -5,6 +5,8 @@ import 'package:path/path.dart' as p;
 
 import '../../../app/theme/app_theme.dart';
 import '../../../shared/widgets/app_button.dart';
+import '../../../shared/widgets/app_card.dart';
+import '../../../shared/widgets/app_snack_bar.dart';
 import '../../../shared/widgets/empty_state_view.dart';
 import '../diff_controller.dart';
 
@@ -41,8 +43,8 @@ class UnifiedDiffPanel extends StatelessWidget {
       return EmptyStateView(
         icon: Icons.check_circle_outline,
         iconColor: context.tokens.statusHealthy,
-        title: '5 个智能体配置完全一致',
-        subtitle: '全部全局指令、Rules (.mdc)、Subagents 与 Hooks 均与当前配置套一致',
+        title: '${AgentKind.values.length} 个智能体配置完全一致',
+        subtitle: '已纳管的全局指令、Rules (.mdc)、Skills 与 Subagents 均与当前配置套一致',
       );
     }
 
@@ -121,13 +123,8 @@ class _DriftFileList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return Container(
+    return AppCard(
       padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: t.bgSurface,
-        borderRadius: BorderRadius.circular(AppMetrics.cardRadius),
-        border: Border.all(color: t.borderSubtle),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -135,7 +132,7 @@ class _DriftFileList extends StatelessWidget {
           Text(
             '配置漂移文件 ($totalCount)',
             style: t.sans(
-              fontSize: 12,
+              fontSize: AppMetrics.fontBody,
               fontWeight: FontWeight.w600,
               color: t.textPrimary,
             ),
@@ -146,26 +143,17 @@ class _DriftFileList extends StatelessWidget {
               key: ValueKey<String>('diff-search-${activeProfilePath ?? ''}'),
               initialValue: searchQuery,
               onChanged: onSearchChanged,
-              style: t.sans(fontSize: 11, color: t.textPrimary),
+              style: t.sans(
+                fontSize: AppMetrics.fontCaption,
+                color: t.textPrimary,
+              ),
               decoration: InputDecoration(
                 hintText: '筛选 Agent 或文件...',
-                hintStyle: t.sans(fontSize: 11, color: t.textMuted),
+                hintStyle: t.sans(
+                  fontSize: AppMetrics.fontCaption,
+                  color: t.textMuted,
+                ),
                 prefixIcon: Icon(Icons.search, size: 14, color: t.textMuted),
-                isDense: true,
-                filled: true,
-                fillColor: t.bgCanvas,
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 7,
-                ),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(7),
-                  borderSide: BorderSide(color: t.borderSubtle),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(7),
-                  borderSide: BorderSide(color: t.borderSubtle),
-                ),
               ),
             ),
           ],
@@ -178,7 +166,10 @@ class _DriftFileList extends StatelessWidget {
                     child: Text(
                       '无匹配的漂移项',
                       textAlign: TextAlign.center,
-                      style: t.sans(fontSize: 11, color: t.textMuted),
+                      style: t.sans(
+                        fontSize: AppMetrics.fontCaption,
+                        color: t.textMuted,
+                      ),
                     ),
                   )
                 : ListView.separated(
@@ -192,12 +183,18 @@ class _DriftFileList extends StatelessWidget {
                       final fileName = p.basename(item.targetPath);
                       return InkWell(
                         onTap: () => onSelect(item.id),
-                        borderRadius: BorderRadius.circular(8),
+                        hoverColor: t.bgMuted,
+                        focusColor: t.accentTint,
+                        borderRadius: BorderRadius.circular(
+                          AppMetrics.controlRadius,
+                        ),
                         child: Container(
                           padding: const EdgeInsets.all(8),
                           decoration: BoxDecoration(
                             color: active ? t.accentTint : t.bgCanvas,
-                            borderRadius: BorderRadius.circular(8),
+                            borderRadius: BorderRadius.circular(
+                              AppMetrics.controlRadius,
+                            ),
                             border: Border.all(
                               color: active ? t.accentPrimary : t.borderSubtle,
                             ),
@@ -210,7 +207,7 @@ class _DriftFileList extends StatelessWidget {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: t.tabularMono(
-                                  fontSize: 11,
+                                  fontSize: AppMetrics.fontCaption,
                                   fontWeight: FontWeight.w600,
                                   color: active
                                       ? t.accentPrimary
@@ -223,7 +220,7 @@ class _DriftFileList extends StatelessWidget {
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: t.sans(
-                                  fontSize: 10.5,
+                                  fontSize: AppMetrics.fontCaption,
                                   color: t.textSecondary,
                                 ),
                               ),
@@ -277,17 +274,15 @@ class _DiffPreviewBox extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     if (drift == null) {
-      return Container(
+      return AppCard(
         padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          color: t.bgSurface,
-          borderRadius: BorderRadius.circular(AppMetrics.cardRadius),
-          border: Border.all(color: t.borderSubtle),
-        ),
         child: Center(
           child: Text(
             '请在左侧选择一个漂移文件查看对比详情',
-            style: t.sans(fontSize: 12, color: t.textMuted),
+            style: t.sans(
+              fontSize: AppMetrics.fontBody,
+              color: t.textMuted,
+            ),
           ),
         ),
       );
@@ -299,13 +294,8 @@ class _DiffPreviewBox extends StatelessWidget {
         ? '(无对应 SSOT 规范文件)'
         : abbreviateHomePath(item.canonicalPath, homeDir);
 
-    return Container(
+    return AppCard(
       padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: t.bgSurface,
-        borderRadius: BorderRadius.circular(AppMetrics.cardRadius),
-        border: Border.all(color: t.borderSubtle),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -321,7 +311,7 @@ class _DiffPreviewBox extends StatelessWidget {
                 child: Text(
                   '$targetDisp ↔ $canonDisp',
                   style: t.tabularMono(
-                    fontSize: 11,
+                    fontSize: AppMetrics.fontCaption,
                     fontWeight: FontWeight.w600,
                     color: t.textPrimary,
                   ),
@@ -338,12 +328,7 @@ class _DiffPreviewBox extends StatelessWidget {
                     compact: true,
                     onPressed: () {
                       Clipboard.setData(ClipboardData(text: item.targetPath));
-                      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                        const SnackBar(
-                          content: Text('已复制目标文件路径到剪贴板'),
-                          duration: Duration(seconds: 2),
-                        ),
-                      );
+                      showAppSnackBar(context, '已复制目标文件路径到剪贴板');
                     },
                   ),
                   Container(
@@ -353,12 +338,12 @@ class _DiffPreviewBox extends StatelessWidget {
                     ),
                     decoration: BoxDecoration(
                       color: t.bgMuted,
-                      borderRadius: BorderRadius.circular(6),
+                      borderRadius: BorderRadius.circular(AppMetrics.chipRadius),
                     ),
                     child: Text(
                       '只读对比 · 不自动修改',
                       style: t.sans(
-                        fontSize: 10.5,
+                        fontSize: AppMetrics.fontCaption,
                         fontWeight: FontWeight.w500,
                         color: t.textSecondary,
                       ),
@@ -402,7 +387,10 @@ class _DiffLinesView extends StatelessWidget {
           scrollDirection: Axis.horizontal,
           child: SelectableText(
             raw,
-            style: t.tabularMono(fontSize: 10.5, color: t.textSecondary),
+            style: t.tabularMono(
+              fontSize: AppMetrics.fontCaption,
+              color: t.textSecondary,
+            ),
           ),
         ),
       );
@@ -425,7 +413,7 @@ class _DiffLinesView extends StatelessWidget {
                   child: Text(
                     hunk.header,
                     style: t.tabularMono(
-                      fontSize: 10.5,
+                      fontSize: AppMetrics.fontCaption,
                       fontWeight: FontWeight.w600,
                       color: t.accentPrimary,
                     ),
@@ -468,7 +456,10 @@ class _DiffLineRow extends StatelessWidget {
             child: Text(
               oldStr,
               textAlign: TextAlign.right,
-              style: t.tabularMono(fontSize: 10, color: t.textMuted),
+              style: t.tabularMono(
+                fontSize: AppMetrics.fontMicro,
+                color: t.textMuted,
+              ),
             ),
           ),
           const SizedBox(width: 4),
@@ -477,13 +468,19 @@ class _DiffLineRow extends StatelessWidget {
             child: Text(
               newStr,
               textAlign: TextAlign.right,
-              style: t.tabularMono(fontSize: 10, color: t.textMuted),
+              style: t.tabularMono(
+                fontSize: AppMetrics.fontMicro,
+                color: t.textMuted,
+              ),
             ),
           ),
           const SizedBox(width: 8),
           Text(
             '$prefix ${line.content}',
-            style: t.tabularMono(fontSize: 10.5, color: fg),
+            style: t.tabularMono(
+              fontSize: AppMetrics.fontCaption,
+              color: fg,
+            ),
           ),
         ],
       ),
@@ -509,11 +506,15 @@ class _MiniBadge extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: BorderRadius.circular(AppMetrics.chipRadius),
       ),
       child: Text(
         label,
-        style: t.sans(fontSize: 9.5, fontWeight: FontWeight.w600, color: fg),
+        style: t.sans(
+          fontSize: AppMetrics.fontMicro,
+          fontWeight: FontWeight.w600,
+          color: fg,
+        ),
       ),
     );
   }

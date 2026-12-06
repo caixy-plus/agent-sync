@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/navigation.dart';
 import '../../../app/providers/core_providers.dart';
 import '../../../app/providers/workspace_providers.dart';
+import '../../../app/theme/app_theme.dart';
+import '../../../shared/widgets/app_snack_bar.dart';
 import '../../../shared/widgets/error_banner.dart';
 import 'widgets/agent_status_grid.dart';
 import 'widgets/budget_health_card.dart';
@@ -45,12 +47,9 @@ class OverviewScreen extends ConsumerWidget {
     );
     if (!context.mounted) return;
     if (!res.launched) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(
-          content: Text(
-            res.errorMessage ?? '无法启动 ${agent.displayName} CLI',
-          ),
-        ),
+      showAppSnackBar(
+        context,
+        res.errorMessage ?? '无法启动 ${agent.displayName} CLI',
       );
     }
   }
@@ -84,7 +83,7 @@ class OverviewScreen extends ConsumerWidget {
                   .read(workspaceControllerProvider.notifier)
                   .dismissError(),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: AppMetrics.spaceLg),
           ],
 
           OverviewHeaderBanner(
@@ -93,7 +92,7 @@ class OverviewScreen extends ConsumerWidget {
             onSyncNow: () =>
                 ref.read(workspaceControllerProvider.notifier).syncNow(),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppMetrics.spaceLg),
 
           CliQuickLauncherBar(
             cliStatuses: snapshot.cliStatuses,
@@ -102,17 +101,13 @@ class OverviewScreen extends ConsumerWidget {
             onConfigureMissing: () =>
                 navigateWithGuard(context, ref, AppTab.settings),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppMetrics.spaceLg),
 
           AgentStatusGrid(
+            homeDir: ref.watch(envContextProvider).homeDir,
             snapshot: snapshot,
             onTapAgent: (AgentTargetStatus status) async {
-              if (!status.hookStatus.registered) {
-                final workspace = ref.read(workspaceControllerProvider.notifier);
-                await navigateWithGuard(context, ref, AppTab.skills,
-                    skillsSubTabIndex: 3);
-                await workspace.refreshSnapshotOnly();
-              } else if (status.health == HealthSeverity.healthy) {
+              if (status.health == HealthSeverity.healthy) {
                 await navigateWithGuard(
                   context,
                   ref,
@@ -126,7 +121,7 @@ class OverviewScreen extends ConsumerWidget {
             onTapTemplateQuickCard: () =>
                 navigateWithGuard(context, ref, AppTab.profiles),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppMetrics.spaceLg),
 
           LayoutBuilder(
             builder: (BuildContext ctx, BoxConstraints constraints) {

@@ -206,7 +206,7 @@ void main() {
       expect(betaRule.hasAnyExclusion, isFalse);
     });
 
-    test('BUG-1: preserves dirty Tab 0 draftDoc & pendingReasons across repairHooksSync and watcher syncCompleted', () async {
+    test('BUG-1: preserves dirty Tab 0 draftDoc & pendingReasons across watcher syncCompleted', () async {
       final watchControllers = <String, StreamController<WatchEvent>>{};
       addTearDown(() async {
         for (final c in watchControllers.values) {
@@ -243,23 +243,7 @@ void main() {
         1,
       );
 
-      // 1. repairHooksSync (SyncScope.hooks) must not wipe dirty Tab 0 edits.
-      final hooksOk = await ctrl.repairHooksSync();
-      expect(hooksOk, isTrue);
-      expect(engine.syncCalls, 1);
-
-      var afterHooks = container.read(skillsControllerProvider);
-      expect(afterHooks.computeDirtyCount(parser), 1);
-      expect(
-        afterHooks.allRules
-            .firstWhere((ExclusionRule r) => r.skillName == 'beta-skill')
-            .isExcludedFor(ExclusionTarget.codex),
-        isTrue,
-      );
-      expect(afterHooks.pendingReasons['beta-skill'], 'local draft reason');
-      expect(container.read(unsavedChangesGuardProvider).isDirty, isTrue);
-
-      // 2. Background DirectoryWatcherService syncCompleted must refresh
+      // Background DirectoryWatcherService syncCompleted must refresh
       // underlying workspace data (e.g. a newly added rule) without wiping draftDoc.
       Directory(p.join(agentsDir, 'rules')).createSync(recursive: true);
       File(p.join(agentsDir, 'rules', 'new-rule.md')).writeAsStringSync(
@@ -275,7 +259,7 @@ void main() {
       );
       await Future<void>.delayed(const Duration(milliseconds: 700));
 
-      expect(engine.syncCalls, 2);
+      expect(engine.syncCalls, 1);
       final afterWatcher = container.read(skillsControllerProvider);
       expect(
         afterWatcher.rules.any((RuleFile r) => r.fileName == 'new-rule.md'),

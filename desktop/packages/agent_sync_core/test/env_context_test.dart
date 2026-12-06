@@ -15,7 +15,7 @@ void main() {
 
       expect(ctx.homeDir, '/sandbox/alice');
       expect(ctx.defaultAgentsDir, '/sandbox/alice/.agent-config');
-      expect(ctx.appDataDir, '/sandbox/alice/.config/agent-sync-desktop');
+      expect(ctx.appDataDir, '/sandbox/alice/.config/agent-sync');
       expect(ctx.toolDir, '/sandbox/tool');
       expect(ctx.isIsolatedTestMode, isFalse);
     });
@@ -51,7 +51,7 @@ void main() {
       );
       expect(
         userProfileCtx.appDataDir,
-        r'C:\Sandbox\Carol\.config\agent-sync-desktop',
+        r'C:\Sandbox\Carol\.config\agent-sync',
       );
 
       final driveCtx = EnvContext.fromEnvironment(

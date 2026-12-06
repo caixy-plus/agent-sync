@@ -1,17 +1,94 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:agent_sync_core/agent_sync_core.dart';
 import 'package:agent_sync_desktop/app/app.dart';
 import 'package:agent_sync_desktop/app/navigation.dart';
+import 'package:agent_sync_desktop/app/providers/skill_change_providers.dart';
+import 'package:agent_sync_desktop/core/watcher/directory_watcher_service.dart';
+import 'package:agent_sync_desktop/features/diff/diff_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+import 'package:watcher/watcher.dart';
 
 import 'test_harness.dart';
 
 void main() {
   group('DiffScreen (04 / 04b)', () {
+    testWidgets(
+      'keeps skill changes in the app when system notifications are disabled',
+      (tester) async {
+        final sandbox = IsolatedWidgetSandbox.create(seedWorkspace: true);
+        addTearDown(sandbox.dispose);
+        final target = p.join(sandbox.homeDir, '.claude', 'skills');
+        Directory(target).createSync(recursive: true);
+        final events = StreamController<WatchEvent>.broadcast();
+        addTearDown(events.close);
+        final quietEvents = StreamController<WatchEvent>.broadcast();
+        addTearDown(quietEvents.close);
+        final watcher = DirectoryWatcherService(
+          env: sandbox.env,
+          engine: sandbox.engine,
+          watcherFactory: (path) =>
+              path == target ? events.stream : quietEvents.stream,
+          debounceDuration: const Duration(milliseconds: 30),
+        );
+        addTearDown(watcher.dispose);
+        await setViewportSize(tester, const Size(980, 660));
+        await tester.pumpWidget(
+          sandbox.buildApp(initialTab: AppTab.diff, watcherOverride: watcher),
+        );
+        await tester.pumpAndSettle();
+        await watcher.start(agentsDir: sandbox.defaultAgentsDir);
+
+        sandbox.addUnmanagedSkillToHome('recent-skill');
+        events.add(
+          WatchEvent(
+            ChangeType.ADD,
+            p.join(target, 'recent-skill', 'SKILL.md'),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 40));
+        await tester.runAsync(watcher.stop);
+        await tester.pumpAndSettle();
+
+        expect(find.text('recent-skill'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(sandbox.buildApp(initialTab: AppTab.diff));
+        await tester.pumpAndSettle();
+        expect(find.text('recent-skill'), findsOneWidget);
+        final change = find.text('recent-skill');
+        final container = ProviderScope.containerOf(tester.element(change));
+        final view = find.descendant(
+          of: find.byType(DiffScreen),
+          matching: find.byType(Scrollable),
+        ).first;
+        final position = tester.state<ScrollableState>(view).position;
+        position.jumpTo(position.maxScrollExtent);
+        await tester.pumpAndSettle();
+        final inbox = container.read(skillChangeInboxProvider.notifier);
+        inbox.focus(p.join(target, 'recent-skill'));
+        await tester.pumpAndSettle();
+        expect(position.pixels, 0);
+        position.jumpTo(position.maxScrollExtent);
+        await tester.pumpAndSettle();
+        inbox.focus(p.join(target, 'recent-skill'));
+        await tester.pumpAndSettle();
+        expect(position.pixels, 0);
+        await tester.tap(find.byTooltip('标为已处理'));
+        await tester.pumpAndSettle();
+        expect(find.text('recent-skill'), findsNothing);
+        expect(
+          File(p.join(target, 'recent-skill', 'SKILL.md')).existsSync(),
+          isTrue,
+        );
+        expect(sandbox.engine.syncCalls, 0);
+      },
+    );
+
     for (final Size viewport in const <Size>[
       Size(980, 660),
       Size(840, 560),
@@ -99,7 +176,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('5 个智能体配置完全一致'), findsOneWidget);
+        expect(find.text('6 个智能体配置完全一致'), findsOneWidget);
         expect(find.text('local-helper'), findsNothing);
         await tester.tap(find.text('查看本机技能与规则'));
         await tester.pumpAndSettle();

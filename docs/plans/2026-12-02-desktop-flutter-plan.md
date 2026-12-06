@@ -11,7 +11,7 @@
 `agent-sync` 采用**工具引擎 (`TOOL_DIR`) 与个人配置数据 (`AGENTS_DIR`，默认 `~/.agent-config/`) 分离**的架构（详见 [架构说明](../architecture.md) 与 [项目总览](../../README.md)）：
 
 - **同步范围**：覆盖 **Antigravity (AGY)**、**Claude Code**、**Codex**、**Cursor**、**OpenCode** 共 5 个编码 Agent。
-- **核心能力**：全局指令软链/硬链/Junction 同步、Skills 分发与按 Agent 排除（`skills/skills-exclude.md`）、双向模块化规则转换（`rules/*.md` 与 `.mdc`、SHA-256 漂移检测）、自定义 Subagents 分发、生命周期 Hooks 合并（详见 [Hooks 与校验器文档](../hooks.md)）、3D 指令预算检查（`<=200` 行、`<=12 KB`、`<=300` 字符/行）、健康自检（`doctor`）以及私有 Git 仓库安全备份（详见 [私有备份指南](../backup-guide.md)）。
+- **核心能力**：全局指令软链/硬链/Junction 同步、Skills 分发与按 Agent 排除（`skills/skills-exclude.md`）、双向模块化规则转换（`rules/*.md` 与 `.mdc`、SHA-256 漂移检测）、自定义 Subagents 分发、3D 指令预算检查（`<=200` 行、`<=12 KB`、`<=300` 字符/行）、健康自检（`doctor`）以及私有 Git 仓库安全备份（详见 [私有备份指南](../backup-guide.md)）。
 - **本地验证环境**：已检测 **Flutter 3.41.7** / **Dart 3.11.5**（`macos_arm64`）；**Pencil** 桌面端已运行并接入 MCP。
 
 ### 1.2 核心产品功能需求（7 大支柱）
@@ -29,7 +29,7 @@
 | 决策维度 | 最终选定方案 | 核心考量 |
 |---|---|---|
 | **引擎演进路线** | **Phase 1 MVP 封装现有 CLI + Dart 直读文件与进程内监听 → Phase 2 核心逻辑纯 Dart 化** | 兼顾快速上线与全功能一致性；二期通过 `agent_sync_core` 彻底消除 Windows 对 Git Bash 的依赖 |
-| **仓库目录结构** | **Monorepo 保留在当前仓库**（新增 `docs/plans/`、`design/`、`desktop/`） | CLI、模板、文档与桌面端同仓协同，共享 CI 与版本基线；现有 `bin/`、`lib/`、`hooks/` 零侵入 |
+| **仓库目录结构** | **Monorepo 保留在当前仓库**（新增 `docs/plans/`、`design/`、`desktop/`） | CLI、模板、文档与桌面端同仓协同，共享 CI 与版本基线；现有 `bin/`、`lib/` 保持职责边界 |
 | **功能定位与范围** | **均衡管理端**（状态栏图标与菜单 + 简约清爽主窗口） | 覆盖 5-Agent 总览、多配置套/分支切换、模板套用、一致性 Diff 与技能探测、Skills 排除、定时 Git 备份/本地导出、AI CLI 启动器、后台常驻与开机自启 |
 | **执行推进顺序** | **执行计划定稿 → Pencil (`.pen`) 界面设计与评审 → Flutter 工程开发** | 先对齐信息架构与视觉规范，再高保真落码，避免桌面端 UI 返工 |
 
@@ -43,13 +43,12 @@
 agent-sync/
 ├── bin/                          # [保持不变] 纯 Bash CLI 与 Windows PowerShell 封装
 ├── lib/                          # [保持不变] 现有同步、初始化、自检、备份脚本
-├── hooks/                        # [保持不变] 生命周期守护与预算/链接校验脚本
 ├── templates/                    # [保持不变] minimal / standard 模板载荷
 ├── tests/                        # [保持不变] 跨平台 E2E 测试套件
 ├── docs/
 │   ├── architecture.md
 │   ├── backup-guide.md
-│   ├── hooks.md
+│   ├── validation.md
 │   └── plans/
 │       └── 2026-12-02-desktop-flutter-plan.md   # 本文档
 ├── design/
@@ -77,7 +76,7 @@ agent-sync/
         ├── features/
         │   ├── overview/         # 总览页（5 Agent 状态 + AI 一键管理 + 一键同步/自检）
         │   ├── profiles/         # 多配置套管理、模板套用、复制编辑与 Git 分支切换
-        │   ├── skills/           # Skills 排除矩阵 + Rules/3D 预算/Subagents/Hooks 查看
+        │   ├── skills/           # Skills 排除矩阵 + Rules/3D 预算/Subagents 查看
         │   ├── diff/             # 只读技能探测与跨 Agent Diff 检查 + 一键转交 AI 处理
         │   ├── backup/           # 可选 Git 备份、定时备份调度与本地配置导出
         │   └── settings/         # 开机自启、托盘常驻、CLI 路径探测、主题与实时日志
@@ -88,7 +87,7 @@ agent-sync/
 
 严格遵守 [开发约束规范](../../AGENTS.md) 中的核心不变量：
 
-1. **CLI 零依赖与向后兼容**：`bin/agent-sync`、`lib/*.sh`、`hooks/agents-md-hook.sh` 必须保持纯 Bash 3.2+ 与 POSIX 工具实现，不得引入 Python、`jq` 或 Node.js 依赖；`install.ps1` 与 `bin/agent-sync.ps1` 保持纯 ASCII 与 LF 行尾。
+1. **CLI 零依赖与向后兼容**：`bin/agent-sync`、`lib/*.sh` 必须保持纯 Bash 3.2+ 与 POSIX 工具实现，不得引入 Python、`jq` 或 Node.js 依赖；`install.ps1` 与 `bin/agent-sync.ps1` 保持纯 ASCII 与 LF 行尾。
 2. **引擎与个人数据隔离**：桌面端同样严格区分 `TOOL_DIR` 与 `AGENTS_DIR`（默认 `~/.agent-config/`，以及多配置套注册表指向的其他本地配置目录），不得在代码或默认配置中硬编码个人仓库 URL、用户名或本机绝对路径。
 3. **跨平台行尾与安全红线**：`.gitattributes` 统一维护 LF；仓库与测试不得出现真实密钥或静态秘钥字面量格式。
 
@@ -132,13 +131,13 @@ agent-sync/
    - 左侧导航栏顶部置入 **「当前配置套 · Git 分支」快捷切换器**（如 `default-config · main ▾`），下方依次为：总览、配置与模板、Skills 与规则、差异中心（带角标）、备份与导出、设置与日志；底部常驻监听与下次定时备份状态。
    - 顶部状态横幅：一致性摘要、主按钮「一键同步全部」、次按钮「健康检查」。
    - **AI 智能体一键管理栏**：直接提供 `AGY`、`Claude Code`、`OpenCode`、`Codex` 四个统一胶囊按钮，一键在当前配置目录打开对应 Agent 会话。
-   - **5 个 Agent 状态卡片网格**（AGY / Claude Code / Codex / Cursor / OpenCode）：展示指令链接、Skills、Rules、Hooks 状态点。
+   - **5 个 Agent 状态卡片网格**（AGY / Claude Code / Codex / Cursor / OpenCode）：展示指令链接、Skills、Rules状态点。
    - 底部双栏摘要：左侧「新技能 & 差异快捷提示」，右侧「3D 指令预算概览」。
 2. **`02-Profiles-Templates`（多配置目录与模板中心）**
    - 上半区 **多套配置目录列表**：展示 `default`、`work-rust`、`frontend-clean` 等配置套卡片，包含路径、当前 Git 分支下拉切换/新建分支按钮、以及统一操作按钮「设为当前并同步」「复制」「编辑」「打开目录」。
    - 下半区 **模板库一键套用**：展示官方 `minimal`、`standard` 与用户自建模板，提供「套用到当前配置并同步多智能体」或「基于此模板创建新配置套」。
 3. **`03-Skills-Exclusion`（智能体技能排除规则与规则校验）**
-   - 顶部分段控制器：`Skills 排除矩阵` | `全局指令 & Rules (3D 预算)` | `Subagents` | `Hooks`。
+   - 顶部分段控制器：`Skills 排除矩阵` | `全局指令 & Rules (3D 预算)` | `Subagents`。
    - 主画板聚焦 **Skills 排除矩阵**：搜索框 + 按目标筛选 + 表格矩阵（`all` / `agy` / `claude` / `codex` / `public` 五列开关，直接映射 `skills/skills-exclude.md`）+ 排除原因行内备注 + 底部浮动「放弃更改 / 保存并同步」。
 4. **`04-Consistency-Diff`（技能探测与跨 Agent Diff 只读检查）**
    - 上半区 **自动探测新安装技能（只读）**：列出在 `~/.agents/skills`、`~/.claude/skills` 等目录中发现但尚未纳入统一配置目录的独立技能（标明来源路径与文件大小），仅提供「查看目录」快捷定位，不直接修改文件。
@@ -245,7 +244,7 @@ abstract class AgentSyncEngine {
    - 检测到配置目录为 Git 仓库时，封装 `git branch` / `git checkout` / `git checkout -b`，切换分支后自动执行 3D 预算检查与多智能体同步。
 3. **`DiffInspectionService`（严格只读技能探测与跨 Agent Diff 检查）**：
    - 对比 `~/.agents/skills`、`~/.claude/skills`、`~/.gemini/config/skills` 与当前配置套 `skills/`，过滤软链接/Junction 与已排除项，仅作只读展示与目录定位，**不在桌面端内部执行自动 `--adopt`、合并或覆盖写回**。
-   - 对比 `rules/*.md`、`.mdc`、全局指令与 Hooks 预期渲染结果，生成轻量只读 Diff 视图。
+   - 对比 `rules/*.md`、`.mdc`、全局指令的预期渲染结果，生成轻量只读 Diff 视图。
 4. **`BackupScheduler` 与 `LocalArchiveExporter`（定时 Git 备份与无 Git 本地导出）**：
    - `BackupScheduler` 仅在配置目录存在 `.git` 与 `origin` 时激活；定时触发前先获取 `.generated/sync.lock` 并执行 `check`，再执行安全提交推送（严禁 force push）。
    - `LocalArchiveExporter` 在无 Git 或需要离线迁移时，使用纯 Dart `archive` 将配置套打包为 `.zip`（排除 `.generated/` 与临时文件），支持导入还原为新配置套。
@@ -267,7 +266,7 @@ abstract class AgentSyncEngine {
 将核心能力迁移至 `desktop/packages/agent_sync_core/`（纯 Dart Package，无 Flutter UI 依赖）：
 
 1. **链接引擎**：封装 POSIX `Link` 与 Windows Win32 FFI（NTFS Symlink 检测、无开发者模式时自动降级 `mklink /J` 目录 Junction 与文件硬链接/复制）。
-2. **规则与配置渲染**：纯 Dart 实现 `rules/*.md` 与 Cursor `.mdc` 双向转换、SHA-256 漂移检测、`.generated/AGENTS.consolidated.md` 生成、Subagents 清单转换及 JSON Hook 无损合并。
+2. **规则与配置渲染**：纯 Dart 实现 `rules/*.md` 与 Cursor `.mdc` 双向转换、SHA-256 漂移检测、`.generated/AGENTS.consolidated.md` 生成、Subagents 清单转换。
 3. **内置校验与 Windows 零外部依赖**：纯 Dart 实现 3D 预算、Skill Frontmatter、相对链接检查，彻底移除 Windows 端对 Git for Windows / Git Bash 的依赖。
 4. **双引擎一致性验证**：建立 Golden Parity 测试套件，在隔离临时 `HOME` 目录下对比 `CliEngineAdapter` 与 `DartEngineAdapter` 输出，确保行为 100% 等价。
 
@@ -295,7 +294,7 @@ abstract class AgentSyncEngine {
 | **macOS App Sandbox 限制** | 无法访问隐藏目录与拉起外部 AI CLI | 构建配置显式禁用沙盒（`app-sandbox = false`），采用 DMG + 公证分发 |
 | **多配置套 / 分支切换中途中断** | 软链接指向切换不完整导致多 Agent 状态不一致 | 切换前获取 `.generated/sync.lock`，先切换配置套指针/Git 分支，再执行原子全量 `sync` 与 `doctor` 校验 |
 | **定时备份与手动操作并发冲突** | 定时任务与手动备份或文件监听撞车 | 共享 `.generated/sync.lock`；远端落后/分叉时仅在托盘与页面告警，绝不自动 `force push` |
-| **文件监听死循环** | 桌面端监听与 Hook 同时触发重复同步 | 排除 `.generated/` 与 `.git/`、500ms 防抖 + 1s 同步后冷却、检测并协调 macOS `launchd` 状态 |
+| **文件监听死循环** | 并发监听和手动操作触发重复同步 | 排除 `.generated/` 与 `.git/`、500ms 防抖 + 1s 同步后冷却、检测并协调 macOS `launchd` 状态 |
 | **Windows 符号链接与 MVP Git Bash 依赖** | 普通权限 `ln -s` 受限或未装 Git for Windows | Phase 1 自动降级 Junction/硬链接并清晰引导安装 Git；二期纯 Dart 引擎彻底消除 Git Bash 依赖 |
 
 ### 7.2 测试与验证纪律

@@ -4,6 +4,7 @@ enum AgentKind {
   claude,
   codex,
   cursor,
+  mcode,
   opencode;
 
   String get displayName => switch (this) {
@@ -11,6 +12,7 @@ enum AgentKind {
         AgentKind.claude => 'Claude Code',
         AgentKind.codex => 'Codex',
         AgentKind.cursor => 'Cursor',
+        AgentKind.mcode => 'MiniMax Code',
         AgentKind.opencode => 'OpenCode',
       };
 
@@ -19,16 +21,17 @@ enum AgentKind {
         AgentKind.claude => 'claude',
         AgentKind.codex => 'codex',
         AgentKind.cursor => 'cursor',
+        AgentKind.mcode => 'mcode',
         AgentKind.opencode => 'opencode',
       };
 
   bool get supportsModularRules => switch (this) {
         AgentKind.agy || AgentKind.claude || AgentKind.cursor => true,
-        AgentKind.codex || AgentKind.opencode => false,
+        AgentKind.codex || AgentKind.mcode || AgentKind.opencode => false,
       };
 
   bool get supportsSubagents => switch (this) {
-        AgentKind.agy || AgentKind.claude => true,
+        AgentKind.agy || AgentKind.claude || AgentKind.mcode => true,
         AgentKind.codex || AgentKind.cursor || AgentKind.opencode => false,
       };
 }
@@ -39,6 +42,7 @@ enum ExclusionTarget {
   agy,
   claude,
   codex,
+  mcode,
   public;
 
   String get headingName => name;
@@ -51,6 +55,7 @@ enum ExclusionTarget {
       'agy' || 'antigravity' => ExclusionTarget.agy,
       'claude' || 'claude-code' => ExclusionTarget.claude,
       'codex' || 'codex-cli' => ExclusionTarget.codex,
+      'mcode' || 'minimax' || 'minimax-code' || 'mavis' => ExclusionTarget.mcode,
       'public' || 'shared' || 'agents' => ExclusionTarget.public,
       _ => null,
     };
@@ -70,7 +75,6 @@ enum SyncScope {
   all,
   links,
   rules,
-  hooks,
   agents;
 
   String get cliValue => name;
@@ -213,6 +217,7 @@ enum DiffCategory {
   instruction,
   consolidatedInstruction,
   rule,
+  skill,
   subagent,
 }
 

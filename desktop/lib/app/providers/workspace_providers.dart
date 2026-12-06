@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 
 import '../../core/watcher/directory_watcher_service.dart';
 import 'core_providers.dart';
+import 'skill_change_providers.dart';
 import 'workspace_inspector.dart';
 import 'workspace_onboarding.dart';
 import 'workspace_snapshot.dart';
@@ -148,6 +149,17 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
             );
             unawaited(refreshSnapshotOnly());
           case WatchActivityKind.skillDirectoryChanged:
+            if (activity.skillChanges.isNotEmpty) {
+              ref
+                  .read(skillChangeInboxProvider.notifier)
+                  .record(activity.skillChanges);
+              final env = ref.read(envContextProvider);
+              unawaited(
+                ref
+                    .read(skillSystemNotificationsProvider)
+                    .show(activity.skillChanges, env.homeDir),
+              );
+            }
             unawaited(refreshDiffOnly());
           case WatchActivityKind.syncSkippedLocked:
             state = state.copyWith(

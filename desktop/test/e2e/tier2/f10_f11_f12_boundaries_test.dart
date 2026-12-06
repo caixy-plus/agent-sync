@@ -76,7 +76,7 @@ void main() {
         env: sandbox.envContext,
         agentsDir: sandbox.agentsDir,
       );
-      expect(statuses.length, 5);
+      expect(statuses.length, 6);
 
       final syncRes = await engine.sync(agentsDir: sandbox.agentsDir);
       expect(syncRes.isSuccess, isTrue, reason: syncRes.combinedOutput);
@@ -172,7 +172,7 @@ void main() {
         agentsDir: sandbox.agentsDir,
       );
       expect(overview.agentErrors, isEmpty);
-      expect(parser.inspectAll(env: sandbox.envContext, agentsDir: sandbox.agentsDir).length, 5);
+      expect(parser.inspectAll(env: sandbox.envContext, agentsDir: sandbox.agentsDir).length, 6);
       for (final d in dirs) {
         expect(const FrontmatterParser().loadSkillsDir(d), isA<List<SkillItem>>());
       }
@@ -591,7 +591,7 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(handle.env.defaultAgentsDir, sandbox.agentsDir);
       expect(find.byType(DiffScreen), findsOneWidget);
-      expect(find.text('5 个智能体配置完全一致'), findsOneWidget);
+      expect(find.text('6 个智能体配置完全一致'), findsOneWidget);
       expect(find.textContaining(sandbox.agentsDir), findsWidgets);
 
       final ruleText = File(p.join(sandbox.agentsDir, 'rules', 'rust.md')).readAsStringSync();

@@ -53,8 +53,8 @@ void main() {
         expect(find.byType(OnboardingScreen), findsOneWidget);
         expect(find.text(customAgentsDir), findsOneWidget);
 
-        await tester.ensureVisible(find.text('初始化并一键同步 5 个智能体'));
-        await tester.tap(find.text('初始化并一键同步 5 个智能体'));
+        await tester.ensureVisible(find.text('初始化并一键同步 6 个智能体'));
+        await tester.tap(find.text('初始化并一键同步 6 个智能体'));
         await pumpUntilSettled(tester);
 
         expect(find.byType(OnboardingScreen), findsNothing);
@@ -103,8 +103,8 @@ void main() {
 
         await tester.tap(find.text('standard（标准工程模板）'));
         await tester.pump();
-        await tester.ensureVisible(find.text('初始化并一键同步 5 个智能体'));
-        await tester.tap(find.text('初始化并一键同步 5 个智能体'));
+        await tester.ensureVisible(find.text('初始化并一键同步 6 个智能体'));
+        await tester.tap(find.text('初始化并一键同步 6 个智能体'));
         await pumpUntilSettled(tester);
 
         expect(find.byType(OnboardingScreen), findsNothing);
@@ -129,10 +129,9 @@ void main() {
           env: sandbox.envContext,
           agentsDir: sandbox.agentsDir,
         );
-        expect(statuses, hasLength(5));
+        expect(statuses, hasLength(6));
         for (final status in statuses) {
           expect(status.health, HealthSeverity.healthy);
-          expect(status.hookStatus.registered, isTrue);
         }
         final agy = statuses.firstWhere((AgentTargetStatus s) => s.agent == AgentKind.agy);
         final claude = statuses.firstWhere((AgentTargetStatus s) => s.agent == AgentKind.claude);

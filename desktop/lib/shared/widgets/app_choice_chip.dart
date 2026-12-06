@@ -44,6 +44,8 @@ class AppChoiceChip extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(AppMetrics.pillRadius),
+        hoverColor: t.bgMuted,
+        focusColor: t.accentTint,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 110),
           padding: EdgeInsets.symmetric(

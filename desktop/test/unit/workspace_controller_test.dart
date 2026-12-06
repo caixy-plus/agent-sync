@@ -202,7 +202,7 @@ void main() {
       final after = container.read(workspaceControllerProvider);
       expect(after.needsOnboarding, isFalse);
       expect(after.activeProfile?.path, p.normalize(defaultAgentsDir));
-      expect(after.agentStatuses, hasLength(5));
+      expect(after.agentStatuses, hasLength(6));
       // Consolidated 250-line file was ignored (includeConsolidatedIfPresent: false)
       expect(after.budgetMetrics?.overallStatus, BudgetStatus.healthy);
       expect(
@@ -256,7 +256,7 @@ void main() {
 
       final snap = container.read(workspaceControllerProvider);
       expect(snap.lockBusy, isTrue);
-      expect(snap.agentStatuses, hasLength(5));
+      expect(snap.agentStatuses, hasLength(6));
       expect(snap.errorCommand, contains('sync.lock'));
     });
 

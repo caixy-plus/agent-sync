@@ -12,7 +12,7 @@ import 'target_renderer.dart';
 
 /// Parses canonical & target frontmatter for `rules/*.md`, `rules/*.mdc`,
 /// `skills/*/SKILL.md`, and `agents/*.md` matching `lib/sync.sh` and
-/// `hooks/agents-md-hook.sh`.
+/// `lib/validate.sh`.
 class FrontmatterParser {
   const FrontmatterParser({this.budgetCalculator = const BudgetCalculator()});
 
@@ -229,7 +229,7 @@ class FrontmatterParser {
       _renderer.stripManagedMarkerFromDocument(content);
 
   /// Parses `skills/<name>/SKILL.md` matching `audit_skill_dir()` in
-  /// `hooks/agents-md-hook.sh:584-652`.
+  /// `lib/validate.sh`.
   SkillItem parseSkill(
     String content, {
     required String dirPath,
@@ -367,6 +367,7 @@ class FrontmatterParser {
 
     final mappedAgy = _mapToolsForAgy(tools);
     final mappedClaude = _mapToolsForClaude(tools);
+    final mappedMcode = _mapToolsForMcode(tools);
 
     return SubagentFile(
       fileName: fileName,
@@ -378,7 +379,8 @@ class FrontmatterParser {
       tools: List<String>.unmodifiable(tools),
       mappedAgyTools: List<String>.unmodifiable(mappedAgy),
       mappedClaudeTools: List<String>.unmodifiable(mappedClaude),
-      targets: const <AgentKind>[AgentKind.agy, AgentKind.claude],
+      mappedMcodeTools: List<String>.unmodifiable(mappedMcode),
+      targets: const <AgentKind>[AgentKind.agy, AgentKind.claude, AgentKind.mcode],
       body: split.body,
       validationErrors: List<String>.unmodifiable(errors),
     );
@@ -467,7 +469,8 @@ class FrontmatterParser {
           tools: const <String>[],
           mappedAgyTools: const <String>[],
           mappedClaudeTools: const <String>[],
-          targets: const <AgentKind>[AgentKind.agy, AgentKind.claude],
+          mappedMcodeTools: const <String>[],
+          targets: const <AgentKind>[AgentKind.agy, AgentKind.claude, AgentKind.mcode],
           body: '',
           validationErrors: List<String>.unmodifiable(<String>[
             '${f.path}: unreadable or invalid UTF-8 subagent file (${e.message})',
@@ -639,6 +642,40 @@ class FrontmatterParser {
       }
     }
     return out.isEmpty ? const <String>['read_file'] : out;
+  }
+
+  /// Maps canonical tool names onto MiniMax Code (MCode) tool names.
+  ///
+  /// MCode tool names are lowercase snake_case (e.g. `read`, `grep`,
+  /// `glob`, `bash`, `web_fetch`, `web_search`, `edit`, `write`),
+  /// matching `<data-dir>/agents/<name>/agent.md` frontmatter.
+  ///
+  /// Mirrors `map_agent_tools("mcode", ...)` in `lib/sync.sh`.
+  static List<String> _mapToolsForMcode(List<String> tools) {
+    if (tools.isEmpty) return const <String>['read', 'grep', 'glob'];
+    final out = <String>[];
+    void push(String t) {
+      if (!out.contains(t)) out.add(t);
+    }
+
+    for (final c in tools) {
+      if (c == 'read' || c == 'read_file') {
+        push('read');
+        push('grep');
+        push('glob');
+      } else if (c == 'shell' || c == 'bash' || c == 'run_command') {
+        push('bash');
+      } else if (c == 'web' || c == 'search_web') {
+        push('web_fetch');
+        push('web_search');
+      } else if (c == 'edit' || c == 'write') {
+        push('edit');
+        push('write');
+      } else {
+        push(c);
+      }
+    }
+    return out.isEmpty ? const <String>['read', 'grep', 'glob'] : out;
   }
 
   static List<String> _mapToolsForClaude(List<String> tools) {

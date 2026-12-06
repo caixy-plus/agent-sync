@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../../shared/widgets/app_button.dart';
+import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/app_choice_chip.dart';
+import '../../../shared/widgets/app_text_field.dart';
 import '../../../shared/widgets/app_toggle.dart';
 
 /// Scheduled Git backup configuration and status card backed by `BackupScheduler`.
@@ -93,13 +95,7 @@ class _ScheduledBackupCardState extends State<ScheduledBackupCard> {
 
     final cronPreview = _computeCronPreview(cfg);
 
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: t.bgSurface,
-        borderRadius: BorderRadius.circular(AppMetrics.cardRadius),
-        border: Border.all(color: t.borderSubtle),
-      ),
+    return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -113,7 +109,7 @@ class _ScheduledBackupCardState extends State<ScheduledBackupCard> {
                     Text(
                       '定时 Git 备份调度',
                       style: t.sans(
-                        fontSize: 13,
+                        fontSize: AppMetrics.fontLabel,
                         fontWeight: FontWeight.w600,
                         color: t.textPrimary,
                       ),
@@ -123,12 +119,15 @@ class _ScheduledBackupCardState extends State<ScheduledBackupCard> {
                       Platform.isMacOS
                           ? '按本地时间备份，退出应用后由 macOS 在后台唤起'
                           : '应用运行期间按本地时间备份，重新打开时补跑',
-                      style: t.sans(fontSize: 11, color: t.textSecondary),
+                      style: t.sans(
+                        fontSize: AppMetrics.fontCaption,
+                        color: t.textSecondary,
+                      ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: AppMetrics.spaceMd),
               AppToggle(
                 value: cfg.enabled,
                 semanticLabel: '启用定时 Git 备份',
@@ -141,7 +140,7 @@ class _ScheduledBackupCardState extends State<ScheduledBackupCard> {
               st != null &&
               !st.isActive &&
               st.inactiveReason != null) ...<Widget>[
-            const SizedBox(height: 8),
+            const SizedBox(height: AppMetrics.spaceSm),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
               decoration: BoxDecoration(
@@ -150,14 +149,17 @@ class _ScheduledBackupCardState extends State<ScheduledBackupCard> {
               ),
               child: Text(
                 '当前未激活：${st.inactiveReason}',
-                style: t.sans(fontSize: 11, color: t.statusWarning),
+                style: t.sans(
+                  fontSize: AppMetrics.fontCaption,
+                  color: t.statusWarning,
+                ),
               ),
             ),
           ],
-          const SizedBox(height: 10),
+          const SizedBox(height: AppMetrics.spaceMd),
           Wrap(
-            spacing: 6,
-            runSpacing: 6,
+            spacing: AppMetrics.spaceXs,
+            runSpacing: AppMetrics.spaceXs,
             children: <Widget>[
               for (final freq in BackupFrequency.values)
                 AppChoiceChip(
@@ -167,59 +169,41 @@ class _ScheduledBackupCardState extends State<ScheduledBackupCard> {
                 ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: AppMetrics.spaceMd),
           Wrap(
-            spacing: 10,
-            runSpacing: 8,
+            spacing: AppMetrics.spaceMd,
+            runSpacing: AppMetrics.spaceSm,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: <Widget>[
               if (cfg.frequency == BackupFrequency.daily ||
                   cfg.frequency == BackupFrequency.weekly)
                 SizedBox(
                   width: 145,
-                  child: TextField(
+                  child: AppTextField(
                     controller: _timeController,
-                    style: t.tabularMono(fontSize: 11.5, color: t.textPrimary),
-                    decoration: InputDecoration(
-                      labelText: '触发时间 (HH:MM)',
-                      labelStyle: t.sans(fontSize: 10.5, color: t.textSecondary),
-                      isDense: true,
-                      filled: true,
-                      fillColor: t.bgCanvas,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 8,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(7),
-                        borderSide: BorderSide(color: t.borderSubtle),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(7),
-                        borderSide: BorderSide(color: t.borderSubtle),
-                      ),
-                    ),
+                    labelText: '触发时间 (HH:MM)',
+                    mono: true,
                     onSubmitted: (String val) =>
                         _applyConfig(cfg.copyWith(timeOfDay: val.trim())),
                   ),
                 ),
               if (cfg.frequency == BackupFrequency.weekly)
                 DropdownButtonHideUnderline(
-                  child: Container(
+                  child: AppCard(
+                    color: t.bgCanvas,
+                    radius: AppMetrics.controlRadius,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
                       vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: t.bgCanvas,
-                      borderRadius: BorderRadius.circular(7),
-                      border: Border.all(color: t.borderSubtle),
                     ),
                     child: DropdownButton<int>(
                       value: cfg.weekday.clamp(1, 7),
                       isDense: true,
                       dropdownColor: t.bgSurface,
-                      style: t.sans(fontSize: 11.5, color: t.textPrimary),
+                      style: t.sans(
+                        fontSize: AppMetrics.fontBody,
+                        color: t.textPrimary,
+                      ),
                       items: const <DropdownMenuItem<int>>[
                         DropdownMenuItem<int>(value: 1, child: Text('每周一')),
                         DropdownMenuItem<int>(value: 2, child: Text('每周二')),
@@ -240,28 +224,10 @@ class _ScheduledBackupCardState extends State<ScheduledBackupCard> {
               if (cfg.frequency == BackupFrequency.customCron)
                 SizedBox(
                   width: 210,
-                  child: TextField(
+                  child: AppTextField(
                     controller: _cronController,
-                    style: t.tabularMono(fontSize: 11.5, color: t.textPrimary),
-                    decoration: InputDecoration(
-                      labelText: '5 段 Cron 表达式',
-                      labelStyle: t.sans(fontSize: 10.5, color: t.textSecondary),
-                      isDense: true,
-                      filled: true,
-                      fillColor: t.bgCanvas,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 8,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(7),
-                        borderSide: BorderSide(color: t.borderSubtle),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(7),
-                        borderSide: BorderSide(color: t.borderSubtle),
-                      ),
-                    ),
+                    labelText: '5 段 Cron 表达式',
+                    mono: true,
                     onSubmitted: (String val) =>
                         _applyConfig(cfg.copyWith(cronExpression: val.trim())),
                   ),
@@ -293,32 +259,41 @@ class _ScheduledBackupCardState extends State<ScheduledBackupCard> {
                     onChanged: (bool v) =>
                         _applyConfig(cfg.copyWith(skipIfClean: v)),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: AppMetrics.spaceXs),
                   Text(
                     '无变更时跳过',
-                    style: t.sans(fontSize: 11, color: t.textSecondary),
+                    style: t.sans(
+                      fontSize: AppMetrics.fontCaption,
+                      color: t.textSecondary,
+                    ),
                   ),
                 ],
               ),
             ],
           ),
           if (_validationError != null) ...<Widget>[
-            const SizedBox(height: 6),
+            const SizedBox(height: AppMetrics.spaceXs),
             Text(
               _validationError!,
-              style: t.sans(fontSize: 11, color: t.statusError),
+              style: t.sans(
+                fontSize: AppMetrics.fontCaption,
+                color: t.statusError,
+              ),
             ),
           ],
-          const SizedBox(height: 10),
+          const SizedBox(height: AppMetrics.spaceMd),
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            spacing: AppMetrics.spaceSm,
+            runSpacing: AppMetrics.spaceSm,
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: <Widget>[
               Text(
                 _buildFooterMeta(st, cronPreview),
-                style: t.tabularMono(fontSize: 10.5, color: t.textMuted),
+                style: t.tabularMono(
+                  fontSize: AppMetrics.fontCaption,
+                  color: t.textMuted,
+                ),
               ),
               AppButton.secondary(
                 label: '立即执行一次',

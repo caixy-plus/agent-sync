@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "com.agentsync" "\0"
-            VALUE "FileDescription", "agent_sync_desktop" "\0"
+            VALUE "FileDescription", "Agent Sync" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "agent_sync_desktop" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 com.agentsync. All rights reserved." "\0"
             VALUE "OriginalFilename", "agent_sync_desktop.exe" "\0"
-            VALUE "ProductName", "agent_sync_desktop" "\0"
+            VALUE "ProductName", "Agent Sync" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../app/theme/app_theme.dart';
 import 'app_button.dart';
+import 'app_snack_bar.dart';
 
 /// Actionable error/warning callout matching `.pen` `05b` `cbdTg`.
 class ErrorBanner extends StatelessWidget {
@@ -64,7 +65,7 @@ class ErrorBanner extends StatelessWidget {
               if (onDismiss != null)
                 InkWell(
                   onTap: onDismiss,
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: BorderRadius.circular(AppMetrics.chipRadius),
                   child: Padding(
                     padding: const EdgeInsets.all(2),
                     child: Icon(
@@ -120,12 +121,7 @@ class ErrorBanner extends StatelessWidget {
                     compact: true,
                     onPressed: () {
                       Clipboard.setData(ClipboardData(text: commandSnippet!));
-                      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                        const SnackBar(
-                          content: Text('已复制命令到剪贴板'),
-                          duration: Duration(seconds: 2),
-                        ),
-                      );
+                      showAppSnackBar(context, '已复制命令到剪贴板');
                     },
                   ),
                 if (onRetry != null)

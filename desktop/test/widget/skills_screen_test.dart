@@ -14,7 +14,7 @@ import 'package:path/path.dart' as p;
 import 'test_harness.dart';
 
 void main() {
-  group('SkillsScreen (03, 03b, 03c, 03d)', () {
+  group('SkillsScreen (03, 03b, 03c)', () {
     for (final Size viewport in const <Size>[
       Size(980, 660),
       Size(840, 560),
@@ -24,7 +24,7 @@ void main() {
         ThemeMode.dark,
       ]) {
         testWidgets(
-          'renders all 4 tabs cleanly without overflow at ${viewport.width.toInt()}x${viewport.height.toInt()} ($themeMode)',
+          'renders all 3 tabs cleanly without overflow at ${viewport.width.toInt()}x${viewport.height.toInt()} ($themeMode)',
           (WidgetTester tester) async {
             final sandbox = IsolatedWidgetSandbox.create(seedWorkspace: true);
             addTearDown(sandbox.dispose);
@@ -61,24 +61,16 @@ void main() {
             await tester.pumpAndSettle();
             expect(tester.takeException(), isNull);
             expect(find.text('diff-auditor.md'), findsOneWidget);
-            expect(find.text('分发目标: AGY · Claude'), findsOneWidget);
+            expect(find.text('分发目标: AGY · Claude · MCode（仅创建）'), findsOneWidget);
             expect(find.textContaining('AGY、Claude Code 与 Cursor'), findsNothing);
 
-            // Tab 3: Hooks (5-agent live HookStatus — D3)
-            final hooksTab = find.text('Hooks (5)');
-            await tester.ensureVisible(hooksTab);
-            await tester.tap(hooksTab);
-            await tester.pumpAndSettle();
-            expect(tester.takeException(), isNull);
-            expect(find.text('立即修复同步'), findsOneWidget);
-            expect(find.textContaining('hooks.json'), findsWidgets);
           },
         );
       }
     }
 
     testWidgets(
-      'supports search, filter chips, inline reason editing, and hooks repair sync',
+      'supports search, filter chips, inline reason editing',
       (WidgetTester tester) async {
         final sandbox = IsolatedWidgetSandbox.create(seedWorkspace: true);
         addTearDown(sandbox.dispose);
@@ -123,14 +115,10 @@ void main() {
         expect(find.text('custom team reason'), findsOneWidget);
         expect(find.text('保存并立即同步'), findsOneWidget);
 
-        // Switch to Hooks tab and trigger repair sync
-        final hooksTab = find.text('Hooks (5)');
-        await tester.ensureVisible(hooksTab);
-        await tester.tap(hooksTab);
+        final rulesTab = find.text('全局指令 & Rules (3D 预算)');
+        await tester.ensureVisible(rulesTab);
+        await tester.tap(rulesTab);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('立即修复同步'));
-        await tester.pumpAndSettle();
-        expect(sandbox.engine.syncCalls, 1);
 
         // BUG-1: Returning to Tab 0 preserves dirty inline reason edit & dirty bar
         final matrixTab = find.text('Skills 排除矩阵 (2)');

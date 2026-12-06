@@ -85,7 +85,7 @@ class ModalDialogShell extends StatelessWidget {
                   const SizedBox(width: 8),
                   InkWell(
                     onTap: onClose ?? () => Navigator.of(context).pop(),
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(AppMetrics.chipRadius),
                     child: Padding(
                       padding: const EdgeInsets.all(4),
                       child: Icon(

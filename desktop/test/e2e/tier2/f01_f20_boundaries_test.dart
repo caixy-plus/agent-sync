@@ -176,8 +176,8 @@ void main() {
       expect(find.byType(OnboardingScreen), findsOneWidget);
 
       await tester.enterText(find.byType(TextField).first, '   ');
-      await tester.ensureVisible(find.text('初始化并一键同步 5 个智能体'));
-      await tester.tap(find.text('初始化并一键同步 5 个智能体'));
+      await tester.ensureVisible(find.text('初始化并一键同步 6 个智能体'));
+      await tester.tap(find.text('初始化并一键同步 6 个智能体'));
       await pumpUntilSettled(tester);
 
       expect(find.byType(OnboardingScreen), findsOneWidget);
@@ -185,8 +185,8 @@ void main() {
       expect(find.text('目标目录不能为空'), findsOneWidget);
 
       await tester.enterText(find.byType(TextField).first, badTarget);
-      await tester.ensureVisible(find.text('初始化并一键同步 5 个智能体'));
-      await tester.tap(find.text('初始化并一键同步 5 个智能体'));
+      await tester.ensureVisible(find.text('初始化并一键同步 6 个智能体'));
+      await tester.tap(find.text('初始化并一键同步 6 个智能体'));
       await pumpUntilSettled(tester);
 
       expect(find.byType(OnboardingScreen), findsOneWidget);
@@ -211,7 +211,7 @@ void main() {
         isWindowsOverride: false,
       );
       expect(fallbackEnv.defaultAgentsDir, p.join(sandbox.homeDir, '.agent-config'));
-      expect(fallbackEnv.appDataDir, p.join(sandbox.homeDir, '.config', 'agent-sync-desktop'));
+      expect(fallbackEnv.appDataDir, p.join(sandbox.homeDir, '.config', 'agent-sync'));
 
       final customHome = p.join(sandbox.rootDir, 'override-home');
       final customAgents = p.join(sandbox.rootDir, 'override-agents');
@@ -243,7 +243,7 @@ void main() {
       );
       expect(winEnv.homeDir, r'D:\Sandbox\WinUser');
       expect(winEnv.defaultAgentsDir, r'D:\Sandbox\WinUser\.agent-config');
-      expect(winEnv.appDataDir, r'D:\Sandbox\WinUser\.config\agent-sync-desktop');
+      expect(winEnv.appDataDir, r'D:\Sandbox\WinUser\.config\agent-sync');
     });
 
     test('E2E-T2-F20-02 isolated test mode strictly blocks AutoLaunchBridge calls on startup toggle', () async {

@@ -8,7 +8,7 @@ import '../models/enums.dart';
 
 /// Computes 3D instruction budgets and per-rule byte caps with exact parity to
 /// `audit_instruction_file()` and `audit_modular_rule_file()` in
-/// `hooks/agents-md-hook.sh:31-34, 384-445`.
+/// `lib/validate.sh`.
 class BudgetCalculator {
   const BudgetCalculator({bool? countLineCharsAsUtf8Bytes})
       : _countLineCharsAsUtf8Bytes = countLineCharsAsUtf8Bytes;
@@ -16,7 +16,7 @@ class BudgetCalculator {
   final bool? _countLineCharsAsUtf8Bytes;
 
   /// Whether per-line lengths are measured in UTF-8 bytes (matching macOS BSD
-  /// `awk` `length(line)` in `hooks/agents-md-hook.sh:412`) rather than
+  /// `awk` `length(line)` in `lib/validate.sh`) rather than
   /// Unicode scalar runes. Defaults to `Platform.isMacOS`.
   bool get countLineCharsAsUtf8Bytes =>
       _countLineCharsAsUtf8Bytes ?? Platform.isMacOS;

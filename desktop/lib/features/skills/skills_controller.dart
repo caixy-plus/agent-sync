@@ -172,6 +172,7 @@ class SkillsController extends Notifier<SkillsPageState> {
     ExclusionTarget.agy,
     ExclusionTarget.claude,
     ExclusionTarget.codex,
+    ExclusionTarget.mcode,
     ExclusionTarget.public,
   ];
 
@@ -295,9 +296,6 @@ class SkillsController extends Notifier<SkillsPageState> {
       return;
     }
 
-    final nextPendingSync = ws.lastSyncScope == SyncScope.hooks
-        ? state.pendingSyncAfterSave
-        : false;
     final nextState = state.copyWith(
       skills: data.skills,
       rules: data.rules,
@@ -305,7 +303,7 @@ class SkillsController extends Notifier<SkillsPageState> {
       budgetMetrics: data.budget,
       savedDoc: data.doc,
       draftDoc: data.doc,
-      pendingSyncAfterSave: nextPendingSync,
+      pendingSyncAfterSave: false,
     );
     state = nextState;
     _syncUnsavedGuard(nextState);
@@ -577,12 +575,6 @@ class SkillsController extends Notifier<SkillsPageState> {
     } catch (_) {
       // Best-effort rollback when restoring pre-write snapshot fails.
     }
-  }
-
-  Future<bool> repairHooksSync() {
-    return ref
-        .read(workspaceControllerProvider.notifier)
-        .syncNow(scope: SyncScope.hooks);
   }
 
   void _syncUnsavedGuard(SkillsPageState s) {

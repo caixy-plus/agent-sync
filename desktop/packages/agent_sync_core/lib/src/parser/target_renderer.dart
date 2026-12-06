@@ -278,6 +278,38 @@ class TargetRenderer {
     return buf.toString();
   }
 
+  /// Renders a canonical [SubagentFile] into MiniMax Code (MCode)
+  /// `<data-dir>/agents/<name>/agent.md` format.
+  ///
+  /// The frontmatter shape (`name`, `description`, `tools`) mirrors MCode's
+  /// own `agent_*` tools, with `tools` as a lowercase snake_case list of MCode
+  /// tool names.
+  ///
+  /// **Create-only**: MCode owns the `agent.md` frontmatter of installed
+  /// agents, so callers must never overwrite an existing agent directory with
+  /// this render.
+  String renderMcodeAgent(SubagentFile subagent) {
+    final buf = StringBuffer()
+      ..writeln('---')
+      ..writeln('name: ${FrontmatterDocument.yamlScalar(subagent.name)}')
+      ..writeln(
+        'description: ${FrontmatterDocument.yamlQuote(subagent.description)}',
+      )
+      ..writeln('tools:');
+    for (final tool in subagent.mappedMcodeTools) {
+      buf.writeln('  - $tool');
+    }
+    buf
+      ..writeln('---')
+      ..writeln()
+      ..writeln(
+        '<!-- managed-by: agent-sync; source: agents/${subagent.stem}.md -->',
+      )
+      ..writeln()
+      ..write(FrontmatterDocument.trimBlankEdgeLines(subagent.body));
+    return buf.toString();
+  }
+
   /// Strips the managed marker line (and the single immediately following blank
   /// line, if any) from a rendered target document, matching
   /// `strip_marker_to_file()` in `lib/sync.sh:743-751`.

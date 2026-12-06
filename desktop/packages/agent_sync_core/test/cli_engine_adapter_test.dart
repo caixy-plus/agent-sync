@@ -403,11 +403,11 @@ void main() {
       expect(watchRes.isSuccess, isTrue, reason: watchRes.combinedOutput);
 
       final watchStatus = await adapter.watchStatus(agentsDir: agentsDir);
-      expect(watchStatus.installed, isTrue);
+      expect(watchStatus.installed, !Platform.isWindows);
       if (Platform.isWindows) {
-        // Windows implements automatic sync in hooks, with no OS watcher.
-        expect(watchStatus.rawOutput, contains('PostToolUse'));
-        expect(watchStatus.loaded, isTrue);
+        // Windows uses the desktop listener instead of an OS watcher.
+        expect(watchStatus.rawOutput, contains('desktop file listener'));
+        expect(watchStatus.loaded, isFalse);
         expect(watchStatus.configPath, isNull);
       } else {
         expect(watchStatus.loaded, isFalse);
@@ -431,7 +431,7 @@ void main() {
       );
 
       // Invalid rule (trigger: glob without paths) must fail checkAll even
-      // though hooks/agents-md-hook.sh skips rules/*.md outside .agent-config.
+      // though lib/validate.sh skips rules/*.md outside .agent-config.
       final badGlobFile = File(p.join(customProfileDir, 'rules', 'bad-glob.md'))
         ..parent.createSync(recursive: true)
         ..writeAsStringSync(
@@ -486,6 +486,11 @@ void main() {
       expect(
         badUtf8Report.allViolations.any((v) => v.contains('bad-utf8.md')),
         isTrue,
+        reason: badUtf8Report.allViolations.join('\n'),
+      );
+      expect(
+        badUtf8Report.allViolations.any((v) => v.contains('exceeds 24000-byte')),
+        isFalse,
         reason: badUtf8Report.allViolations.join('\n'),
       );
     });

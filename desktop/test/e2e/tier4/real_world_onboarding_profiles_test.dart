@@ -18,7 +18,6 @@ import 'package:agent_sync_desktop/features/profiles/widgets/template_card.dart'
 import 'package:agent_sync_desktop/features/settings/settings_screen.dart';
 import 'package:agent_sync_desktop/features/settings/widgets/cli_and_watcher_card.dart';
 import 'package:agent_sync_desktop/features/skills/skills_screen.dart';
-import 'package:agent_sync_desktop/features/skills/widgets/hooks_tab.dart';
 import 'package:agent_sync_desktop/features/skills/widgets/rules_budget_tab.dart';
 import 'package:agent_sync_desktop/features/skills/widgets/subagents_tab.dart';
 import 'package:agent_sync_desktop/shared/widgets/app_toggle.dart';
@@ -67,8 +66,8 @@ void main() {
         await tester.tap(find.bySemanticsLabel('同时初始化本地 Git'));
         await tester.pumpAndSettle();
 
-        await tester.ensureVisible(find.text('初始化并一键同步 5 个智能体'));
-        await tester.tap(find.text('初始化并一键同步 5 个智能体'));
+        await tester.ensureVisible(find.text('初始化并一键同步 6 个智能体'));
+        await tester.tap(find.text('初始化并一键同步 6 个智能体'));
         await pumpUntilSettled(tester);
 
         expect(find.byType(OverviewScreen), findsOneWidget);
@@ -127,7 +126,7 @@ void main() {
         expect(find.textContaining('Rules: 3 条'), findsOneWidget);
 
         final snap = handle.container.read(workspaceControllerProvider);
-        expect(snap.agentStatuses, hasLength(5));
+        expect(snap.agentStatuses, hasLength(6));
         expect(
           snap.agentStatuses.every((AgentTargetStatus s) => s.health == HealthSeverity.healthy),
           isTrue,
@@ -333,7 +332,7 @@ void main() {
     );
 
     testWidgets(
-      'E2E-T4-APP-03 [F5,F6,F9,F13]: Git branch experimentation with Rules/Subagents/Hooks tabs, dirty-tree checkout protection, and Git backup push',
+      'E2E-T4-APP-03 [F5,F6,F9,F13]: Git branch experimentation with Rules/Subagents tabs, dirty-tree checkout protection, and Git backup push',
       (WidgetTester tester) async {
         late IsolatedSandbox sandbox;
         await tester.runAsync(() async {
@@ -399,7 +398,7 @@ void main() {
         expect(cursorMdc.readAsStringSync(), contains('alwaysApply: false'));
         expect(cursorMdc.readAsStringSync(), contains('EXP_RUST_RULE'));
 
-        // 3. Inspect Rules, Subagents, and Hooks tabs in SkillsScreen (F9).
+        // 3. Inspect Rules and Subagents tabs in SkillsScreen (F9).
         await tester.tap(find.text(AppTab.skills.label));
         await pumpUntilSettled(tester);
         expect(find.byType(SkillsScreen), findsOneWidget);
@@ -418,15 +417,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(SubagentsTab), findsOneWidget);
         expect(find.text('diff-auditor.md'), findsOneWidget);
-        expect(find.text('分发目标: AGY · Claude'), findsNWidgets(3));
+        expect(find.text('分发目标: AGY · Claude · MCode（仅创建）'), findsNWidgets(3));
 
-        final hooksTab = find.textContaining('Hooks');
-        await tester.ensureVisible(hooksTab);
-        await tester.tap(hooksTab);
-        await tester.pumpAndSettle();
-        expect(find.byType(HooksTab), findsOneWidget);
-        expect(find.text('5 个智能体均已挂载'), findsOneWidget);
-        expect(find.textContaining('hooks.json'), findsWidgets);
 
         // 4. Commit exp-rules changes, then create uncommitted dirty conflict & verify GitBranchDialog abort (F6).
         final instrFile = File(p.join(sandbox.agentsDir, 'global', 'instructions.md'));

@@ -9,8 +9,9 @@ import '../models/enums.dart';
 import '../models/skill_models.dart';
 import 'skills_exclude_parser.dart';
 
-/// Strictly read-only inspector across all 5 coding agents (`AGY`, `Claude Code`,
-/// `Codex`, `Cursor`, `OpenCode`) and shared `~/.agents/skills/`.
+/// Strictly read-only inspector across all 6 coding agents (`AGY`, `Claude Code`,
+/// `Codex`, `Cursor`, `MiniMax Code`, `OpenCode`) and shared
+/// `~/.agents/skills/`.
 ///
 /// Never creates, modifies, adopts, or deletes any target file.
 class AgentTargetParser {
@@ -24,11 +25,9 @@ class AgentTargetParser {
       '# BEGIN managed-by: agent-sync (skills-exclude)';
   static const String codexLegacyBlockBegin =
       '# BEGIN managed-by: ~/.agent-config/scripts/sync-agent-links.sh (skills-exclude)';
-  static const String opencodeBridgeMarker =
-      'Managed by agent-sync (Windows non-symlink ESM bridge)';
 
-  /// Lists all 7 skill target directories (public + 3 primary/4 pruned paths)
-  /// used by `lib/sync.sh:585-591`.
+  /// Lists all 8 skill target directories (public + 3 primary/4 pruned paths +
+  /// the MiniMax Code shared skills dir) used by `lib/sync.sh:585-591`.
   List<String> allSkillTargetDirs(EnvContext env) {
     final home = env.homeDir;
     return <String>[
@@ -39,6 +38,7 @@ class AgentTargetParser {
       p.join(home, '.cursor', 'skills'),
       p.join(home, '.config', 'opencode', 'skills'),
       p.join(home, '.gemini', 'antigravity-cli', 'skills'),
+      p.join(env.mcodeDataDir, 'skills'),
     ];
   }
 
@@ -48,7 +48,7 @@ class AgentTargetParser {
     return _countValidSkillEntries(dir.path);
   }
 
-  /// Inspects all 5 agents in canonical display order.
+  /// Inspects all 6 agents in canonical display order.
   List<AgentTargetStatus> inspectAll({
     required EnvContext env,
     required String agentsDir,
@@ -126,25 +126,9 @@ class AgentTargetParser {
           'agents',
         );
         final subagentsCount = _countFilesWithExt(subagentsDir, '.md');
-        final hookStatus = _inspectJsonHook(
-          agent: agent,
-          configPath: p.join(home, '.gemini', 'config', 'hooks.json'),
-          expectedKeys: const <String>[
-            'SessionStart',
-            'PreToolUse',
-            'PostToolUse',
-            'PreInvocation',
-            'Stop',
-          ],
-        );
-        if (!hookStatus.registered) {
-          issues.add(hookStatus.error ?? 'AGY hooks.json not registered');
-        }
-
         final health = _computeHealth(
           primaryState: primaryRes.state,
           secondaryState: secondaryRes.state,
-          hookRegistered: hookStatus.registered,
           issues: issues,
         );
 
@@ -164,7 +148,6 @@ class AgentTargetParser {
           rulesCount: rulesCount,
           rulesConsolidated: false,
           subagentsCount: subagentsCount,
-          hookStatus: hookStatus,
           health: health,
           summaryLine:
               'Skills $skillsCount (excl $excludedCount) · Rules $rulesCount · Subagents $subagentsCount',
@@ -191,18 +174,8 @@ class AgentTargetParser {
         final subagentsDir = p.join(configRoot, 'agents');
         final subagentsCount = _countFilesWithExt(subagentsDir, '.md');
 
-        final hookStatus = _inspectJsonHook(
-          agent: agent,
-          configPath: p.join(configRoot, 'settings.json'),
-          expectedKeys: const <String>['PreToolUse', 'PostToolUse', 'Stop'],
-        );
-        if (!hookStatus.registered) {
-          issues.add(hookStatus.error ?? 'Claude settings.json hook missing');
-        }
-
         final health = _computeHealth(
           primaryState: instrRes.state,
-          hookRegistered: hookStatus.registered,
           issues: issues,
         );
 
@@ -220,7 +193,6 @@ class AgentTargetParser {
           rulesCount: rulesCount,
           rulesConsolidated: false,
           subagentsCount: subagentsCount,
-          hookStatus: hookStatus,
           health: health,
           summaryLine:
               'Skills $skillsCount (excl $excludedCount) · Rules $rulesCount · Subagents $subagentsCount',
@@ -248,18 +220,8 @@ class AgentTargetParser {
         final excludedCount =
             tomlExcl.isNotEmpty ? tomlExcl.length : docCodexExcl.union(docPublicExcl).length;
 
-        final hookStatus = _inspectJsonHook(
-          agent: agent,
-          configPath: p.join(configRoot, 'hooks.json'),
-          expectedKeys: const <String>['PreToolUse', 'PostToolUse', 'Stop'],
-        );
-        if (!hookStatus.registered) {
-          issues.add(hookStatus.error ?? 'Codex hooks.json missing');
-        }
-
         final health = _computeHealth(
           primaryState: instrRes.state,
-          hookRegistered: hookStatus.registered,
           issues: issues,
         );
 
@@ -277,7 +239,6 @@ class AgentTargetParser {
           rulesCount: 0,
           rulesConsolidated: hasConsolidated,
           subagentsCount: 0,
-          hookStatus: hookStatus,
           health: health,
           summaryLine: hasConsolidated
               ? 'Consolidated AGENTS.md · Shared Skills $sharedCount'
@@ -301,22 +262,8 @@ class AgentTargetParser {
         final rulesDir = p.join(configRoot, 'rules');
         final rulesCount = _countFilesWithExt(rulesDir, '.mdc');
 
-        final hookStatus = _inspectJsonHook(
-          agent: agent,
-          configPath: p.join(configRoot, 'hooks.json'),
-          expectedKeys: const <String>[
-            'beforeShellExecution',
-            'afterFileEdit',
-            'stop',
-          ],
-        );
-        if (!hookStatus.registered) {
-          issues.add(hookStatus.error ?? 'Cursor hooks.json missing');
-        }
-
         final health = _computeHealth(
           primaryState: instrRes.state,
-          hookRegistered: hookStatus.registered,
           issues: issues,
         );
 
@@ -334,9 +281,41 @@ class AgentTargetParser {
           rulesCount: rulesCount,
           rulesConsolidated: false,
           subagentsCount: 0,
-          hookStatus: hookStatus,
           health: health,
           summaryLine: 'Shared Skills $sharedCount · Rules (.mdc) $rulesCount',
+          issues: List<String>.unmodifiable(issues),
+        );
+
+      case AgentKind.mcode:
+        // MiniMax Code exposes shared skills and custom agents only: it has
+        // no user-level global instruction file and no modular rules dir.
+        final configRoot = env.mcodeDataDir;
+        final skillsDir = p.join(configRoot, 'skills');
+        final skillsCount = _countValidSkillEntries(skillsDir, issues: issues);
+        if (!Directory(skillsDir).existsSync()) {
+          issues.add('Missing MiniMax Code skills directory: $skillsDir (run agent-sync sync)');
+        }
+        final excludedCount = doc.excludedSkillsFor(ExclusionTarget.mcode).length;
+
+        final subagentsDir = p.join(configRoot, 'agents');
+        final subagentsCount = _countMcodeAgentDirs(subagentsDir);
+
+        return AgentTargetStatus(
+          agent: agent,
+          displayName: agent.displayName,
+          configRoot: configRoot,
+          instructionPath: null,
+          instructionState: null,
+          skillsDir: skillsDir,
+          skillsCount: skillsCount,
+          excludedSkillsCount: excludedCount,
+          rulesDir: null,
+          rulesCount: 0,
+          rulesConsolidated: false,
+          subagentsCount: subagentsCount,
+          health: issues.isEmpty ? HealthSeverity.healthy : HealthSeverity.warning,
+          summaryLine:
+              'Skills $skillsCount (excl $excludedCount) · Agents $subagentsCount',
           issues: List<String>.unmodifiable(issues),
         );
 
@@ -356,19 +335,8 @@ class AgentTargetParser {
         final sharedCount = _countValidSkillEntries(sharedSkillsDir);
         final excludedCount = doc.excludedSkillsFor(ExclusionTarget.public).length;
 
-        final hookStatus = _inspectOpenCodePlugin(
-          configPath: p.join(configRoot, 'plugins', 'agents-md-guard.js'),
-          expectedToolPlugin: p.join(env.toolDir, 'hooks', 'opencode-plugin.js'),
-        );
-        if (!hookStatus.registered) {
-          issues.add(
-            hookStatus.error ?? 'OpenCode plugin agents-md-guard.js missing',
-          );
-        }
-
         final health = _computeHealth(
           primaryState: instrRes.state,
-          hookRegistered: hookStatus.registered,
           issues: issues,
         );
 
@@ -386,11 +354,10 @@ class AgentTargetParser {
           rulesCount: 0,
           rulesConsolidated: hasConsolidated,
           subagentsCount: 0,
-          hookStatus: hookStatus,
           health: health,
           summaryLine: hasConsolidated
-              ? 'Consolidated AGENTS.md · ESM Guard Plugin'
-              : 'Direct AGENTS.md · ESM Guard Plugin',
+              ? 'Consolidated AGENTS.md'
+              : 'Direct AGENTS.md',
           issues: List<String>.unmodifiable(issues),
         );
     }
@@ -495,182 +462,6 @@ class AgentTargetParser {
     );
   }
 
-  static HookStatus _inspectJsonHook({
-    required AgentKind agent,
-    required String configPath,
-    required List<String> expectedKeys,
-  }) {
-    final file = File(configPath);
-    if (!file.existsSync()) {
-      return HookStatus(
-        agent: agent,
-        configPath: configPath,
-        registered: false,
-        events: const <String>[],
-        error: 'Missing hook config: $configPath',
-      );
-    }
-
-    String raw;
-    try {
-      raw = file.readAsStringSync();
-    } on FileSystemException catch (e) {
-      return HookStatus(
-        agent: agent,
-        configPath: configPath,
-        registered: false,
-        events: const <String>[],
-        error: 'Unreadable hook config $configPath: ${e.message}',
-      );
-    }
-
-    final hasGuardRef = raw.contains('agents-md-hook.sh');
-    final foundEvents = <String>[];
-
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is Map<String, dynamic>) {
-        if (agent == AgentKind.agy) {
-          final guard = decoded['agents-md-guard'];
-          if (guard is Map<String, dynamic>) {
-            for (final key in expectedKeys) {
-              if (guard.containsKey(key)) foundEvents.add(key);
-            }
-          }
-        } else {
-          final hooks = decoded['hooks'];
-          if (hooks is Map<String, dynamic>) {
-            for (final key in expectedKeys) {
-              if (hooks.containsKey(key)) foundEvents.add(key);
-            }
-          }
-        }
-      }
-    } on FormatException catch (e) {
-      return HookStatus(
-        agent: agent,
-        configPath: configPath,
-        registered: false,
-        events: const <String>[],
-        error: 'Invalid JSON in $configPath: ${e.message}',
-      );
-    }
-
-    return HookStatus(
-      agent: agent,
-      configPath: configPath,
-      registered: hasGuardRef && foundEvents.isNotEmpty,
-      events: List<String>.unmodifiable(foundEvents),
-      error: hasGuardRef
-          ? null
-          : 'agents-md-hook.sh not registered in $configPath',
-    );
-  }
-
-  static HookStatus _inspectOpenCodePlugin({
-    required String configPath,
-    required String expectedToolPlugin,
-  }) {
-    final entityType = FileSystemEntity.typeSync(configPath, followLinks: false);
-    if (entityType == FileSystemEntityType.notFound) {
-      return HookStatus(
-        agent: AgentKind.opencode,
-        configPath: configPath,
-        registered: false,
-        events: const <String>[],
-        error: 'OpenCode plugin missing: $configPath',
-      );
-    }
-
-    if (entityType == FileSystemEntityType.link) {
-      try {
-        final rawTarget = Link(configPath).targetSync();
-        final resolvedTarget = _safeResolvePath(
-          p.isAbsolute(rawTarget)
-              ? rawTarget
-              : p.join(p.dirname(configPath), rawTarget),
-        );
-        final target = File(resolvedTarget);
-        final expected = File(expectedToolPlugin);
-        final exists = target.existsSync();
-        final registered = exists && expected.existsSync() &&
-            (FileSystemEntity.identicalSync(target.path, expected.path) ||
-                (target.lengthSync() == expected.lengthSync() &&
-                    _bytesEqual(target.readAsBytesSync(), expected.readAsBytesSync())));
-        return HookStatus(
-          agent: AgentKind.opencode,
-          configPath: configPath,
-          registered: registered,
-          events: registered
-              ? const <String>['tool.execute.before', 'tool.execute.after']
-              : const <String>[],
-          error: !exists
-              ? 'Dangling OpenCode plugin link: $resolvedTarget'
-              : (registered ? null : 'OpenCode 插件路径已被其他文件占用：$resolvedTarget'),
-        );
-      } on FileSystemException catch (e) {
-        return HookStatus(
-          agent: AgentKind.opencode,
-          configPath: configPath,
-          registered: false,
-          events: const <String>[],
-          error: 'Broken OpenCode plugin symlink: ${e.message}',
-        );
-      }
-    }
-
-    if (entityType != FileSystemEntityType.file) {
-      return HookStatus(
-        agent: AgentKind.opencode,
-        configPath: configPath,
-        registered: false,
-        events: const <String>[],
-        error:
-            'Expected OpenCode plugin file or symlink, found $entityType: $configPath',
-      );
-    }
-
-    final file = File(configPath);
-    final String raw;
-    final List<int> fileBytes;
-    try {
-      raw = file.readAsStringSync();
-      fileBytes = file.readAsBytesSync();
-    } on FileSystemException catch (e) {
-      return HookStatus(
-        agent: AgentKind.opencode,
-        configPath: configPath,
-        registered: false,
-        events: const <String>[],
-        error: 'Unreadable OpenCode plugin $configPath: ${e.message}',
-      );
-    }
-    final isBridge = raw.contains(opencodeBridgeMarker);
-    var matchesToolCopy = false;
-    if (File(expectedToolPlugin).existsSync()) {
-      try {
-        matchesToolCopy = _bytesEqual(
-          fileBytes,
-          File(expectedToolPlugin).readAsBytesSync(),
-        );
-      } on FileSystemException {
-        matchesToolCopy = false;
-      }
-    }
-
-    final registered = isBridge || matchesToolCopy;
-    return HookStatus(
-      agent: AgentKind.opencode,
-      configPath: configPath,
-      registered: registered,
-      isBridge: isBridge,
-      events: registered
-          ? const <String>['tool.execute.before', 'tool.execute.after']
-          : const <String>[],
-      error: registered ? null : 'OpenCode plugin drifted at $configPath',
-    );
-  }
-
   static List<String> _readAgySkillsJsonExclusions(String jsonPath) {
     final file = File(jsonPath);
     if (!file.existsSync()) return const <String>[];
@@ -723,7 +514,7 @@ class AgentTargetParser {
     return names;
   }
 
-  static int _countValidSkillEntries(String dirPath) {
+  static int _countValidSkillEntries(String dirPath, {List<String>? issues}) {
     final dir = Directory(dirPath);
     if (!dir.existsSync()) return 0;
     final List<FileSystemEntity> entities;
@@ -741,6 +532,39 @@ class AgentTargetParser {
         continue;
       }
       if (File(p.join(entity.path, 'SKILL.md')).existsSync()) {
+        count++;
+      } else if (issues != null && entity is Link && !Directory(entity.path).existsSync()) {
+        issues.add('Broken skill link: ${entity.path} (check its source before relinking)');
+      }
+    }
+    return count;
+  }
+
+  /// Counts MiniMax Code custom agent directories
+  /// (`<data-dir>/agents/<name>/agent.md`), skipping dot-prefixed
+  /// directories such as the built-in `agents/.builtin/` folder.
+  static int _countMcodeAgentDirs(String agentsRoot) {
+    final dir = Directory(agentsRoot);
+    if (!dir.existsSync()) return 0;
+    final List<FileSystemEntity> entities;
+    try {
+      entities = dir.listSync(followLinks: false);
+    } on FileSystemException {
+      return 0;
+    }
+    var count = 0;
+    for (final entity in entities) {
+      final name = p.basename(entity.path);
+      if (name.startsWith('.') ||
+          name.contains('.bak-') ||
+          name.contains('.conflict-')) {
+        continue;
+      }
+      if (FileSystemEntity.typeSync(entity.path, followLinks: false) !=
+          FileSystemEntityType.directory) {
+        continue;
+      }
+      if (File(p.join(entity.path, 'agent.md')).existsSync()) {
         count++;
       }
     }
@@ -775,7 +599,6 @@ class AgentTargetParser {
   static HealthSeverity _computeHealth({
     required InstructionLinkState primaryState,
     InstructionLinkState? secondaryState,
-    required bool hookRegistered,
     required List<String> issues,
   }) {
     if (primaryState == InstructionLinkState.missing ||
@@ -784,8 +607,7 @@ class AgentTargetParser {
         secondaryState == InstructionLinkState.broken) {
       return HealthSeverity.error;
     }
-    if (!hookRegistered ||
-        primaryState == InstructionLinkState.drifted ||
+    if (primaryState == InstructionLinkState.drifted ||
         secondaryState == InstructionLinkState.drifted ||
         issues.isNotEmpty) {
       return HealthSeverity.warning;

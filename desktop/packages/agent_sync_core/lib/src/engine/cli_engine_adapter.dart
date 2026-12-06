@@ -266,7 +266,7 @@ class CliEngineAdapter implements AgentSyncEngine {
     final ctx = _pathCtx;
 
     // IMPORTANT: `bin/agent-sync` forwards `check*` directly to
-    // `hooks/agents-md-hook.sh <subcmd> "$@"`. Passing `--agents-dir` after
+    // `lib/validate.sh <subcmd> "$@"`. Passing `--agents-dir` after
     // the subcommand would treat it as a path! We rely on `AGENTS_DIR` in env.
     final checkRes = await _invokeCli(
       <String>['check', normalizedAgentsDir],
@@ -594,7 +594,8 @@ class CliEngineAdapter implements AgentSyncEngine {
       includeConsolidatedIfPresent: false,
     );
     for (final ruleItem in budget.ruleFiles) {
-      if (ruleItem.status == BudgetStatus.error) {
+      if (ruleItem.status == BudgetStatus.error &&
+          ruleItem.bytes > ruleItem.maxBytes) {
         addIfNew(
           '${ruleItem.path}: ${ruleItem.bytes} bytes exceeds ${ruleItem.maxBytes}-byte per-file rule cap',
         );
@@ -655,11 +656,11 @@ class CliEngineAdapter implements AgentSyncEngine {
     final raw = result.combinedOutput;
     final lines = raw.replaceAll('\r', '').split('\n');
 
-    if (_isWindows || raw.contains('Windows uses silent agent PostToolUse')) {
+    if (_isWindows || raw.contains('desktop file listener for automatic sync on Windows')) {
       return WatchStatus(
         platform: 'windows',
-        installed: true,
-        loaded: true,
+        installed: false,
+        loaded: false,
         statusMessage: raw.trim(),
         recentErrors: const <String>[],
         rawOutput: raw,

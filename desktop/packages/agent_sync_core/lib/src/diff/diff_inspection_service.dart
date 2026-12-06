@@ -6,9 +6,9 @@ import '../parser/frontmatter_parser.dart';
 import 'config_diff_inspector.dart';
 import 'unmanaged_skill_scanner.dart';
 
-/// Strictly read-only inspector for unmanaged skills across all 7 target dirs
+/// Strictly read-only inspector for unmanaged skills across all 8 target dirs
 /// and cross-agent config drift (global instructions, modular rules,
-/// consolidated `AGENTS.md`, and subagents).
+/// consolidated `AGENTS.md`, shared skills, and subagents).
 ///
 /// **Invariant**: Never writes, modifies, adopts, deletes, or invokes `sync --adopt`.
 class DiffInspectionService {
@@ -67,7 +67,7 @@ class DiffInspectionService {
     );
   }
 
-  /// Scans all 7 target skill directories read-only for real non-symlink
+  /// Scans all 8 target skill directories read-only for real non-symlink
   /// directories containing `SKILL.md` (`lib/sync.sh:238-248` parity).
   List<UnmanagedSkill> scanUnmanagedSkills({
     required EnvContext env,

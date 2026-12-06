@@ -2,6 +2,7 @@ import 'package:agent_sync_core/agent_sync_core.dart';
 import 'package:flutter/material.dart';
 
 import '../../../app/theme/app_theme.dart';
+import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/status_pill.dart';
 
 /// Left bottom summary card (`Dakhm`) highlighting read-only unmanaged skills
@@ -45,13 +46,8 @@ class QuickDiffSummaryCard extends StatelessWidget {
       }
     }
 
-    return Container(
+    return AppCard(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: t.bgSurface,
-        borderRadius: BorderRadius.circular(AppMetrics.cardRadius),
-        border: Border.all(color: t.borderSubtle),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
@@ -63,7 +59,7 @@ class QuickDiffSummaryCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: t.sans(
-                    fontSize: 13,
+                    fontSize: AppMetrics.fontLabel,
                     fontWeight: FontWeight.w600,
                     color: t.textPrimary,
                   ),
@@ -108,7 +104,7 @@ class QuickDiffSummaryCard extends StatelessWidget {
                 for (final line in bullets) ...<Widget>[
                   InkWell(
                     onTap: onOpenDiffCenter,
-                    borderRadius: BorderRadius.circular(4),
+                    borderRadius: BorderRadius.circular(AppMetrics.chipRadius),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 3),
                       child: Row(

@@ -125,7 +125,7 @@ class _AppButtonState extends State<AppButton> {
 
     final fontSize = widget.compact ? 11.0 : 13.0;
     final iconSize = widget.compact ? 13.0 : 14.0;
-    final radius = widget.compact ? 7.0 : AppMetrics.controlRadius;
+    final radius = widget.compact ? AppMetrics.chipRadius : AppMetrics.controlRadius;
     final padding = widget.compact
         ? const EdgeInsets.symmetric(horizontal: 10, vertical: 6)
         : const EdgeInsets.symmetric(horizontal: 14, vertical: 7);
@@ -163,6 +163,7 @@ class _AppButtonState extends State<AppButton> {
           color: Colors.transparent,
           child: InkWell(
             hoverColor: Colors.transparent,
+            focusColor: t.accentTint,
             highlightColor: Colors.transparent,
             splashFactory: NoSplash.splashFactory,
             onHighlightChanged: (pressed) => setState(() => _pressed = pressed),

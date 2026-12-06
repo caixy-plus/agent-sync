@@ -5,7 +5,6 @@ import 'package:agent_sync_core/agent_sync_core.dart';
 import 'package:agent_sync_desktop/app/navigation.dart';
 import 'package:agent_sync_desktop/app/providers/core_providers.dart';
 import 'package:agent_sync_desktop/features/skills/skills_screen.dart';
-import 'package:agent_sync_desktop/features/skills/widgets/hooks_tab.dart';
 import 'package:agent_sync_desktop/features/skills/widgets/rules_budget_tab.dart';
 import 'package:agent_sync_desktop/shared/widgets/error_banner.dart';
 import 'package:flutter/material.dart';
@@ -355,7 +354,7 @@ void main() {
     );
   });
 
-  group('Tier 2 — F09: Rules, Subagents & Hooks Boundaries', () {
+  group('Tier 2 — F09: Rules, Subagents Boundaries', () {
     testWidgets(
       'E2E-T2-F09-01: missing frontmatter, missing trigger, and invalid trigger fail parseRule, checkAll, and RulesBudgetTab',
       (WidgetTester tester) async {
@@ -538,35 +537,12 @@ void main() {
     });
 
     testWidgets(
-      'E2E-T2-F09-05: corrupt hook JSON, missing hook, dangling OpenCode plugin, and non-exec skill script fail inspection & HooksTab',
+      'E2E-T2-F09-05: non-executable skill script fails inspection and CLI validation',
       (WidgetTester tester) async {
         late IsolatedSandbox sandbox;
         await tester.runAsync(() async {
           sandbox = await IsolatedSandbox.create(prefix: 'e2e_t2_f09_05_');
           final engine = await initAndSync(sandbox, template: TemplateKind.standard);
-          await File(p.join(sandbox.homeDir, '.claude', 'settings.json'))
-              .writeAsString('{invalid json');
-          await File(p.join(sandbox.homeDir, '.codex', 'hooks.json'))
-              .writeAsString('{"hooks": {"Stop": []}}');
-          final openCodePlugin = Link(
-            p.join(sandbox.homeDir, '.config', 'opencode', 'plugins', 'agents-md-guard.js'),
-          );
-          await openCodePlugin.delete();
-          await openCodePlugin.create(p.join(sandbox.rootDir, 'nonexistent.js'));
-
-          final statuses = const AgentTargetParser().inspectAll(
-            env: sandbox.envContext,
-            agentsDir: sandbox.agentsDir,
-          );
-          final claude = statuses.firstWhere((AgentTargetStatus s) => s.agent == AgentKind.claude);
-          final codex = statuses.firstWhere((AgentTargetStatus s) => s.agent == AgentKind.codex);
-          final opencode = statuses.firstWhere((AgentTargetStatus s) => s.agent == AgentKind.opencode);
-
-          expect(claude.hookStatus.registered, isFalse);
-          expect(claude.hookStatus.error, contains('Invalid JSON'));
-          expect(codex.hookStatus.registered, isFalse);
-          expect(opencode.hookStatus.registered, isFalse);
-
           if (!Platform.isWindows) {
             await writeSkillDir(
               p.join(sandbox.agentsDir, 'skills'),
@@ -588,16 +564,6 @@ void main() {
         });
         addTearDown(() => tester.runAsync(sandbox.verifyHostUntouchedAndDispose));
 
-        await pumpAgentSyncApp(
-          tester,
-          sandbox: sandbox,
-          initialTab: AppTab.skills,
-          initialSkillsSubTab: 3,
-        );
-        expect(find.byType(HooksTab), findsOneWidget);
-        expect(find.text('3 个待修复'), findsOneWidget);
-        expect(find.text('缺失'), findsNWidgets(3));
-        expect(find.text('立即修复同步'), findsOneWidget);
       },
     );
   });

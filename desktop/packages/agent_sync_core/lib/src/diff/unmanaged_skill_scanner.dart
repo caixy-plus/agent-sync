@@ -9,18 +9,19 @@ import '../parser/frontmatter_parser.dart';
 import '../parser/skills_exclude_parser.dart';
 
 /// Read-only discovery scanner for unmanaged `SKILL.md` directories across all
-/// 7 agent skill target locations (`lib/sync.sh:238-248` parity).
+/// 8 agent skill target locations (`lib/sync.sh:238-248` parity).
 class UnmanagedSkillScanner {
   const UnmanagedSkillScanner();
 
-  static List<(String, String)> _targetSpecs(String home) => <(String, String)>[
-    ('public', p.join(home, '.agents', 'skills')),
-    ('claude', p.join(home, '.claude', 'skills')),
-    ('agy', p.join(home, '.gemini', 'config', 'skills')),
-    ('codex', p.join(home, '.codex', 'skills')),
-    ('cursor', p.join(home, '.cursor', 'skills')),
-    ('opencode', p.join(home, '.config', 'opencode', 'skills')),
-    ('agy-cli', p.join(home, '.gemini', 'antigravity-cli', 'skills')),
+  static List<(String, String)> _targetSpecs(EnvContext env) => <(String, String)>[
+    ('public', p.join(env.homeDir, '.agents', 'skills')),
+    ('claude', p.join(env.homeDir, '.claude', 'skills')),
+    ('agy', p.join(env.homeDir, '.gemini', 'config', 'skills')),
+    ('codex', p.join(env.homeDir, '.codex', 'skills')),
+    ('cursor', p.join(env.homeDir, '.cursor', 'skills')),
+    ('opencode', p.join(env.homeDir, '.config', 'opencode', 'skills')),
+    ('agy-cli', p.join(env.homeDir, '.gemini', 'antigravity-cli', 'skills')),
+    ('mcode', p.join(env.mcodeDataDir, 'skills')),
   ];
 
   List<UnmanagedSkill> scan({
@@ -36,7 +37,7 @@ class UnmanagedSkillScanner {
             p.join(agentsDir, 'skills', 'skills-exclude.md'),
           )
         : null;
-    for (final (agentLabel, targetDir) in _targetSpecs(env.homeDir)) {
+    for (final (agentLabel, targetDir) in _targetSpecs(env)) {
       final target = ExclusionTarget.tryParse(agentLabel);
       if (managedOnly && (target == null || target == ExclusionTarget.codex)) {
         continue;

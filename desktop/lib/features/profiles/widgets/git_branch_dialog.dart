@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../../shared/widgets/app_button.dart';
+import '../../../shared/widgets/app_text_field.dart';
 import '../../../shared/widgets/confirm_dialog.dart';
 import '../../../shared/widgets/error_banner.dart';
 
@@ -21,7 +22,8 @@ class GitBranchDialog extends StatefulWidget {
   final Future<GitBranchSwitchResult> Function({
     required String branchName,
     required bool createNew,
-  }) onCheckout;
+  })
+  onCheckout;
 
   static Future<GitBranchSwitchResult?> show(
     BuildContext context, {
@@ -30,7 +32,8 @@ class GitBranchDialog extends StatefulWidget {
     required Future<GitBranchSwitchResult> Function({
       required String branchName,
       required bool createNew,
-    }) onCheckout,
+    })
+    onCheckout,
   }) {
     return showDialog<GitBranchSwitchResult>(
       context: context,
@@ -106,42 +109,28 @@ class _GitBranchDialogState extends State<GitBranchDialog> {
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
                 color: t.statusWarningTint,
-                borderRadius: BorderRadius.circular(7),
+                borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
                 border: Border.all(color: t.statusWarning),
               ),
               child: Text(
                 '当前处于 Detached HEAD (${widget.gitStatus.headSha ?? ''})，建议切换到具名分支。',
-                style: t.sans(fontSize: 11, color: t.textPrimary),
+                style: t.sans(
+                  fontSize: AppMetrics.fontCaption,
+                  color: t.textPrimary,
+                ),
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: AppMetrics.spaceSm),
           ],
 
-          TextField(
+          AppTextField(
             controller: _searchController,
             onChanged: (_) => setState(() {}),
-            style: t.tabularMono(fontSize: 11, color: t.textPrimary),
-            decoration: InputDecoration(
-              hintText: '搜索本地分支...',
-              prefixIcon: Icon(Icons.search, size: 15, color: t.textMuted),
-              isDense: true,
-              filled: true,
-              fillColor: t.bgCanvas,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 10,
-                vertical: 8,
-              ),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(7),
-                borderSide: BorderSide(color: t.borderSubtle),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(7),
-                borderSide: BorderSide(color: t.borderSubtle),
-              ),
-            ),
+            hintText: '搜索本地分支...',
+            prefixIcon: Icons.search,
+            mono: true,
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppMetrics.spaceSm),
 
           ConstrainedBox(
             constraints: const BoxConstraints(maxHeight: 200),
@@ -151,7 +140,10 @@ class _GitBranchDialogState extends State<GitBranchDialog> {
                     child: Text(
                       '未找到匹配的本地分支',
                       textAlign: TextAlign.center,
-                      style: t.sans(fontSize: 11, color: t.textMuted),
+                      style: t.sans(
+                        fontSize: AppMetrics.fontCaption,
+                        color: t.textMuted,
+                      ),
                     ),
                   )
                 : ListView.builder(
@@ -161,12 +153,14 @@ class _GitBranchDialogState extends State<GitBranchDialog> {
                       final branch = filteredBranches[idx];
                       final isCurrent =
                           branch == widget.gitStatus.currentBranch &&
-                              !widget.gitStatus.detachedHead;
+                          !widget.gitStatus.detachedHead;
                       return InkWell(
                         onTap: _submitting || isCurrent
                             ? null
                             : () => _performCheckout(branch, createNew: false),
-                        borderRadius: BorderRadius.circular(7),
+                        borderRadius: BorderRadius.circular(
+                          AppMetrics.controlRadius,
+                        ),
                         child: Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 10,
@@ -177,7 +171,9 @@ class _GitBranchDialogState extends State<GitBranchDialog> {
                             color: isCurrent
                                 ? t.accentTint
                                 : Colors.transparent,
-                            borderRadius: BorderRadius.circular(7),
+                            borderRadius: BorderRadius.circular(
+                              AppMetrics.controlRadius,
+                            ),
                           ),
                           child: Row(
                             children: <Widget>[
@@ -187,7 +183,7 @@ class _GitBranchDialogState extends State<GitBranchDialog> {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: t.tabularMono(
-                                    fontSize: 11,
+                                    fontSize: AppMetrics.fontCaption,
                                     fontWeight: isCurrent
                                         ? FontWeight.w600
                                         : FontWeight.w400,
@@ -210,38 +206,21 @@ class _GitBranchDialogState extends State<GitBranchDialog> {
                     },
                   ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppMetrics.spaceSm),
           Divider(height: 1, color: t.borderSubtle),
-          const SizedBox(height: 10),
+          const SizedBox(height: AppMetrics.spaceMd),
 
           Row(
             children: <Widget>[
               Expanded(
-                child: TextField(
+                child: AppTextField(
                   controller: _newBranchController,
                   enabled: !_submitting,
-                  style: t.tabularMono(fontSize: 11, color: t.textPrimary),
-                  decoration: InputDecoration(
-                    hintText: '输入新分支名 (checkout -b)...',
-                    isDense: true,
-                    filled: true,
-                    fillColor: t.bgCanvas,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(7),
-                      borderSide: BorderSide(color: t.borderSubtle),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(7),
-                      borderSide: BorderSide(color: t.borderSubtle),
-                    ),
-                  ),
+                  hintText: '输入新分支名 (checkout -b)...',
+                  mono: true,
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: AppMetrics.spaceSm),
               AppButton.primary(
                 label: '新建并切换',
                 compact: true,
@@ -255,7 +234,7 @@ class _GitBranchDialogState extends State<GitBranchDialog> {
           ),
 
           if (_failedResult != null) ...<Widget>[
-            const SizedBox(height: 10),
+            const SizedBox(height: AppMetrics.spaceMd),
             ErrorBanner(
               title: _failedResult!.conflictDetected
                   ? '工作区存在未提交改动，已安全中止切换'
@@ -272,7 +251,7 @@ class _GitBranchDialogState extends State<GitBranchDialog> {
           Expanded(
             child: Text(
               '切换分支后自动执行 check 与 sync',
-              style: t.sans(fontSize: 10, color: t.textMuted),
+              style: t.sans(fontSize: AppMetrics.fontMicro, color: t.textMuted),
             ),
           ),
           AppButton.secondary(

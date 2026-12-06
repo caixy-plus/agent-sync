@@ -19,7 +19,7 @@ void main() {
         ThemeMode.dark,
       ]) {
         testWidgets(
-          'renders 5 agent cards, template card, CLI bar, diff & 3D budget without overflow at ${viewport.width.toInt()}x${viewport.height.toInt()} ($themeMode)',
+          'renders 6 agent cards, template card, CLI bar, diff & 3D budget without overflow at ${viewport.width.toInt()}x${viewport.height.toInt()} ($themeMode)',
           (WidgetTester tester) async {
             final sandbox = IsolatedWidgetSandbox.create(seedWorkspace: true);
             addTearDown(sandbox.dispose);
@@ -47,6 +47,7 @@ void main() {
             expect(find.text('Codex'), findsWidgets);
             expect(find.text('Cursor'), findsOneWidget);
             expect(find.text('OpenCode'), findsWidgets);
+            expect(find.text('MiniMax Code'), findsNWidgets(2));
             expect(find.text('模板与备份概览'), findsOneWidget);
             expect(find.text('一致性探测提醒'), findsOneWidget);
             expect(find.text('3D 指令预算健康度'), findsOneWidget);
@@ -57,30 +58,6 @@ void main() {
           },
         );
       }
-    }
-
-    for (final restored in [false, true]) {
-      testWidgets('OpenCode plugin warning opens current Hooks status (restored=$restored)',
-          (tester) async {
-        final sandbox = IsolatedWidgetSandbox.create();
-        addTearDown(sandbox.dispose);
-        await setViewportSize(tester, const Size(1200, 820));
-        await tester.pumpWidget(sandbox.buildApp());
-        await tester.pumpAndSettle();
-
-        final plugin = File(p.join(sandbox.homeDir, '.config', 'opencode',
-            'plugins', 'agents-md-guard.js'));
-        if (restored) {
-          plugin.parent.createSync(recursive: true);
-          plugin.writeAsStringSync(AgentTargetParser.opencodeBridgeMarker);
-        }
-        await tester.tap(find.text('插件未挂载'));
-        await tester.pumpAndSettle();
-        expect(find.text(plugin.path), findsOneWidget);
-        expect(find.text('tool.execute.before / tool.execute.after'),
-            restored ? findsOneWidget : findsNothing);
-        expect(sandbox.engine.syncCalls, 0);
-      });
     }
 
     testWidgets(

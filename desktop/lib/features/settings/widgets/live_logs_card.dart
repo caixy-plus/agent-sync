@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../../shared/widgets/app_button.dart';
+import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/app_choice_chip.dart';
 
 /// Live `.generated/sync.log` and structured in-app event log stream card (`06`
@@ -38,19 +39,19 @@ class LiveLogsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
 
-    final streamWidget = Container(
+    final streamWidget = AppCard(
+      color: t.bgCanvas,
+      radius: AppMetrics.controlRadius,
       padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: t.bgCanvas,
-        borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
-        border: Border.all(color: t.borderSubtle),
-      ),
       child: entries.isEmpty
           ? Align(
               alignment: Alignment.topLeft,
               child: Text(
                 '当前筛选条件下暂无日志记录',
-                style: t.sans(fontSize: 11.5, color: t.textMuted),
+                style: t.sans(
+                  fontSize: AppMetrics.fontBody,
+                  color: t.textMuted,
+                ),
               ),
             )
           : ListView.separated(
@@ -65,35 +66,29 @@ class LiveLogsCard extends StatelessWidget {
             ),
     );
 
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: t.bgSurface,
-        borderRadius: BorderRadius.circular(AppMetrics.cardRadius),
-        border: Border.all(color: t.borderSubtle),
-      ),
+    return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize:
             boundedStreamHeight == null ? MainAxisSize.max : MainAxisSize.min,
         children: <Widget>[
           Wrap(
-            spacing: 8,
-            runSpacing: 6,
+            spacing: AppMetrics.spaceSm,
+            runSpacing: AppMetrics.spaceXs,
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: <Widget>[
               Text(
                 '实时事件与同步日志 (.generated/sync.log)',
                 style: t.sans(
-                  fontSize: 13,
+                  fontSize: AppMetrics.fontLabel,
                   fontWeight: FontWeight.w600,
                   color: t.textPrimary,
                 ),
               ),
               Wrap(
-                spacing: 6,
-                runSpacing: 6,
+                spacing: AppMetrics.spaceXs,
+                runSpacing: AppMetrics.spaceXs,
                 children: <Widget>[
                   AppButton.secondary(
                     label: '清空',
@@ -111,10 +106,10 @@ class LiveLogsCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: AppMetrics.spaceMd),
           Wrap(
-            spacing: 6,
-            runSpacing: 6,
+            spacing: AppMetrics.spaceXs,
+            runSpacing: AppMetrics.spaceXs,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: <Widget>[
               SizedBox(
@@ -122,27 +117,18 @@ class LiveLogsCard extends StatelessWidget {
                 child: TextFormField(
                   initialValue: searchQuery,
                   onChanged: onQueryChanged,
-                  style: t.sans(fontSize: 11, color: t.textPrimary),
+                  style: t.sans(
+                    fontSize: AppMetrics.fontCaption,
+                    color: t.textPrimary,
+                  ),
                   decoration: InputDecoration(
                     hintText: '搜索日志...',
-                    hintStyle: t.sans(fontSize: 11, color: t.textMuted),
+                    hintStyle: t.sans(
+                      fontSize: AppMetrics.fontCaption,
+                      color: t.textMuted,
+                    ),
                     prefixIcon:
                         Icon(Icons.search, size: 14, color: t.textMuted),
-                    isDense: true,
-                    filled: true,
-                    fillColor: t.bgCanvas,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 7,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(7),
-                      borderSide: BorderSide(color: t.borderSubtle),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(7),
-                      borderSide: BorderSide(color: t.borderSubtle),
-                    ),
                   ),
                 ),
               ),
@@ -186,7 +172,7 @@ class LiveLogsCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: AppMetrics.spaceMd),
           if (boundedStreamHeight != null)
             SizedBox(height: boundedStreamHeight, child: streamWidget)
           else
@@ -232,23 +218,29 @@ class _LogEntryRow extends StatelessWidget {
       children: <Widget>[
         Text(
           '$hh:$mm:$ss',
-          style: t.tabularMono(fontSize: 10.5, color: t.textMuted),
+          style: t.tabularMono(
+            fontSize: AppMetrics.fontCaption,
+            color: t.textMuted,
+          ),
         ),
-        const SizedBox(width: 6),
+        const SizedBox(width: AppMetrics.spaceXs),
         Text(
           '[${entry.category.name.toUpperCase()}]',
           style: t.tabularMono(
-            fontSize: 10.5,
+            fontSize: AppMetrics.fontCaption,
             fontWeight: FontWeight.w600,
             color: levelColor,
           ),
         ),
-        const SizedBox(width: 6),
+        const SizedBox(width: AppMetrics.spaceXs),
         Expanded(
           child: Text(
             entry.message,
             softWrap: true,
-            style: t.tabularMono(fontSize: 10.5, color: t.textPrimary),
+            style: t.tabularMono(
+              fontSize: AppMetrics.fontCaption,
+              color: t.textPrimary,
+            ),
           ),
         ),
       ],

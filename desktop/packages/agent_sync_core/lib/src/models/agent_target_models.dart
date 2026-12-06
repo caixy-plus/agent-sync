@@ -1,40 +1,20 @@
 import 'enums.dart';
 
-/// Lifecycle hook / plugin registration status for a single coding agent.
-class HookStatus {
-  const HookStatus({
-    required this.agent,
-    required this.configPath,
-    required this.registered,
-    required this.events,
-    this.isBridge = false,
-    this.error,
-  });
-
-  final AgentKind agent;
-  final String configPath;
-  final bool registered;
-  final List<String> events;
-  final bool isBridge;
-  final String? error;
-}
-
 /// Read-only inspection snapshot for a single coding agent target.
 class AgentTargetStatus {
   const AgentTargetStatus({
     required this.agent,
     required this.displayName,
     required this.configRoot,
-    required this.instructionPath,
-    required this.instructionState,
     required this.skillsCount,
     required this.excludedSkillsCount,
     required this.rulesCount,
     required this.rulesConsolidated,
     required this.subagentsCount,
-    required this.hookStatus,
     required this.health,
     required this.summaryLine,
+    this.instructionPath,
+    this.instructionState,
     this.instructionTarget,
     this.skillsDir,
     this.rulesDir,
@@ -46,8 +26,13 @@ class AgentTargetStatus {
   final AgentKind agent;
   final String displayName;
   final String configRoot;
-  final String instructionPath;
-  final InstructionLinkState instructionState;
+  /// Global instruction file path, or `null` for targets without a global
+  /// instruction file (e.g. MiniMax Code).
+  final String? instructionPath;
+
+  /// Global instruction link state, or `null` when the target has no global
+  /// instruction file (e.g. MiniMax Code).
+  final InstructionLinkState? instructionState;
   final String? instructionTarget;
   final String? secondaryInstructionPath;
   final InstructionLinkState? secondaryInstructionState;
@@ -58,7 +43,6 @@ class AgentTargetStatus {
   final int rulesCount;
   final bool rulesConsolidated;
   final int subagentsCount;
-  final HookStatus hookStatus;
   final HealthSeverity health;
   final String summaryLine;
   final List<String> issues;

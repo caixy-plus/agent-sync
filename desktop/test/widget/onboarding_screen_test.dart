@@ -31,7 +31,7 @@ void main() {
             expect(find.text('欢迎使用 agent-sync'), findsOneWidget);
             expect(find.text('standard（标准工程模板）'), findsOneWidget);
             expect(find.text('minimal（极简模板）'), findsOneWidget);
-            expect(find.text('初始化并一键同步 5 个智能体'), findsOneWidget);
+            expect(find.text('初始化并一键同步 6 个智能体'), findsOneWidget);
           },
         );
       }
@@ -46,7 +46,7 @@ void main() {
       await tester.pumpWidget(sandbox.buildApp());
       await tester.pumpAndSettle();
 
-      final initialize = find.text('初始化并一键同步 5 个智能体');
+      final initialize = find.text('初始化并一键同步 6 个智能体');
       expect(initialize, findsOneWidget);
       await tester.tap(initialize);
       await tester.pumpAndSettle();
@@ -79,7 +79,7 @@ void main() {
         await tester.tap(find.bySemanticsLabel('同时初始化本地 Git'));
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('初始化并一键同步 5 个智能体'));
+        await tester.tap(find.text('初始化并一键同步 6 个智能体'));
         await tester.pumpAndSettle();
 
         expect(sandbox.engine.initCalls, 1);
