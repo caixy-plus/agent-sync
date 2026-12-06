@@ -126,20 +126,18 @@ void main() {
     });
 
     test('finds the MCode installer launcher outside the desktop PATH', () async {
-      for (final windows in [false, true]) {
-        final paths = windows ? p.windows : p.posix;
-        final testHome = windows ? r'C:\sandbox\home' : '/home/fixture';
-        final testEnv = EnvContext.fromEnvironment(
-          homeDirOverride: testHome,
-          isWindowsOverride: windows,
-        );
-        final root = paths.join(testHome, '.minimax-code');
-        final exe = windows ? paths.join(root, 'mcode.cmd') : paths.join(root, 'bin', 'mcode');
+      final standardRoot = p.join(homeDir, '.minimax-code');
+      final customRoot = p.join(tempRoot.path, 'custom install');
+      for (final root in [standardRoot, customRoot]) {
+        final exe = Platform.isWindows
+            ? p.join(root, 'mcode.cmd')
+            : p.join(root, 'bin', 'mcode');
         final launcher = AgentCliLauncher(
-          env: testEnv,
-          isWindowsOverride: windows,
-          isMacOSOverride: false,
-          hostEnvOverride: const {'PATH': ''},
+          env: env,
+          hostEnvOverride: {
+            'PATH': '',
+            if (root == customRoot) 'MCODE_INSTALL_DIR': root,
+          },
           isExecutableOverride: (candidate) => candidate == exe,
         );
         expect((await launcher.probeAgent(AgentKind.mcode)).resolvedPath, exe);
