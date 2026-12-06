@@ -296,7 +296,19 @@ void main() {
         await pumpUntilSettled(tester);
         expect(find.byType(SettingsScreen), findsOneWidget);
         expect(find.byType(LiveLogsCard), findsOneWidget);
-        expect(find.textContaining('pull --rebase'), findsWidgets);
+        // Earlier sync events can fill the virtualized log viewport.
+        await tester.enterText(
+          find.widgetWithText(TextFormField, '搜索日志...'),
+          'rebase',
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byType(LiveLogsCard),
+            matching: find.textContaining('pull --rebase'),
+          ),
+          findsWidgets,
+        );
 
         // 5. Recover via git pull --rebase, re-check & re-push on BackupScreen (F13, F19).
         await tester.runAsync(() async {
