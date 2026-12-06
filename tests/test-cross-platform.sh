@@ -273,24 +273,21 @@ echo "=== [9/9] Static Privacy & Hygiene Gate on agent-sync Repo ==="
 # The gate must inspect every file that can be committed (tracked files plus new
 # untracked, non-ignored files) and skip gitignored build output such as Flutter,
 # Dart and CocoaPods artifacts left in the tree by a local build.
-scan_source_files() {
-  if git -C "$REPO_SRC" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    git -C "$REPO_SRC" ls-files --cached --others --exclude-standard
+scan_mode=(--no-index --exclude-standard)
+if git -C "$REPO_SRC" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  scan_mode=(--untracked --exclude-standard)
+fi
+reject_matches() {
+  local label="$1" result
+  shift
+  if git -C "$REPO_SRC" grep "${scan_mode[@]}" --threads=1 -l "$@" -- .; then
+    echo "FAIL: $label" >&2
+    return 1
   else
-    find "$REPO_SRC" -type f \
-      -not -path '*/.git/*' \
-      -not -path '*/.generated/*' \
-      -not -path '*/.dart_tool/*' \
-      -not -path '*/build/*' \
-      -not -path '*/ephemeral/*' \
-      -not -path '*/Pods/*' \
-      -not -path '*/node_modules/*' \
-      | sed "s|^$REPO_SRC/||"
+    result=$?
+    [ "$result" -eq 1 ] || return "$result"
   fi
 }
-SCAN_LIST="$TMP_ROOT/scan-files.txt"
-scan_source_files > "$SCAN_LIST"
-bad_hits=0
 p_mac="/Users/""[A-Za-z0-9_-]+"
 p_ghp="ghp_""[A-Za-z0-9]{10,}"
 p_sk="sk-""[A-Za-z0-9]{20,}"
@@ -304,23 +301,14 @@ if [ -n "${AGENT_SYNC_EXTRA_DENY_PATTERNS:-}" ]; then
   done
   IFS="$OLD_IFS"
 fi
+pattern_args=()
 for pat in "${check_patterns[@]}"; do
-  pattern_hits="$(cd "$REPO_SRC" && tr '\n' '\0' < "$SCAN_LIST" | xargs -0 grep -nE "$pat" 2>/dev/null || true)"
-  if [ -n "$pattern_hits" ]; then
-    echo "FAIL: privacy/hygiene pattern '$pat' matched in repo:" >&2
-    printf '%s\n' "$pattern_hits" >&2
-    bad_hits=1
-  fi
+  pattern_args+=(-e "$pat")
 done
-[ "$bad_hits" -eq 0 ]
+reject_matches "privacy/hygiene pattern matched in repo" -E "${pattern_args[@]}"
 
-# Check LF line endings across all source files in repo
-crlf_hits="$(cd "$REPO_SRC" && tr '\n' '\0' < "$SCAN_LIST" | xargs -0 grep -l $'\r' 2>/dev/null || true)"
-if [ -n "$crlf_hits" ]; then
-  echo "FAIL: CRLF line endings detected" >&2
-  printf '%s\n' "$crlf_hits" >&2
-  exit 1
-fi
+# Git interprets the escape internally, including on Git Bash for Windows.
+reject_matches "CRLF line endings detected" -I -P '\r'
 
 # Check pure ASCII on Windows batch / PowerShell files
 if LC_ALL=C grep -n $'[^ -~\t]' "$REPO_SRC/install.ps1" "$REPO_SRC/bin/agent-sync.ps1" "$REPO_SRC/bin/agent-sync.cmd" 2>/dev/null; then

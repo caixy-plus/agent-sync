@@ -33,12 +33,14 @@ void main() {
   });
 
   group('EnvContext MCode data directory', () {
+    final testHome = p.join(Directory.systemTemp.path, 'mcode-home');
+
     EnvContext build({
       Map<String, String>? environment,
       String? mcodeDataDirOverride,
     }) {
       return EnvContext.fromEnvironment(
-        environment: environment ?? <String, String>{'HOME': '/tmp/mcode-home'},
+        environment: environment ?? <String, String>{'HOME': testHome},
         mcodeDataDirOverride: mcodeDataDirOverride,
         toolDirOverride: '/tmp/mcode-tool',
       );
@@ -46,7 +48,7 @@ void main() {
 
     test('defaults to <home>/.minimax and keeps child env untouched', () {
       final ctx = build();
-      expect(ctx.mcodeDataDir, p.join('/tmp/mcode-home', '.minimax'));
+      expect(ctx.mcodeDataDir, p.join(testHome, '.minimax'));
       expect(ctx.mcodeDataDirOverride, isNull);
       expect(
         ctx.childEnv(agentsDir: '/tmp/mcode-agents'),
