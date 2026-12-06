@@ -30,11 +30,13 @@ From the desktop directory, run `bash test/e2e/run_e2e.sh` for a daily smoke che
 
 For a UI or Dart change, run the affected test file separately. For example, use `flutter test --no-pub test/widget/overview_screen_test.dart` after fetching dependencies. Flutter and core Dart tests default to one worker.
 
-Use `bash test/e2e/run_e2e.sh --feature=F05` for profile integration tests, or `--tier=all` for the five-tier suite used by CI. Explicit Flutter E2E runs also compare host snapshots. A bare `flutter test` discovers the whole desktop test tree, including E2E tests.
+Use `bash test/e2e/run_e2e.sh --feature=F05` for profile integration tests, or `--tier=all` to run all five tiers locally. Explicit Flutter E2E runs also compare host snapshots. A bare `flutter test` discovers the whole desktop test tree, including E2E tests.
 
 ## Package installers
 
-Desktop CI builds release bundles and uploads the installer from each passing platform job as a workflow artifact. The macOS DMG contains a single-architecture app and an Applications shortcut. The Windows x64 installer installs per user and includes the Visual C++ runtime DLLs. Git for Windows is required for sync. On pushes to the main branch, the macOS job uses the Developer ID Application identity when the repository has both `MAC_CSC_LINK` (base64-encoded PKCS#12) and `MAC_CSC_KEY_PASSWORD`. Pull request builds use an ad hoc signature. Public macOS distribution also requires Apple notarization.
+Desktop CI builds release bundles, checks the packaged files, and uploads each installer as a workflow artifact. Run it manually with `platforms=all` for macOS, Windows, and Linux or use the default `windows` option to build Windows only.
+
+The macOS DMG contains a single-architecture app and an Applications shortcut. The Windows x64 installer installs per user and includes the Visual C++ runtime DLLs. Git for Windows is required for sync. On pushes to the main branch, the macOS job uses the Developer ID Application identity when the repository has both `MAC_CSC_LINK` (base64-encoded PKCS#12) and `MAC_CSC_KEY_PASSWORD`. Manual and pull request builds use an ad hoc signature. Public macOS distribution also requires Apple notarization.
 
 To reproduce the macOS CI build in the desktop directory, select the host architecture explicitly. This also works with Xcode versions that reject Flutter's universal binary verification command.
 

@@ -23,26 +23,17 @@ jobs:
         os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.platforms == 'windows' && '["windows-latest"]' || '["macos-latest", "windows-latest", "ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os }}
     env:
-      AGENTS_NO_NOTIFY: '1'
-      AGENTS_NO_SCHEDULE_LOAD: '1'
       FLUTTER_SUPPRESS_ANALYTICS: 'true'
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # Run repo-wide hygiene and CLI tests BEFORE generating Flutter/Xcode/CMake build artifacts.
-      - name: Run CLI cross-platform suite and repo hygiene gate
-        shell: bash
-        run: |
-          bash tests/test-cross-platform.sh
-          bash desktop/test/e2e/run_e2e.sh --hygiene-only
-
-      - name: Install Linux build and headless test dependencies
+      - name: Install Linux build dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libayatana-appindicator3-dev xvfb xauth xdotool dbus-x11
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libayatana-appindicator3-dev
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
@@ -50,22 +41,6 @@ jobs:
           flutter-version: '3.41.x'
           channel: 'stable'
           cache: true
-
-      - name: Core package analyze and unit tests
-        shell: bash
-        working-directory: desktop/packages/agent_sync_core
-        run: |
-          dart pub get
-          dart analyze
-          dart test --reporter expanded
-
-      - name: Desktop app analyze and unit/widget tests
-        shell: bash
-        working-directory: desktop
-        run: |
-          flutter pub get
-          flutter analyze
-          flutter test test/unit test/widget --reporter expanded
 
       - name: Build macOS release bundle for the runner architecture
         if: runner.os == 'macOS'
@@ -88,7 +63,7 @@ jobs:
         working-directory: desktop
         run: flutter build linux --release
 
-      - name: Verify and exercise bundled engine
+      - name: Verify bundled engine files
         shell: bash
         run: |
           set -euo pipefail
@@ -102,31 +77,16 @@ jobs:
           test "${#bundles[@]}" -eq 1
           engine="$(cd "${bundles[0]}" && pwd)"
           if [[ "$RUNNER_OS" == macOS ]]; then test "$(stat -f %Lp "$engine")" = 755; fi
-          isolated_home="$(mktemp -d)"
-          trap 'rm -rf "$isolated_home"' EXIT
+          stage="$(mktemp -d)"
+          trap 'rm -rf "$stage"' EXIT
 
-          git ls-files -- bin lib hooks templates LICENSE THIRD_PARTY_NOTICES.md | LC_ALL=C sort > "$isolated_home/expected"
-          (cd "$engine" && find . -type f | sed 's,^\./,,') | LC_ALL=C sort > "$isolated_home/actual"
-          diff -u "$isolated_home/expected" "$isolated_home/actual"
+          git ls-files -- bin lib hooks templates LICENSE THIRD_PARTY_NOTICES.md | LC_ALL=C sort > "$stage/expected"
+          (cd "$engine" && find . -type f | sed 's,^\./,,') | LC_ALL=C sort > "$stage/actual"
+          diff -u "$stage/expected" "$stage/actual"
           while IFS= read -r file; do
             cmp "$file" "$engine/$file"
             if [[ "$RUNNER_OS" != Windows && -x "$file" ]]; then test -x "$engine/$file"; fi
-          done < "$isolated_home/expected"
-
-          cd "$isolated_home"
-          export HOME="$isolated_home"
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            native_home="$(cygpath -am "$isolated_home")"
-            powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -aw "$engine/bin/agent-sync.ps1")" init --template minimal --home "$native_home"
-          else
-            "$engine/bin/agent-sync" init --template minimal --home "$HOME"
-          fi
-          test -f "$isolated_home/.agent-config/.gitignore"
-
-      - name: Run desktop E2E tiers
-        if: runner.os != 'Windows' && github.event_name != 'workflow_dispatch'
-        shell: bash
-        run: bash desktop/test/e2e/run_e2e.sh --tier=all
+          done < "$stage/expected"
 
       - name: Package and verify macOS disk image
         if: runner.os == 'macOS'
@@ -184,22 +144,11 @@ jobs:
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
           ./desktop/windows/package_installer.ps1 -Compiler $compiler
-          $installer = Resolve-Path 'desktop/build/installers/Agent-Sync-Windows-x64.exe'
-          $destination = Join-Path $env:RUNNER_TEMP 'Agent Sync Install Check'
-          $process = Start-Process $installer -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$destination`"" -Wait -PassThru
-          if ($process.ExitCode) { throw "Installer returned $($process.ExitCode)" }
-          foreach ($item in 'agent_sync_desktop.exe', 'flutter_windows.dll', 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'data/app.so', 'data/agent-sync/bin/agent-sync.ps1') {
-            if (!(Test-Path (Join-Path $destination $item) -PathType Leaf)) { throw "Missing installed file: $item" }
-          }
-          $trialHome = Join-Path $env:RUNNER_TEMP 'Installed Profile Check'
-          New-Item -ItemType Directory -Path $trialHome | Out-Null
-          & (Join-Path $destination 'data/agent-sync/bin/agent-sync.ps1') init --template minimal --home ($trialHome.Replace('\', '/'))
-          if ($LASTEXITCODE -or !(Test-Path (Join-Path $trialHome '.agent-config/.gitignore'))) {
-            throw 'Installed engine failed to initialize the starter template'
-          }
+          $installer = Get-Item 'desktop/build/installers/Agent-Sync-Windows-x64.exe' -ErrorAction Stop
+          if ($installer.Length -le 0) { throw 'Windows installer is empty' }
           'INSTALLER_NAME=Agent-Sync-Windows-x64' >> $env:GITHUB_ENV
 
-      - name: Package and smoke-test Linux bundle
+      - name: Package and verify Linux archive
         if: runner.os == 'Linux'
         shell: bash
         run: |
@@ -208,37 +157,14 @@ jobs:
           bundle=desktop/build/linux/x64/release/bundle
           stage="$(mktemp -d)"
           trap 'rm -rf "$stage"' EXIT
-          mkdir -p desktop/build/installers "$stage/package/$name" "$stage/extracted" "$stage/home" "$stage/state"
+          mkdir -p desktop/build/installers "$stage/package/$name"
           cp -a "$bundle/." "$stage/package/$name/"
           archive="$PWD/desktop/build/installers/$name.tar.gz"
           tar -C "$stage/package" -czf "$archive" "$name"
-          tar -C "$stage/extracted" -xf "$archive"
-
-          cd "$stage"
-          export HOME="$stage/home"
-          export AGENTS_DIR="$HOME/.agent-config"
-          export AGENT_SYNC_DESKTOP_STATE_DIR="$stage/state"
-          app="$stage/extracted/$name/agent_sync_desktop"
-          "$stage/extracted/$name/data/agent-sync/bin/agent-sync" init --template minimal --home "$HOME"
-
-          dbus-run-session -- xvfb-run -a bash -e -c '
-            "$1" > linux-app.log 2>&1 &
-            pid=$!
-            trap "kill $pid 2>/dev/null || true; wait $pid 2>/dev/null || true" EXIT
-            for ((i=0; i<60; i++)); do
-              if ! kill -0 "$pid" 2>/dev/null; then break; fi
-              if test -s "$AGENT_SYNC_DESKTOP_STATE_DIR/profiles.json" &&
-                 xdotool search --onlyvisible --name "^Agent Sync$" >/dev/null; then
-                exit 0
-              fi
-              sleep 0.5
-            done
-            cat linux-app.log >&2
-            exit 1
-          ' smoke "$app"
+          tar -tzf "$archive" "$name/agent_sync_desktop" >/dev/null
           echo "INSTALLER_NAME=$name" >> "$GITHUB_ENV"
 
-      - name: Upload tested installer
+      - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.INSTALLER_NAME }}

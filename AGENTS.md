@@ -44,6 +44,8 @@
 
 ## Verification
 
+- Run application tests locally. GitHub Actions builds, verifies package
+  contents, and uploads installers.
 - For local iteration use the [desktop smoke check](desktop/README.md#verify) and run affected test files one at a time. Run test commands sequentially.
 - Run CLI and desktop tests in disposable profiles with a temporary `HOME`,
   notifications disabled and live schedulers isolated. Use headless tests,
