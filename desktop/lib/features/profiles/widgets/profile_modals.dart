@@ -4,7 +4,6 @@ import 'package:path/path.dart' as p;
 
 import '../../../app/theme/app_theme.dart';
 import '../../../shared/widgets/app_button.dart';
-import '../../../shared/widgets/app_text_field.dart';
 import '../../../shared/widgets/app_toggle.dart';
 import '../../../shared/widgets/confirm_dialog.dart';
 
@@ -100,7 +99,7 @@ class _AddExistingProfileDialogState extends State<AddExistingProfileDialog> {
                     hintText: '输入目录路径',
                   ),
                 ),
-                const SizedBox(width: AppMetrics.spaceSm),
+                const SizedBox(width: 8),
                 AppButton.secondary(
                   label: '浏览…',
                   onPressed: _isAdding
@@ -115,21 +114,15 @@ class _AddExistingProfileDialogState extends State<AddExistingProfileDialog> {
                 ),
               ],
             ),
-            const SizedBox(height: AppMetrics.spaceMd),
+            const SizedBox(height: 10),
             _ModalField(
               label: '配置套名称（可选）',
               controller: _name,
               hintText: '留空则使用目录名',
             ),
             if (_error != null) ...[
-              const SizedBox(height: AppMetrics.spaceMd),
-              Text(
-                _error!,
-                style: t.sans(
-                  fontSize: AppMetrics.fontBody,
-                  color: t.statusError,
-                ),
-              ),
+              const SizedBox(height: 10),
+              Text(_error!, style: t.sans(fontSize: 12, color: t.statusError)),
             ],
           ],
         ),
@@ -153,7 +146,10 @@ class _AddExistingProfileDialogState extends State<AddExistingProfileDialog> {
   }
 }
 
-enum NewProfileSourceMode { fromTemplate, cloneExisting }
+enum NewProfileSourceMode {
+  fromTemplate,
+  cloneExisting,
+}
 
 class NewProfileModalResult {
   const NewProfileModalResult({
@@ -238,11 +234,9 @@ class _NewOrCloneProfileDialogState extends State<NewOrCloneProfileDialog> {
   void initState() {
     super.initState();
     _mode = widget.initialMode;
-    _selectedTemplateId =
-        widget.initialTemplateId ??
+    _selectedTemplateId = widget.initialTemplateId ??
         (widget.templates.isNotEmpty ? widget.templates.first.id : 'standard');
-    _selectedSourceId =
-        widget.initialSourceProfileId ??
+    _selectedSourceId = widget.initialSourceProfileId ??
         (widget.profiles.isNotEmpty ? widget.profiles.first.id : '');
   }
 
@@ -257,9 +251,7 @@ class _NewOrCloneProfileDialogState extends State<NewOrCloneProfileDialog> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final selectedTemplate = widget.templates
-        .cast<ProfileTemplate?>()
-        .firstWhere(
+    final selectedTemplate = widget.templates.cast<ProfileTemplate?>().firstWhere(
           (ProfileTemplate? tmpl) => tmpl?.id == _selectedTemplateId,
           orElse: () =>
               widget.templates.isNotEmpty ? widget.templates.first : null,
@@ -279,11 +271,12 @@ class _NewOrCloneProfileDialogState extends State<NewOrCloneProfileDialog> {
                 child: _SourceChip(
                   label: '基于模板 (standard / minimal)',
                   selected: _mode == NewProfileSourceMode.fromTemplate,
-                  onTap: () =>
-                      setState(() => _mode = NewProfileSourceMode.fromTemplate),
+                  onTap: () => setState(
+                    () => _mode = NewProfileSourceMode.fromTemplate,
+                  ),
                 ),
               ),
-              const SizedBox(width: AppMetrics.spaceSm),
+              const SizedBox(width: 8),
               Expanded(
                 child: _SourceChip(
                   label: '克隆现有配置套',
@@ -291,19 +284,19 @@ class _NewOrCloneProfileDialogState extends State<NewOrCloneProfileDialog> {
                   onTap: widget.profiles.isEmpty
                       ? null
                       : () => setState(
-                          () => _mode = NewProfileSourceMode.cloneExisting,
-                        ),
+                            () => _mode = NewProfileSourceMode.cloneExisting,
+                          ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: AppMetrics.spaceMd),
+          const SizedBox(height: 12),
 
           if (_mode == NewProfileSourceMode.fromTemplate) ...<Widget>[
             Text(
               '选择模板',
               style: t.sans(
-                fontSize: AppMetrics.fontCaption,
+                fontSize: 11,
                 fontWeight: FontWeight.w500,
                 color: t.textSecondary,
               ),
@@ -317,7 +310,8 @@ class _NewOrCloneProfileDialogState extends State<NewOrCloneProfileDialog> {
                   _SelectableOptionChip(
                     label: tmpl.name,
                     selected: tmpl.id == selectedTemplate?.id,
-                    onTap: () => setState(() => _selectedTemplateId = tmpl.id),
+                    onTap: () =>
+                        setState(() => _selectedTemplateId = tmpl.id),
                   ),
               ],
             ),
@@ -325,7 +319,7 @@ class _NewOrCloneProfileDialogState extends State<NewOrCloneProfileDialog> {
             Text(
               '选择源配置套',
               style: t.sans(
-                fontSize: AppMetrics.fontCaption,
+                fontSize: 11,
                 fontWeight: FontWeight.w500,
                 color: t.textSecondary,
               ),
@@ -344,14 +338,14 @@ class _NewOrCloneProfileDialogState extends State<NewOrCloneProfileDialog> {
               ],
             ),
           ],
-          const SizedBox(height: AppMetrics.spaceMd),
+          const SizedBox(height: 12),
 
           _ModalField(
             label: '配置套名称',
             controller: _nameController,
             hintText: '例如：work-project',
           ),
-          const SizedBox(height: AppMetrics.spaceMd),
+          const SizedBox(height: 10),
 
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
@@ -363,7 +357,7 @@ class _NewOrCloneProfileDialogState extends State<NewOrCloneProfileDialog> {
                   hintText: '可选自定义目录路径...',
                 ),
               ),
-              const SizedBox(width: AppMetrics.spaceSm),
+              const SizedBox(width: 8),
               AppButton.secondary(
                 label: '浏览...',
                 compact: true,
@@ -380,14 +374,14 @@ class _NewOrCloneProfileDialogState extends State<NewOrCloneProfileDialog> {
               ),
             ],
           ),
-          const SizedBox(height: AppMetrics.spaceMd),
+          const SizedBox(height: 10),
 
           _ModalField(
             label: '备注说明（可选）',
             controller: _notesController,
             hintText: '记录适用仓库或场景...',
           ),
-          const SizedBox(height: AppMetrics.spaceMd),
+          const SizedBox(height: 12),
 
           if (_mode == NewProfileSourceMode.fromTemplate) ...<Widget>[
             Row(
@@ -395,10 +389,7 @@ class _NewOrCloneProfileDialogState extends State<NewOrCloneProfileDialog> {
                 Expanded(
                   child: Text(
                     '同时初始化本地 Git 仓库',
-                    style: t.sans(
-                      fontSize: AppMetrics.fontBody,
-                      color: t.textPrimary,
-                    ),
+                    style: t.sans(fontSize: 12, color: t.textPrimary),
                   ),
                 ),
                 AppToggle(
@@ -407,7 +398,7 @@ class _NewOrCloneProfileDialogState extends State<NewOrCloneProfileDialog> {
                 ),
               ],
             ),
-            const SizedBox(height: AppMetrics.spaceSm),
+            const SizedBox(height: 8),
           ],
 
           Row(
@@ -415,10 +406,7 @@ class _NewOrCloneProfileDialogState extends State<NewOrCloneProfileDialog> {
               Expanded(
                 child: Text(
                   '创建后立即设为当前生效并同步',
-                  style: t.sans(
-                    fontSize: AppMetrics.fontBody,
-                    color: t.textPrimary,
-                  ),
+                  style: t.sans(fontSize: 12, color: t.textPrimary),
                 ),
               ),
               AppToggle(
@@ -429,13 +417,10 @@ class _NewOrCloneProfileDialogState extends State<NewOrCloneProfileDialog> {
           ),
 
           if (_validationError != null) ...<Widget>[
-            const SizedBox(height: AppMetrics.spaceMd),
+            const SizedBox(height: 10),
             Text(
               _validationError!,
-              style: t.sans(
-                fontSize: AppMetrics.fontCaption,
-                color: t.statusError,
-              ),
+              style: t.sans(fontSize: 11, color: t.statusError),
             ),
           ],
         ],
@@ -498,8 +483,10 @@ class EditProfileDialog extends StatefulWidget {
   }) {
     return showDialog<({String name, String notes})>(
       context: context,
-      builder: (BuildContext ctx) =>
-          EditProfileDialog(profile: profile, onOpenFolder: onOpenFolder),
+      builder: (BuildContext ctx) => EditProfileDialog(
+        profile: profile,
+        onOpenFolder: onOpenFolder,
+      ),
     );
   }
 
@@ -536,12 +523,15 @@ class _EditProfileDialogState extends State<EditProfileDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          _ModalField(label: '显示名称', controller: _nameController),
-          const SizedBox(height: AppMetrics.spaceMd),
+          _ModalField(
+            label: '显示名称',
+            controller: _nameController,
+          ),
+          const SizedBox(height: 10),
           Text(
             '配置目录路径',
             style: t.sans(
-              fontSize: AppMetrics.fontCaption,
+              fontSize: 11,
               fontWeight: FontWeight.w500,
               color: t.textSecondary,
             ),
@@ -557,23 +547,18 @@ class _EditProfileDialogState extends State<EditProfileDialog> {
                   ),
                   decoration: BoxDecoration(
                     color: t.bgCanvas,
-                    borderRadius: BorderRadius.circular(
-                      AppMetrics.controlRadius,
-                    ),
+                    borderRadius: BorderRadius.circular(7),
                     border: Border.all(color: t.borderSubtle),
                   ),
                   child: Text(
                     widget.profile.path,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: t.tabularMono(
-                      fontSize: AppMetrics.fontCaption,
-                      color: t.textMuted,
-                    ),
+                    style: t.tabularMono(fontSize: 11, color: t.textMuted),
                   ),
                 ),
               ),
-              const SizedBox(width: AppMetrics.spaceSm),
+              const SizedBox(width: 8),
               AppButton.secondary(
                 label: '打开目录',
                 compact: true,
@@ -581,20 +566,17 @@ class _EditProfileDialogState extends State<EditProfileDialog> {
               ),
             ],
           ),
-          const SizedBox(height: AppMetrics.spaceMd),
+          const SizedBox(height: 10),
           _ModalField(
             label: '备注说明',
             controller: _notesController,
             hintText: '可选备注...',
           ),
           if (_error != null) ...<Widget>[
-            const SizedBox(height: AppMetrics.spaceSm),
+            const SizedBox(height: 8),
             Text(
               _error!,
-              style: t.sans(
-                fontSize: AppMetrics.fontCaption,
-                color: t.statusError,
-              ),
+              style: t.sans(fontSize: 11, color: t.statusError),
             ),
           ],
         ],
@@ -616,9 +598,10 @@ class _EditProfileDialogState extends State<EditProfileDialog> {
                 setState(() => _error = '显示名称不能为空');
                 return;
               }
-              Navigator.of(
-                context,
-              ).pop((name: name, notes: _notesController.text.trim()));
+              Navigator.of(context).pop((
+                name: name,
+                notes: _notesController.text.trim(),
+              ));
             },
           ),
         ],
@@ -629,7 +612,10 @@ class _EditProfileDialogState extends State<EditProfileDialog> {
 
 /// Modal 5 (`N1kYP`): Save active profile as a custom reusable template.
 class SaveAsTemplateDialog extends StatefulWidget {
-  const SaveAsTemplateDialog({required this.sourceProfileName, super.key});
+  const SaveAsTemplateDialog({
+    required this.sourceProfileName,
+    super.key,
+  });
 
   final String sourceProfileName;
 
@@ -639,8 +625,9 @@ class SaveAsTemplateDialog extends StatefulWidget {
   }) {
     return showDialog<({String name, String description, bool overwrite})>(
       context: context,
-      builder: (BuildContext ctx) =>
-          SaveAsTemplateDialog(sourceProfileName: sourceProfileName),
+      builder: (BuildContext ctx) => SaveAsTemplateDialog(
+        sourceProfileName: sourceProfileName,
+      ),
     );
   }
 
@@ -677,22 +664,19 @@ class _SaveAsTemplateDialogState extends State<SaveAsTemplateDialog> {
             controller: _nameController,
             hintText: '例如：team-flutter-preset',
           ),
-          const SizedBox(height: AppMetrics.spaceMd),
+          const SizedBox(height: 10),
           _ModalField(
             label: '模板描述',
             controller: _descController,
             hintText: '描述包含的规则、技能与适用项目...',
           ),
-          const SizedBox(height: AppMetrics.spaceMd),
+          const SizedBox(height: 10),
           Row(
             children: <Widget>[
               Expanded(
                 child: Text(
                   '若同名模板已存在则覆盖',
-                  style: t.sans(
-                    fontSize: AppMetrics.fontBody,
-                    color: t.textPrimary,
-                  ),
+                  style: t.sans(fontSize: 12, color: t.textPrimary),
                 ),
               ),
               AppToggle(
@@ -701,37 +685,31 @@ class _SaveAsTemplateDialogState extends State<SaveAsTemplateDialog> {
               ),
             ],
           ),
-          const SizedBox(height: AppMetrics.spaceMd),
+          const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
             decoration: BoxDecoration(
               color: t.accentTint,
-              borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
+              borderRadius: BorderRadius.circular(7),
             ),
             child: Row(
               children: <Widget>[
                 Icon(Icons.info_outline, size: 13, color: t.accentPrimary),
-                const SizedBox(width: AppMetrics.spaceSm),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     '自动排除 .generated/、.git/ 与 sync.lock',
-                    style: t.sans(
-                      fontSize: AppMetrics.fontCaption,
-                      color: t.textPrimary,
-                    ),
+                    style: t.sans(fontSize: 11, color: t.textPrimary),
                   ),
                 ),
               ],
             ),
           ),
           if (_error != null) ...<Widget>[
-            const SizedBox(height: AppMetrics.spaceSm),
+            const SizedBox(height: 8),
             Text(
               _error!,
-              style: t.sans(
-                fontSize: AppMetrics.fontCaption,
-                color: t.statusError,
-              ),
+              style: t.sans(fontSize: 11, color: t.statusError),
             ),
           ],
         ],
@@ -782,12 +760,12 @@ class _SourceChip extends StatelessWidget {
     final t = context.tokens;
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
+      borderRadius: BorderRadius.circular(7),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         decoration: BoxDecoration(
           color: selected ? t.accentTint : t.bgCanvas,
-          borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
+          borderRadius: BorderRadius.circular(7),
           border: Border.all(
             color: selected ? t.accentPrimary : t.borderSubtle,
           ),
@@ -798,7 +776,7 @@ class _SourceChip extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: t.sans(
-            fontSize: AppMetrics.fontCaption,
+            fontSize: 11,
             fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
             color: onTap == null
                 ? t.textMuted
@@ -826,12 +804,12 @@ class _SelectableOptionChip extends StatelessWidget {
     final t = context.tokens;
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
+      borderRadius: BorderRadius.circular(7),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
           color: selected ? t.accentTint : t.bgCanvas,
-          borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
+          borderRadius: BorderRadius.circular(7),
           border: Border.all(
             color: selected ? t.accentPrimary : t.borderSubtle,
           ),
@@ -839,7 +817,7 @@ class _SelectableOptionChip extends StatelessWidget {
         child: Text(
           label,
           style: t.sans(
-            fontSize: AppMetrics.fontCaption,
+            fontSize: 11,
             fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
             color: selected ? t.accentPrimary : t.textPrimary,
           ),
@@ -869,13 +847,34 @@ class _ModalField extends StatelessWidget {
         Text(
           label,
           style: t.sans(
-            fontSize: AppMetrics.fontCaption,
+            fontSize: 11,
             fontWeight: FontWeight.w500,
             color: t.textSecondary,
           ),
         ),
         const SizedBox(height: 5),
-        AppTextField(controller: controller, hintText: hintText, mono: true),
+        TextField(
+          controller: controller,
+          style: t.tabularMono(fontSize: 11, color: t.textPrimary),
+          decoration: InputDecoration(
+            hintText: hintText,
+            isDense: true,
+            filled: true,
+            fillColor: t.bgCanvas,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 10,
+              vertical: 8,
+            ),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(7),
+              borderSide: BorderSide(color: t.borderSubtle),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(7),
+              borderSide: BorderSide(color: t.borderSubtle),
+            ),
+          ),
+        ),
       ],
     );
   }

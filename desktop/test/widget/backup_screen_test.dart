@@ -176,7 +176,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Git 云端备份（可选）'), findsOneWidget);
+        expect(find.text('Git 云端备份'), findsOneWidget);
         expect(find.textContaining('M global/instructions.md'), findsOneWidget);
 
         // Trigger push -> diverged error banner surfaces
@@ -249,7 +249,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Git 云端备份（可选）'), findsOneWidget);
+        expect(find.text('Git 云端备份'), findsOneWidget);
         expect(find.text(bareRemote.path), findsOneWidget);
 
         // Create and switch to Profile 2 (No-Git)

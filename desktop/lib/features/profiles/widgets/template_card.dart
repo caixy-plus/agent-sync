@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../../shared/widgets/app_button.dart';
-import '../../../shared/widgets/app_card.dart';
 
 /// Template card matching `.pen` `02-Profiles-Templates` (`cWhGM` / `D5EC9`).
 class TemplateCard extends StatelessWidget {
@@ -26,25 +25,30 @@ class TemplateCard extends StatelessWidget {
 
     final tagText = template.isBuiltIn
         ? (template.builtInKind == TemplateKind.standard
-              ? '推荐 · 官方内置'
-              : '轻量 · 官方内置')
+            ? '推荐 · 官方内置'
+            : '轻量 · 官方内置')
         : '自定义 · ${_formatDate(template.createdAt)}';
 
     final titleText = template.isBuiltIn
         ? (template.builtInKind == TemplateKind.standard
-              ? 'standard（标准工程模板）'
-              : 'minimal（极简模板）')
+            ? 'standard（标准工程模板）'
+            : 'minimal（极简模板）')
         : template.name;
 
-    final descText =
-        (template.description != null &&
+    final descText = (template.description != null &&
             template.description!.trim().isNotEmpty)
         ? template.description!.trim()
         : (template.builtInKind == TemplateKind.standard
-              ? '14 项技能 + 3 条核心 Rules + 3 个 Subagent'
-              : '仅全局指令与工具熔断规则骨架，零冗余技能');
+            ? '14 项技能 + 3 条核心 Rules + 3 个 Subagent'
+            : '仅全局指令与工具熔断规则骨架，零冗余技能');
 
-    return AppCard(
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: t.bgSurface,
+        borderRadius: BorderRadius.circular(AppMetrics.cardRadius),
+        border: Border.all(color: t.borderSubtle),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -60,7 +64,7 @@ class TemplateCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: t.sans(
-                        fontSize: AppMetrics.fontMicro,
+                        fontSize: 10,
                         fontWeight: FontWeight.w600,
                         color: template.isBuiltIn
                             ? t.accentPrimary
@@ -71,9 +75,7 @@ class TemplateCard extends StatelessWidget {
                   if (!template.isBuiltIn && onDelete != null)
                     InkWell(
                       onTap: onDelete,
-                      borderRadius: BorderRadius.circular(
-                        AppMetrics.chipRadius,
-                      ),
+                      borderRadius: BorderRadius.circular(4),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 4,
@@ -82,7 +84,7 @@ class TemplateCard extends StatelessWidget {
                         child: Text(
                           '删除',
                           style: t.sans(
-                            fontSize: AppMetrics.fontMicro,
+                            fontSize: 10,
                             fontWeight: FontWeight.w500,
                             color: t.statusError,
                           ),
@@ -91,13 +93,13 @@ class TemplateCard extends StatelessWidget {
                     ),
                 ],
               ),
-              const SizedBox(height: AppMetrics.spaceXs),
+              const SizedBox(height: 6),
               Text(
                 titleText,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: t.sans(
-                  fontSize: AppMetrics.fontLabel,
+                  fontSize: 13,
                   fontWeight: FontWeight.w600,
                   color: t.textPrimary,
                 ),
@@ -108,17 +110,17 @@ class TemplateCard extends StatelessWidget {
                 maxLines: 3,
                 overflow: TextOverflow.ellipsis,
                 style: t.sans(
-                  fontSize: AppMetrics.fontCaption,
+                  fontSize: 11,
                   color: t.textSecondary,
                   height: 1.4,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: AppMetrics.spaceMd),
+          const SizedBox(height: 12),
           Wrap(
-            spacing: AppMetrics.spaceXs,
-            runSpacing: AppMetrics.spaceXs,
+            spacing: 6,
+            runSpacing: 6,
             children: <Widget>[
               AppButton.accentSoft(
                 label: '套用并一键同步',

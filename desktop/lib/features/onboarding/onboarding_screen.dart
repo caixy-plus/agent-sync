@@ -7,8 +7,6 @@ import '../../app/providers/core_providers.dart';
 import '../../app/providers/workspace_providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../../shared/widgets/app_button.dart';
-import '../../shared/widgets/app_card.dart';
-import '../../shared/widgets/app_text_field.dart';
 import '../../shared/widgets/app_toggle.dart';
 import '../../shared/widgets/confirm_dialog.dart';
 import '../../shared/widgets/error_banner.dart';
@@ -165,18 +163,26 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
                   for (final entry in profiles) ...<Widget>[
-                    AppCard(
+                    InkWell(
                       onTap: () => setLocalState(() => selected = entry.slug),
-                      color: selected == entry.slug ? t.accentTint : t.bgCanvas,
-                      radius: AppMetrics.controlRadius,
-                      borderColor: selected == entry.slug
-                          ? t.accentPrimary
-                          : t.borderSubtle,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 8,
-                      ),
-                      child: Row(
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: selected == entry.slug
+                              ? t.accentTint
+                              : t.bgCanvas,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: selected == entry.slug
+                                ? t.accentPrimary
+                                : t.borderSubtle,
+                          ),
+                        ),
+                        child: Row(
                           children: <Widget>[
                             Icon(
                               selected == entry.slug
@@ -187,26 +193,27 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                   ? t.accentPrimary
                                   : t.textMuted,
                             ),
-                            const SizedBox(width: AppMetrics.spaceSm),
+                            const SizedBox(width: 8),
                             Expanded(
                               child: Text(
                                 '${entry.name} (${entry.slug})',
                                 style: t.sans(
-                                  fontSize: AppMetrics.fontBody,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w500,
                                 ),
                               ),
                             ),
                           ],
                         ),
+                      ),
                     ),
-                    const SizedBox(height: AppMetrics.spaceXs),
+                    const SizedBox(height: 6),
                   ],
                 ],
               ),
               footer: Wrap(
                 alignment: WrapAlignment.end,
-                spacing: AppMetrics.spaceSm,
+                spacing: 8,
                 children: <Widget>[
                   AppButton.secondary(
                     label: '取消',
@@ -252,8 +259,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           padding: const EdgeInsets.all(24),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 660),
-            child: AppCard(
+            child: Container(
               padding: const EdgeInsets.all(28),
+              decoration: BoxDecoration(
+                color: t.bgSurface,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: t.borderSubtle),
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
@@ -265,8 +277,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                       height: 44,
                       decoration: BoxDecoration(
                         color: t.accentPrimary,
-                        borderRadius:
-                            BorderRadius.circular(AppMetrics.cardRadius),
+                        borderRadius: BorderRadius.circular(12),
                       ),
                       child: const Icon(
                         Icons.sync,
@@ -275,37 +286,37 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: AppMetrics.spaceMd),
+                  const SizedBox(height: 12),
                   Center(
                     child: Text(
                       'agent-sync',
                       style: t.tabularMono(
-                        fontSize: AppMetrics.fontCaption,
+                        fontSize: 11,
                         fontWeight: FontWeight.w600,
                         color: t.accentPrimary,
                       ),
                     ),
                   ),
-                  const SizedBox(height: AppMetrics.spaceXs),
+                  const SizedBox(height: 6),
                   Text(
                     '欢迎使用 agent-sync',
                     textAlign: TextAlign.center,
                     style: t.sans(
-                      fontSize: AppMetrics.fontDisplay,
+                      fontSize: 22,
                       fontWeight: FontWeight.w700,
                       color: t.textPrimary,
                     ),
                   ),
-                  const SizedBox(height: AppMetrics.spaceXs),
+                  const SizedBox(height: 6),
                   Text(
                     '选择初始模板，同步到六个智能体。MiniMax Code 接收技能与自定义 Agent。',
                     textAlign: TextAlign.center,
                     style: t.sans(
-                      fontSize: AppMetrics.fontLabel,
+                      fontSize: 13,
                       color: t.textSecondary,
                     ),
                   ),
-                  const SizedBox(height: AppMetrics.spaceLg),
+                  const SizedBox(height: 18),
 
                   // Template Choices
                   LayoutBuilder(
@@ -337,7 +348,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: <Widget>[
                               Expanded(child: standardCard),
-                              const SizedBox(width: AppMetrics.spaceMd),
+                              const SizedBox(width: 12),
                               Expanded(child: minimalCard),
                             ],
                           ),
@@ -346,21 +357,24 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                       return Column(
                         children: <Widget>[
                           standardCard,
-                          const SizedBox(height: AppMetrics.spaceMd),
+                          const SizedBox(height: 12),
                           minimalCard,
                         ],
                       );
                     },
                   ),
-                  const SizedBox(height: AppMetrics.spaceLg),
+                  const SizedBox(height: 16),
 
                   // Target Dir Row
-                  AppCard(
-                    color: t.bgCanvas,
-                    radius: AppMetrics.controlRadius,
+                  Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 14,
                       vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: t.bgCanvas,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: t.borderSubtle),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -374,7 +388,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                   Text(
                                     '目标配置目录',
                                     style: t.sans(
-                                      fontSize: AppMetrics.fontBody,
+                                      fontSize: 12,
                                       fontWeight: FontWeight.w600,
                                       color: t.textPrimary,
                                     ),
@@ -383,14 +397,14 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                   Text(
                                     '默认读取 AGENTS_DIR，可自由修改或浏览选择目录',
                                     style: t.sans(
-                                      fontSize: AppMetrics.fontCaption,
+                                      fontSize: 11,
                                       color: t.textMuted,
                                     ),
                                   ),
                                 ],
                               ),
                             ),
-                            const SizedBox(width: AppMetrics.spaceMd),
+                            const SizedBox(width: 10),
                             AppButton.secondary(
                               label: '更改目录...',
                               icon: Icons.folder_open_outlined,
@@ -401,24 +415,47 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: AppMetrics.spaceSm),
-                        AppTextField(
+                        const SizedBox(height: 8),
+                        TextField(
                           controller: _dirController,
                           enabled: !snapshot.isSyncing,
-                          mono: true,
+                          style: t.tabularMono(
+                            fontSize: 11,
+                            color: t.textPrimary,
+                          ),
+                          decoration: InputDecoration(
+                            isDense: true,
+                            filled: true,
+                            fillColor: t.bgSurface,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(7),
+                              borderSide: BorderSide(color: t.borderSubtle),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(7),
+                              borderSide: BorderSide(color: t.borderSubtle),
+                            ),
+                          ),
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(height: AppMetrics.spaceMd),
+                  const SizedBox(height: 12),
 
                   // Optional Git Row
-                  AppCard(
-                    color: t.bgCanvas,
-                    radius: AppMetrics.controlRadius,
+                  Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 14,
                       vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: t.bgCanvas,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: t.borderSubtle),
                     ),
                     child: Row(
                       children: <Widget>[
@@ -429,7 +466,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                               Text(
                                 '同时初始化本地 Git（可选）',
                                 style: t.sans(
-                                  fontSize: AppMetrics.fontBody,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w600,
                                   color: t.textPrimary,
                                 ),
@@ -438,14 +475,14 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                               Text(
                                 '不绑定远端也能完整使用同步与本地 .zip 导出，后续可随时在「备份与导出」开启',
                                 style: t.sans(
-                                  fontSize: AppMetrics.fontCaption,
+                                  fontSize: 11,
                                   color: t.textMuted,
                                 ),
                               ),
                             ],
                           ),
                         ),
-                        const SizedBox(width: AppMetrics.spaceMd),
+                        const SizedBox(width: 12),
                         AppToggle(
                           value: _initGit,
                           semanticLabel: '同时初始化本地 Git',
@@ -458,7 +495,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   ),
 
                   if (snapshot.errorMessage != null) ...<Widget>[
-                    const SizedBox(height: AppMetrics.spaceLg),
+                    const SizedBox(height: 14),
                     ErrorBanner(
                       title: snapshot.errorTitle ?? '初始化失败',
                       message: snapshot.errorMessage!,
@@ -469,19 +506,18 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     ),
                   ],
 
-                  const SizedBox(height: AppMetrics.spaceLg),
+                  const SizedBox(height: 18),
 
                   // Footer
                   Wrap(
                     alignment: WrapAlignment.spaceBetween,
                     crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: AppMetrics.spaceMd,
-                    runSpacing: AppMetrics.spaceMd,
+                    spacing: 12,
+                    runSpacing: 10,
                     children: <Widget>[
                       InkWell(
                         onTap: snapshot.isSyncing ? null : _handleImportZip,
-                        borderRadius:
-                            BorderRadius.circular(AppMetrics.chipRadius),
+                        borderRadius: BorderRadius.circular(6),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 4,
@@ -495,11 +531,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                 size: 14,
                                 color: t.accentPrimary,
                               ),
-                              const SizedBox(width: AppMetrics.spaceXs),
+                              const SizedBox(width: 6),
                               Text(
                                 '或从已有 .zip 配置包导入...',
                                 style: t.sans(
-                                  fontSize: AppMetrics.fontBody,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w500,
                                   color: t.accentPrimary,
                                 ),
@@ -579,22 +615,39 @@ class _PathEditDialogState extends State<_PathEditDialog> {
           Text(
             widget.label,
             style: t.sans(
-              fontSize: AppMetrics.fontCaption,
+              fontSize: 11,
               fontWeight: FontWeight.w500,
               color: t.textSecondary,
             ),
           ),
-          const SizedBox(height: AppMetrics.spaceXs),
-          AppTextField(
+          const SizedBox(height: 6),
+          TextField(
             controller: _ctrl,
-            hintText: widget.hintText,
-            mono: true,
+            style: t.tabularMono(fontSize: 12, color: t.textPrimary),
+            decoration: InputDecoration(
+              hintText: widget.hintText,
+              filled: true,
+              fillColor: t.bgCanvas,
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 9,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(7),
+                borderSide: BorderSide(color: t.borderSubtle),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(7),
+                borderSide: BorderSide(color: t.borderSubtle),
+              ),
+            ),
           ),
         ],
       ),
       footer: Wrap(
         alignment: WrapAlignment.end,
-        spacing: AppMetrics.spaceSm,
+        spacing: 8,
         children: <Widget>[
           AppButton.secondary(
             label: '取消',
@@ -657,35 +710,61 @@ class _ImportOptionsDialogState extends State<_ImportOptionsDialog> {
           Text(
             '配置套名称',
             style: t.sans(
-              fontSize: AppMetrics.fontCaption,
+              fontSize: 11,
               fontWeight: FontWeight.w500,
               color: t.textSecondary,
             ),
           ),
           const SizedBox(height: 5),
-          AppTextField(
+          TextField(
             controller: _nameCtrl,
-            mono: true,
+            style: t.tabularMono(fontSize: 12, color: t.textPrimary),
+            decoration: InputDecoration(
+              filled: true,
+              fillColor: t.bgCanvas,
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 9,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(7),
+                borderSide: BorderSide(color: t.borderSubtle),
+              ),
+            ),
           ),
-          const SizedBox(height: AppMetrics.spaceMd),
+          const SizedBox(height: 12),
           Text(
             '目标释放目录（必须尚不存在）',
             style: t.sans(
-              fontSize: AppMetrics.fontCaption,
+              fontSize: 11,
               fontWeight: FontWeight.w500,
               color: t.textSecondary,
             ),
           ),
           const SizedBox(height: 5),
-          AppTextField(
+          TextField(
             controller: _dirCtrl,
-            mono: true,
+            style: t.tabularMono(fontSize: 12, color: t.textPrimary),
+            decoration: InputDecoration(
+              filled: true,
+              fillColor: t.bgCanvas,
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 9,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(7),
+                borderSide: BorderSide(color: t.borderSubtle),
+              ),
+            ),
           ),
         ],
       ),
       footer: Wrap(
         alignment: WrapAlignment.end,
-        spacing: AppMetrics.spaceSm,
+        spacing: 8,
         children: <Widget>[
           AppButton.secondary(
             label: '取消',

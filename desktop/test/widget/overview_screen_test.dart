@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:agent_sync_core/agent_sync_core.dart';
+import 'package:agent_sync_desktop/features/overview/widgets/agent_status_grid.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -10,6 +11,27 @@ import 'test_harness.dart';
 
 void main() {
   group('OverviewScreen (01 & 08a)', () {
+    testWidgets('keeps the previous card positions before adding MiniMax Code', (tester) async {
+      final sandbox = IsolatedWidgetSandbox.create();
+      addTearDown(sandbox.dispose);
+      await setViewportSize(tester, const Size(980, 660));
+      await tester.pumpWidget(sandbox.buildApp());
+      await tester.pumpAndSettle();
+
+      Offset position(String title) => tester.getTopLeft(find.descendant(
+        of: find.byType(AgentStatusGrid),
+        matching: find.text(title),
+      ));
+      final cursor = position('Cursor');
+      final openCode = position('OpenCode');
+      final template = position('模板与备份概览');
+      expect(openCode.dy, closeTo(cursor.dy, 1));
+      expect(template.dy, closeTo(cursor.dy, 1));
+      expect(openCode.dx, greaterThan(cursor.dx));
+      expect(template.dx, greaterThan(openCode.dx));
+      expect(position('MiniMax Code').dy, greaterThan(template.dy));
+    });
+
     for (final Size viewport in const <Size>[
       Size(980, 660),
       Size(840, 560),
@@ -94,42 +116,48 @@ void main() {
       },
     );
 
-    testWidgets(
-      'CLI quick launcher runs detected CLI with cwd = activeProfile.path',
-      (WidgetTester tester) async {
-        final sandbox = IsolatedWidgetSandbox.create(seedWorkspace: true);
-        addTearDown(sandbox.dispose);
+    for (final agent in const [AgentKind.claude, AgentKind.mcode]) {
+      testWidgets(
+        'CLI quick launcher runs ${agent.displayName} in the active profile',
+        (WidgetTester tester) async {
+          final sandbox = IsolatedWidgetSandbox.create(seedWorkspace: true);
+          addTearDown(sandbox.dispose);
 
-        final fakeBin = p.join(sandbox.tempRoot.path, 'bin', Platform.isWindows ? 'claude.cmd' : 'claude');
-        Directory(p.dirname(fakeBin)).createSync(recursive: true);
-        File(fakeBin).writeAsStringSync('#!/bin/sh\nexit 0\n');
+          final command = agent.cliCommand;
+          final fakeBin = p.join(
+            sandbox.tempRoot.path,
+            'bin',
+            Platform.isWindows ? '$command.cmd' : command,
+          );
+          Directory(p.dirname(fakeBin)).createSync(recursive: true);
+          File(fakeBin).writeAsStringSync('#!/bin/sh\nexit 0\n');
 
-        final launcher = AgentCliLauncher(
-          env: sandbox.env,
-          processRunner: sandbox.processRunner,
-          probeStandardLocations: false,
-          standardSearchDirsOverride: <String>[p.dirname(fakeBin)],
-          hostEnvOverride: <String, String>{'PATH': p.dirname(fakeBin)},
-          isExecutableOverride: (String path) => path == fakeBin,
-        );
+          final launcher = AgentCliLauncher(
+            env: sandbox.env,
+            processRunner: sandbox.processRunner,
+            probeStandardLocations: false,
+            standardSearchDirsOverride: <String>[p.dirname(fakeBin)],
+            hostEnvOverride: <String, String>{'PATH': p.dirname(fakeBin)},
+            isExecutableOverride: (String path) => path == fakeBin,
+          );
 
-        await setViewportSize(tester, const Size(980, 660));
-        await tester.pumpWidget(sandbox.buildApp(cliLauncher: launcher));
-        await tester.pumpAndSettle();
+          await setViewportSize(tester, const Size(980, 660));
+          await tester.pumpWidget(sandbox.buildApp(cliLauncher: launcher));
+          await tester.pumpAndSettle();
 
-        // Tap Claude Code pill inside CLI Quick Launcher Bar
-        await tester.tap(find.text('Claude Code').first);
-        await tester.pumpAndSettle();
+          await tester.tap(find.text(agent.displayName).first);
+          await tester.pumpAndSettle();
 
-        expect(sandbox.processRunner.calls, isNotEmpty);
-        final last = sandbox.processRunner.calls.last;
-        expect(
-          last.args.any((String a) => a.contains(sandbox.defaultAgentsDir)) ||
-              last.cwd == p.normalize(sandbox.defaultAgentsDir),
-          isTrue,
-        );
-      },
-    );
+          expect(sandbox.processRunner.calls, isNotEmpty);
+          final last = sandbox.processRunner.calls.last;
+          expect(
+            last.args.any((String a) => a.contains(sandbox.defaultAgentsDir)) ||
+                last.cwd == p.normalize(sandbox.defaultAgentsDir),
+            isTrue,
+          );
+        },
+      );
+    }
 
     testWidgets(
       'P3: corrupt profiles.json surfaces retry action and recovers without restarting app',

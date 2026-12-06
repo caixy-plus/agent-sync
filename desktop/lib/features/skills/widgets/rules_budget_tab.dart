@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers/core_providers.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../shared/widgets/app_button.dart';
-import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/budget_meter.dart';
 import '../../../shared/widgets/empty_state_view.dart';
 import '../../../shared/widgets/status_pill.dart';
@@ -55,7 +54,13 @@ class RulesBudgetTab extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           // Global Budget Card (`y2kHqa`)
-          AppCard(
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: t.bgSurface,
+              borderRadius: BorderRadius.circular(AppMetrics.cardRadius),
+              border: Border.all(color: t.borderSubtle),
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
@@ -64,7 +69,7 @@ class RulesBudgetTab extends ConsumerWidget {
                     final headerTitle = Text(
                       '全局指令 3D 预算 (global/instructions.md${claude != null ? ' · global/claude/instructions.md' : ''}${consolidated != null ? ' · .generated/AGENTS.consolidated.md' : ''})',
                       style: t.sans(
-                        fontSize: AppMetrics.fontBody,
+                        fontSize: 12,
                         fontWeight: FontWeight.w600,
                         color: t.textPrimary,
                       ),
@@ -92,7 +97,7 @@ class RulesBudgetTab extends ConsumerWidget {
                       return Row(
                         children: <Widget>[
                           Expanded(child: headerTitle),
-                          const SizedBox(width: AppMetrics.spaceMd),
+                          const SizedBox(width: 10),
                           headerActions,
                         ],
                       );
@@ -101,17 +106,17 @@ class RulesBudgetTab extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
                         headerTitle,
-                        const SizedBox(height: AppMetrics.spaceSm),
+                        const SizedBox(height: 8),
                         headerActions,
                       ],
                     );
                   },
                 ),
-                const SizedBox(height: AppMetrics.spaceMd),
+                const SizedBox(height: 12),
                 LayoutBuilder(
                   builder: (BuildContext ctx, BoxConstraints constraints) {
                     final cols = constraints.maxWidth >= 650 ? 4 : 2;
-                    const gap = AppMetrics.spaceSm;
+                    const gap = 8.0;
                     final meters = <Widget>[
                       BudgetMeter(
                         density: BudgetMeterDensity.card,
@@ -166,7 +171,7 @@ class RulesBudgetTab extends ConsumerWidget {
                 ),
 
                 if (claude != null || consolidated != null) ...<Widget>[
-                  const SizedBox(height: AppMetrics.spaceMd),
+                  const SizedBox(height: 10),
                   Wrap(
                     spacing: 10,
                     runSpacing: 6,
@@ -191,7 +196,7 @@ class RulesBudgetTab extends ConsumerWidget {
               ],
             ),
           ),
-          const SizedBox(height: AppMetrics.spaceLg),
+          const SizedBox(height: 14),
 
           // Rules Table Card (`CtnJA`)
           if (state.rules.isEmpty)
@@ -201,63 +206,63 @@ class RulesBudgetTab extends ConsumerWidget {
               subtitle: '在配置目录 rules/ 下添加带有 trigger frontmatter 的规则文件即可自动同步。',
             )
           else
-            AppCard(
-              padding: EdgeInsets.zero,
-              child: ClipRRect(
+            Container(
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color: t.bgSurface,
                 borderRadius: BorderRadius.circular(AppMetrics.cardRadius),
-                child: LayoutBuilder(
-                  builder: (BuildContext ctx, BoxConstraints box) {
-                    final tableWidth = box.maxWidth < 660
-                        ? 660.0
-                        : box.maxWidth;
-                    return SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: SizedBox(
-                        width: tableWidth,
-                        child: Column(
-                          children: <Widget>[
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 10,
-                              ),
-                              decoration: BoxDecoration(
-                                color: t.bgSidebar,
-                                border: Border(
-                                  bottom: BorderSide(color: t.borderSubtle),
-                                ),
-                              ),
-                              child: Row(
-                                children: <Widget>[
-                                  Expanded(
-                                    child: Text(
-                                      '规则文件',
-                                      style: t.sans(
-                                        fontSize: AppMetrics.fontCaption,
-                                        fontWeight: FontWeight.w600,
-                                        color: t.textSecondary,
-                                      ),
-                                    ),
-                                  ),
-                                  _hdr(t, 'Trigger', 110),
-                                  _hdr(t, 'Globs / 作用域', 140),
-                                  _hdr(t, '体积 / 行数', 98),
-                                  _hdr(t, '校验状态', 96),
-                                  _hdr(t, '操作', 64),
-                                ],
+                border: Border.all(color: t.borderSubtle),
+              ),
+              child: LayoutBuilder(
+                builder: (BuildContext ctx, BoxConstraints box) {
+                  final tableWidth = box.maxWidth < 660 ? 660.0 : box.maxWidth;
+                  return SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: SizedBox(
+                      width: tableWidth,
+                      child: Column(
+                        children: <Widget>[
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: t.bgSidebar,
+                              border: Border(
+                                bottom: BorderSide(color: t.borderSubtle),
                               ),
                             ),
-                            for (final rule in state.rules)
-                              _RuleTableRow(
-                                rule: rule,
-                                onOpen: () => opener.openFile(rule.path),
-                              ),
-                          ],
-                        ),
+                            child: Row(
+                              children: <Widget>[
+                                Expanded(
+                                  child: Text(
+                                    '规则文件',
+                                    style: t.sans(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: t.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                                _hdr(t, 'Trigger', 110),
+                                _hdr(t, 'Globs / 作用域', 140),
+                                _hdr(t, '体积 / 行数', 98),
+                                _hdr(t, '校验状态', 96),
+                                _hdr(t, '操作', 64),
+                              ],
+                            ),
+                          ),
+                          for (final rule in state.rules)
+                            _RuleTableRow(
+                              rule: rule,
+                              onOpen: () => opener.openFile(rule.path),
+                            ),
+                        ],
                       ),
-                    );
-                  },
-                ),
+                    ),
+                  );
+                },
               ),
             ),
         ],
@@ -271,7 +276,7 @@ class RulesBudgetTab extends ConsumerWidget {
       child: Text(
         label,
         style: t.sans(
-          fontSize: AppMetrics.fontCaption,
+          fontSize: 11,
           fontWeight: FontWeight.w600,
           color: t.textSecondary,
         ),
@@ -304,12 +309,12 @@ class _SecondaryFileChip extends StatelessWidget {
       message: label,
       child: InkWell(
         onTap: onOpen,
-        borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
+        borderRadius: BorderRadius.circular(7),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
           decoration: BoxDecoration(
             color: t.bgCanvas,
-            borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
+            borderRadius: BorderRadius.circular(7),
             border: Border.all(color: t.borderSubtle),
           ),
           child: Row(
@@ -318,24 +323,19 @@ class _SecondaryFileChip extends StatelessWidget {
               Container(
                 width: 6,
                 height: 6,
-                decoration: BoxDecoration(
-                  color: dotColor,
-                  shape: BoxShape.circle,
-                ),
+                decoration:
+                    BoxDecoration(color: dotColor, shape: BoxShape.circle),
               ),
-              const SizedBox(width: AppMetrics.spaceXs),
+              const SizedBox(width: 6),
               Flexible(
                 child: Text(
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: t.tabularMono(
-                    fontSize: AppMetrics.fontMicro,
-                    color: t.textSecondary,
-                  ),
+                  style: t.tabularMono(fontSize: 10, color: t.textSecondary),
                 ),
               ),
-              const SizedBox(width: AppMetrics.spaceXs),
+              const SizedBox(width: 6),
               Icon(Icons.open_in_new, size: 11, color: t.textMuted),
             ],
           ),
@@ -346,7 +346,10 @@ class _SecondaryFileChip extends StatelessWidget {
 }
 
 class _RuleTableRow extends StatelessWidget {
-  const _RuleTableRow({required this.rule, required this.onOpen});
+  const _RuleTableRow({
+    required this.rule,
+    required this.onOpen,
+  });
 
   final RuleFile rule;
   final VoidCallback onOpen;
@@ -367,15 +370,13 @@ class _RuleTableRow extends StatelessWidget {
         children: <Widget>[
           Expanded(
             child: Tooltip(
-              message: rule.description.isNotEmpty
-                  ? rule.description
-                  : rule.path,
+              message: rule.description.isNotEmpty ? rule.description : rule.path,
               child: Text(
                 rule.fileName,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: t.tabularMono(
-                  fontSize: AppMetrics.fontCaption,
+                  fontSize: 11,
                   fontWeight: FontWeight.w600,
                   color: t.textPrimary,
                 ),
@@ -390,14 +391,11 @@ class _RuleTableRow extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                 decoration: BoxDecoration(
                   color: t.bgMuted,
-                  borderRadius: BorderRadius.circular(AppMetrics.chipRadius),
+                  borderRadius: BorderRadius.circular(5),
                 ),
                 child: Text(
                   rule.trigger?.cliValue ?? 'unknown',
-                  style: t.tabularMono(
-                    fontSize: AppMetrics.fontMicro,
-                    color: t.textPrimary,
-                  ),
+                  style: t.tabularMono(fontSize: 10, color: t.textPrimary),
                 ),
               ),
             ),
@@ -408,20 +406,14 @@ class _RuleTableRow extends StatelessWidget {
               globsText,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: t.tabularMono(
-                fontSize: AppMetrics.fontMicro,
-                color: t.textSecondary,
-              ),
+              style: t.tabularMono(fontSize: 10, color: t.textSecondary),
             ),
           ),
           SizedBox(
             width: 98,
             child: Text(
               '${(rule.bytes / 1024).toStringAsFixed(1)} KB · ${rule.lineCount}行',
-              style: t.tabularMono(
-                fontSize: AppMetrics.fontMicro,
-                color: t.textSecondary,
-              ),
+              style: t.tabularMono(fontSize: 10, color: t.textSecondary),
             ),
           ),
           SizedBox(
@@ -433,9 +425,7 @@ class _RuleTableRow extends StatelessWidget {
                     ? rule.validationErrors.join('\n')
                     : (overCap ? '超过单文件 24,000 B 上限' : 'YAML 校验通过'),
                 child: StatusPill(
-                  severity: valid
-                      ? HealthSeverity.healthy
-                      : HealthSeverity.error,
+                  severity: valid ? HealthSeverity.healthy : HealthSeverity.error,
                   label: valid
                       ? '✓ 有效'
                       : (rule.validationErrors.isNotEmpty ? 'YAML 错误' : '超限'),

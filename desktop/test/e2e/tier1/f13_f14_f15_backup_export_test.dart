@@ -174,7 +174,7 @@ void main() {
 
       expect(find.byType(BackupScreen), findsOneWidget);
       expect(find.text('Git 备份、定时调度与本地导出'), findsOneWidget);
-      expect(find.text('Git 云端备份（可选）'), findsOneWidget);
+      expect(find.text('Git 云端备份'), findsOneWidget);
       expect(find.text('立即安全备份'), findsOneWidget);
 
       await tester.ensureVisible(find.text('立即安全备份'));

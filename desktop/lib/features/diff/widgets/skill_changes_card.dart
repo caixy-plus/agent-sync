@@ -7,7 +7,6 @@ import '../../../app/providers/skill_change_providers.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../core/watcher/skill_directory_change.dart';
 import '../../../shared/services/home_path_display.dart';
-import '../../../shared/widgets/app_card.dart';
 
 class SkillChangesCard extends StatelessWidget {
   const SkillChangesCard({
@@ -32,15 +31,20 @@ class SkillChangesCard extends StatelessWidget {
       ...inbox.changes.where((change) => change.path != focus),
     ];
 
-    return AppCard(
+    return Container(
       padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: t.bgSurface,
+        borderRadius: BorderRadius.circular(AppMetrics.cardRadius),
+        border: Border.all(color: t.borderSubtle),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             '待处理的技能变更（${ordered.length}）',
             style: t.sans(
-              fontSize: AppMetrics.fontLabel,
+              fontSize: 13,
               fontWeight: FontWeight.w600,
               color: t.textPrimary,
             ),
@@ -70,7 +74,7 @@ class SkillChangesCard extends StatelessWidget {
       title: Text(
         change.name,
         style: t.sans(
-          fontSize: AppMetrics.fontBody,
+          fontSize: 12,
           fontWeight: FontWeight.w600,
           color: t.textPrimary,
         ),
@@ -78,7 +82,7 @@ class SkillChangesCard extends StatelessWidget {
       subtitle: Text(
         '${change.label} · ${abbreviateHomePath(change.path, homeDir)}',
         style: t.tabularMono(
-          fontSize: AppMetrics.fontCaption,
+          fontSize: 11,
           color: t.textMuted,
         ),
       ),

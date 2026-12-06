@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../../shared/widgets/app_button.dart';
-import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/status_pill.dart';
 
 /// Profile card matching `.pen` `02-Profiles-Templates` (`ir2B9`) with
@@ -41,8 +40,8 @@ class ProfileCard extends StatelessWidget {
     final branchLabel = !hasGit
         ? '无 Git（本地模式）'
         : (gitStatus!.detachedHead
-              ? 'detached'
-              : (gitStatus!.currentBranch ?? 'main'));
+            ? 'detached'
+            : (gitStatus!.currentBranch ?? 'main'));
     final metaParts = <String>[
       profile.path,
       if (hasGit)
@@ -56,14 +55,14 @@ class ProfileCard extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         Wrap(
-          spacing: AppMetrics.spaceSm,
+          spacing: 8,
           runSpacing: 4,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: <Widget>[
             Text(
               profile.name,
               style: t.sans(
-                fontSize: AppMetrics.fontLabel,
+                fontSize: 13,
                 fontWeight: FontWeight.w600,
                 color: t.textPrimary,
               ),
@@ -76,7 +75,8 @@ class ProfileCard extends StatelessWidget {
               ),
             if (profile.isDefault)
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
                   color: t.bgMuted,
                   borderRadius: BorderRadius.circular(AppMetrics.pillRadius),
@@ -84,7 +84,7 @@ class ProfileCard extends StatelessWidget {
                 child: Text(
                   '默认',
                   style: t.sans(
-                    fontSize: AppMetrics.fontMicro,
+                    fontSize: 10,
                     fontWeight: FontWeight.w500,
                     color: t.textSecondary,
                   ),
@@ -100,7 +100,7 @@ class ProfileCard extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: t.tabularMono(
-              fontSize: AppMetrics.fontCaption,
+              fontSize: 11,
               color: t.textMuted,
             ),
           ),
@@ -110,21 +110,23 @@ class ProfileCard extends StatelessWidget {
 
     final canDelete = !isActive && !profile.isDefault && onDelete != null;
     final actions = Wrap(
-      spacing: AppMetrics.spaceXs,
-      runSpacing: AppMetrics.spaceXs,
+      spacing: 6,
+      runSpacing: 6,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: <Widget>[
         Tooltip(
-          message: hasGit ? '点击切换或新建 Git 分支' : '当前目录尚未初始化 Git 仓库（点击可初始化本地 Git）',
+          message: hasGit
+              ? '点击切换或新建 Git 分支'
+              : '当前目录尚未初始化 Git 仓库（点击可初始化本地 Git）',
           child: InkWell(
             onTap: onOpenBranchModal,
-            borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
+            borderRadius: BorderRadius.circular(7),
             child: Container(
               constraints: const BoxConstraints(maxWidth: 160),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
                 color: t.bgCanvas,
-                borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
+                borderRadius: BorderRadius.circular(7),
                 border: Border.all(
                   color: hasGit
                       ? t.borderSubtle
@@ -146,7 +148,7 @@ class ProfileCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: t.tabularMono(
-                        fontSize: AppMetrics.fontCaption,
+                        fontSize: 11,
                         color: hasGit ? t.textPrimary : t.textMuted,
                       ),
                     ),
@@ -171,15 +173,27 @@ class ProfileCard extends StatelessWidget {
             isLoading: isSyncing,
             onPressed: onSwitchOrResync,
           ),
-        AppButton.secondary(label: '复制', compact: true, onPressed: onClone),
-        AppButton.secondary(label: '编辑', compact: true, onPressed: onEdit),
+        AppButton.secondary(
+          label: '复制',
+          compact: true,
+          onPressed: onClone,
+        ),
+        AppButton.secondary(
+          label: '编辑',
+          compact: true,
+          onPressed: onEdit,
+        ),
         AppButton.secondary(
           label: '打开目录',
           compact: true,
           onPressed: onOpenFolder,
         ),
         if (canDelete)
-          AppButton.destructive(label: '删除', compact: true, onPressed: onDelete)
+          AppButton.destructive(
+            label: '删除',
+            compact: true,
+            onPressed: onDelete,
+          )
         else
           Tooltip(
             message: isActive ? '不可删除当前生效配置套' : '不可删除默认配置套',
@@ -192,9 +206,15 @@ class ProfileCard extends StatelessWidget {
       ],
     );
 
-    return AppCard(
+    return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      borderColor: isActive ? t.accentPrimary : t.borderSubtle,
+      decoration: BoxDecoration(
+        color: t.bgSurface,
+        borderRadius: BorderRadius.circular(AppMetrics.cardRadius),
+        border: Border.all(
+          color: isActive ? t.accentPrimary : t.borderSubtle,
+        ),
+      ),
       child: LayoutBuilder(
         builder: (BuildContext ctx, BoxConstraints constraints) {
           final scale = MediaQuery.textScalerOf(ctx).scale(12) / 12;
@@ -203,7 +223,7 @@ class ProfileCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Expanded(child: info),
-                const SizedBox(width: AppMetrics.spaceMd),
+                const SizedBox(width: 12),
                 actions,
               ],
             );
@@ -212,7 +232,7 @@ class ProfileCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               info,
-              const SizedBox(height: AppMetrics.spaceMd),
+              const SizedBox(height: 10),
               actions,
             ],
           );

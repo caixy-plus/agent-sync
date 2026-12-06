@@ -3,8 +3,6 @@ import 'package:flutter/material.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../../shared/widgets/app_button.dart';
-import '../../../shared/widgets/app_card.dart';
-import '../../../shared/widgets/app_text_field.dart';
 import '../../../shared/widgets/status_pill.dart';
 
 /// Git cloud backup card supporting both connected Git+origin (`05`) and
@@ -93,8 +91,13 @@ class _GitBackupCardState extends State<GitBackupCard> {
     final inspection = widget.inspection;
 
     if (inspection == null && widget.isLoadingPreview) {
-      return AppCard(
+      return Container(
         padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: t.bgSurface,
+          borderRadius: BorderRadius.circular(AppMetrics.cardRadius),
+          border: Border.all(color: t.borderSubtle),
+        ),
         child: Row(
           children: <Widget>[
             SizedBox(
@@ -105,13 +108,10 @@ class _GitBackupCardState extends State<GitBackupCard> {
                 valueColor: AlwaysStoppedAnimation<Color>(t.accentPrimary),
               ),
             ),
-            const SizedBox(width: AppMetrics.spaceMd),
+            const SizedBox(width: 10),
             Text(
               '正在检测当前配置套 Git 与远端状态...',
-              style: t.sans(
-                fontSize: AppMetrics.fontBody,
-                color: t.textSecondary,
-              ),
+              style: t.sans(fontSize: 12, color: t.textSecondary),
             ),
           ],
         ),
@@ -139,21 +139,27 @@ class _GitBackupCardState extends State<GitBackupCard> {
         inspection.unpushedCommits;
     final isClean = uncommitted.isEmpty && unpushed.isEmpty;
 
-    return AppCard(
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: t.bgSurface,
+        borderRadius: BorderRadius.circular(AppMetrics.cardRadius),
+        border: Border.all(color: t.borderSubtle),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           Wrap(
-            spacing: AppMetrics.spaceSm,
-            runSpacing: AppMetrics.spaceXs,
+            spacing: 8,
+            runSpacing: 6,
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: <Widget>[
               Text(
-                'Git 云端备份（可选）',
+                'Git 云端备份',
                 style: t.sans(
-                  fontSize: AppMetrics.fontLabel,
+                  fontSize: 13,
                   fontWeight: FontWeight.w600,
                   color: t.textPrimary,
                 ),
@@ -161,7 +167,7 @@ class _GitBackupCardState extends State<GitBackupCard> {
               Text(
                 '$branch · origin',
                 style: t.tabularMono(
-                  fontSize: AppMetrics.fontCaption,
+                  fontSize: 11,
                   fontWeight: FontWeight.w600,
                   color: t.accentPrimary,
                 ),
@@ -173,16 +179,16 @@ class _GitBackupCardState extends State<GitBackupCard> {
             originUrl,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: t.tabularMono(
-              fontSize: AppMetrics.fontCaption,
-              color: t.textMuted,
-            ),
+            style: t.tabularMono(fontSize: 11, color: t.textMuted),
           ),
-          const SizedBox(height: AppMetrics.spaceMd),
-          AppCard(
-            color: t.bgCanvas,
-            radius: AppMetrics.controlRadius,
+          const SizedBox(height: 10),
+          Container(
             padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: t.bgCanvas,
+              borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
+              border: Border.all(color: t.borderSubtle),
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
@@ -191,13 +197,13 @@ class _GitBackupCardState extends State<GitBackupCard> {
                       ? '--dry-run 预览：工作区干净，暂无待提交或未推送变更'
                       : '--dry-run 预览：${uncommitted.length} 个未提交改动 · ${unpushed.length} 个未推送提交',
                   style: t.tabularMono(
-                    fontSize: AppMetrics.fontCaption,
+                    fontSize: 11,
                     fontWeight: FontWeight.w600,
                     color: t.textPrimary,
                   ),
                 ),
                 if (uncommitted.isNotEmpty || unpushed.isNotEmpty) ...<Widget>[
-                  const SizedBox(height: AppMetrics.spaceXs),
+                  const SizedBox(height: 6),
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxHeight: 130),
                     child: SingleChildScrollView(
@@ -208,7 +214,7 @@ class _GitBackupCardState extends State<GitBackupCard> {
                             Text(
                               line,
                               style: t.tabularMono(
-                                fontSize: AppMetrics.fontCaption,
+                                fontSize: 10.5,
                                 color: _statusLineColor(t, line),
                               ),
                             ),
@@ -216,7 +222,7 @@ class _GitBackupCardState extends State<GitBackupCard> {
                             Text(
                               '↑ $commit',
                               style: t.tabularMono(
-                                fontSize: AppMetrics.fontCaption,
+                                fontSize: 10.5,
                                 color: t.accentPrimary,
                               ),
                             ),
@@ -230,7 +236,7 @@ class _GitBackupCardState extends State<GitBackupCard> {
           ),
           if (widget.lastPushResult != null &&
               widget.lastPushResult!.success) ...<Widget>[
-            const SizedBox(height: AppMetrics.spaceSm),
+            const SizedBox(height: 8),
             StatusPill(
               severity: HealthSeverity.healthy,
               label: widget.lastPushResult!.wasNoOp
@@ -238,30 +244,45 @@ class _GitBackupCardState extends State<GitBackupCard> {
                   : '已推送至 origin/$branch (${widget.lastPushResult!.commitSha ?? 'ok'})',
             ),
           ],
-          const SizedBox(height: AppMetrics.spaceMd),
-          AppTextField(
+          const SizedBox(height: 10),
+          TextField(
             controller: _commitController,
             enabled: !widget.isPushing,
-            labelText: '提交说明 (Commit Message)',
-            mono: true,
+            style: t.tabularMono(fontSize: 11.5, color: t.textPrimary),
+            decoration: InputDecoration(
+              labelText: '提交说明 (Commit Message)',
+              labelStyle: t.sans(fontSize: 11, color: t.textSecondary),
+              isDense: true,
+              filled: true,
+              fillColor: t.bgCanvas,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 9,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
+                borderSide: BorderSide(color: t.borderSubtle),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
+                borderSide: BorderSide(color: t.borderSubtle),
+              ),
+            ),
           ),
-          const SizedBox(height: AppMetrics.spaceMd),
+          const SizedBox(height: 10),
           Wrap(
-            spacing: AppMetrics.spaceSm,
-            runSpacing: AppMetrics.spaceSm,
+            spacing: 8,
+            runSpacing: 8,
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: <Widget>[
               Text(
                 '先校验后提交 · 绝不强推',
-                style: t.sans(
-                  fontSize: AppMetrics.fontCaption,
-                  color: t.textMuted,
-                ),
+                style: t.sans(fontSize: 11, color: t.textMuted),
               ),
               Wrap(
-                spacing: AppMetrics.spaceSm,
-                runSpacing: AppMetrics.spaceSm,
+                spacing: 8,
+                runSpacing: 8,
                 children: <Widget>[
                   AppButton.secondary(
                     label: '刷新预览',
@@ -298,12 +319,18 @@ class _GitBackupCardState extends State<GitBackupCard> {
             ? '当前处于 Detached HEAD，已暂停自动推送'
             : '已初始化本地 Git，尚未绑定 origin 远端';
     final desc = !isGit
-        ? '当前配置套尚未初始化 Git 仓库。您仍可正常同步 ${AgentKind.values.length} 个智能体并使用右侧的本地 .zip 导出/导入；如需跨设备版本回溯，可在此一键初始化 Git 并绑定私有仓库。'
+        ? '当前配置套尚未初始化 Git 仓库。您仍可正常同步 ${AgentKind.values.length} 个智能体并使用右侧的本地 .zip 导出/导入。如需跨设备版本回溯，可在此一键初始化 Git 并绑定私有仓库。'
         : isDetached
             ? '请先在「配置与模板」页面切回具名分支（如 main），再执行云端安全推送或启用定时备份。'
             : '本地 Git 已就绪，绑定私有 origin 远端仓库后即可启用一键安全推送与定时 Git 备份。';
 
-    return AppCard(
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: t.bgSurface,
+        borderRadius: BorderRadius.circular(AppMetrics.cardRadius),
+        border: Border.all(color: t.borderSubtle),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -315,12 +342,12 @@ class _GitBackupCardState extends State<GitBackupCard> {
                 size: 16,
                 color: t.statusWarning,
               ),
-              const SizedBox(width: AppMetrics.spaceSm),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   title,
                   style: t.sans(
-                    fontSize: AppMetrics.fontLabel,
+                    fontSize: 13,
                     fontWeight: FontWeight.w600,
                     color: t.textPrimary,
                   ),
@@ -328,16 +355,16 @@ class _GitBackupCardState extends State<GitBackupCard> {
               ),
             ],
           ),
-          const SizedBox(height: AppMetrics.spaceXs),
+          const SizedBox(height: 6),
           Text(
             desc,
             style: t.sans(
-              fontSize: AppMetrics.fontBody,
+              fontSize: 11.5,
               color: t.textSecondary,
               height: 1.45,
             ),
           ),
-          const SizedBox(height: AppMetrics.spaceMd),
+          const SizedBox(height: 10),
           if (isDetached)
             Align(
               alignment: Alignment.centerLeft,
@@ -348,16 +375,34 @@ class _GitBackupCardState extends State<GitBackupCard> {
               ),
             )
           else ...<Widget>[
-            AppTextField(
+            TextField(
               controller: _remoteController,
               enabled: !widget.isMutatingProfile,
-              hintText: '输入私有仓库 SSH/HTTPS URL（可选，如 git@github.com:org/repo.git）',
-              mono: true,
+              style: t.tabularMono(fontSize: 11.5, color: t.textPrimary),
+              decoration: InputDecoration(
+                hintText: '输入私有仓库 SSH/HTTPS URL（可选，如 git@github.com:org/repo.git）',
+                hintStyle: t.sans(fontSize: 11, color: t.textMuted),
+                isDense: true,
+                filled: true,
+                fillColor: t.bgCanvas,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 9,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
+                  borderSide: BorderSide(color: t.borderSubtle),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
+                  borderSide: BorderSide(color: t.borderSubtle),
+                ),
+              ),
             ),
-            const SizedBox(height: AppMetrics.spaceMd),
+            const SizedBox(height: 10),
             Wrap(
-              spacing: AppMetrics.spaceSm,
-              runSpacing: AppMetrics.spaceSm,
+              spacing: 8,
+              runSpacing: 8,
               alignment: WrapAlignment.end,
               children: <Widget>[
                 AppButton.secondary(

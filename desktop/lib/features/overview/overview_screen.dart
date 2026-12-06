@@ -5,8 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/navigation.dart';
 import '../../../app/providers/core_providers.dart';
 import '../../../app/providers/workspace_providers.dart';
-import '../../../app/theme/app_theme.dart';
-import '../../../shared/widgets/app_snack_bar.dart';
 import '../../../shared/widgets/error_banner.dart';
 import 'widgets/agent_status_grid.dart';
 import 'widgets/budget_health_card.dart';
@@ -20,8 +18,9 @@ class OverviewScreen extends ConsumerWidget {
   const OverviewScreen({super.key});
 
   Future<void> _handleDoctor(BuildContext context, WidgetRef ref) async {
-    final report =
-        await ref.read(workspaceControllerProvider.notifier).runDoctor();
+    final report = await ref
+        .read(workspaceControllerProvider.notifier)
+        .runDoctor();
     if (!context.mounted || report == null) return;
     await DoctorReportDrawer.show(
       context,
@@ -47,10 +46,13 @@ class OverviewScreen extends ConsumerWidget {
     );
     if (!context.mounted) return;
     if (!res.launched) {
-      showAppSnackBar(
-        context,
-        res.errorMessage ?? '无法启动 ${agent.displayName} CLI',
-      );
+      ScaffoldMessenger.maybeOf(context)
+        ?..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(res.errorMessage ?? '无法启动 ${agent.displayName} CLI'),
+          ),
+        );
     }
   }
 
@@ -71,19 +73,17 @@ class OverviewScreen extends ConsumerWidget {
                   ? '重试同步'
                   : (snapshot.registryCorrupt ? '重新加载' : null),
               onRetry: snapshot.lockBusy
-                  ? () => ref
-                      .read(workspaceControllerProvider.notifier)
-                      .syncNow()
+                  ? () =>
+                        ref.read(workspaceControllerProvider.notifier).syncNow()
                   : (snapshot.registryCorrupt
-                      ? () => ref
-                          .read(workspaceControllerProvider.notifier)
-                          .bootstrap()
-                      : null),
-              onDismiss: () => ref
-                  .read(workspaceControllerProvider.notifier)
-                  .dismissError(),
+                        ? () => ref
+                              .read(workspaceControllerProvider.notifier)
+                              .bootstrap()
+                        : null),
+              onDismiss: () =>
+                  ref.read(workspaceControllerProvider.notifier).dismissError(),
             ),
-            const SizedBox(height: AppMetrics.spaceLg),
+            const SizedBox(height: 16),
           ],
 
           OverviewHeaderBanner(
@@ -92,7 +92,7 @@ class OverviewScreen extends ConsumerWidget {
             onSyncNow: () =>
                 ref.read(workspaceControllerProvider.notifier).syncNow(),
           ),
-          const SizedBox(height: AppMetrics.spaceLg),
+          const SizedBox(height: 16),
 
           CliQuickLauncherBar(
             cliStatuses: snapshot.cliStatuses,
@@ -101,7 +101,7 @@ class OverviewScreen extends ConsumerWidget {
             onConfigureMissing: () =>
                 navigateWithGuard(context, ref, AppTab.settings),
           ),
-          const SizedBox(height: AppMetrics.spaceLg),
+          const SizedBox(height: 16),
 
           AgentStatusGrid(
             homeDir: ref.watch(envContextProvider).homeDir,
@@ -121,7 +121,7 @@ class OverviewScreen extends ConsumerWidget {
             onTapTemplateQuickCard: () =>
                 navigateWithGuard(context, ref, AppTab.profiles),
           ),
-          const SizedBox(height: AppMetrics.spaceLg),
+          const SizedBox(height: 16),
 
           LayoutBuilder(
             builder: (BuildContext ctx, BoxConstraints constraints) {

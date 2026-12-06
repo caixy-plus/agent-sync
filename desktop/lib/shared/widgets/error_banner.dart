@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 
 import '../../app/theme/app_theme.dart';
 import 'app_button.dart';
-import 'app_snack_bar.dart';
 
 /// Actionable error/warning callout matching `.pen` `05b` `cbdTg`.
 class ErrorBanner extends StatelessWidget {
@@ -65,14 +64,10 @@ class ErrorBanner extends StatelessWidget {
               if (onDismiss != null)
                 InkWell(
                   onTap: onDismiss,
-                  borderRadius: BorderRadius.circular(AppMetrics.chipRadius),
+                  borderRadius: BorderRadius.circular(6),
                   child: Padding(
                     padding: const EdgeInsets.all(2),
-                    child: Icon(
-                      Icons.close,
-                      size: 14,
-                      color: t.textSecondary,
-                    ),
+                    child: Icon(Icons.close, size: 14, color: t.textSecondary),
                   ),
                 ),
             ],
@@ -80,11 +75,7 @@ class ErrorBanner extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             message,
-            style: t.sans(
-              fontSize: 12,
-              color: t.textPrimary,
-              height: 1.45,
-            ),
+            style: t.sans(fontSize: 12, color: t.textPrimary, height: 1.45),
           ),
           if (commandSnippet != null &&
               commandSnippet!.trim().isNotEmpty) ...<Widget>[
@@ -99,10 +90,7 @@ class ErrorBanner extends StatelessWidget {
               ),
               child: SelectableText(
                 commandSnippet!,
-                style: t.tabularMono(
-                  fontSize: 11,
-                  color: t.textPrimary,
-                ),
+                style: t.tabularMono(fontSize: 11, color: t.textPrimary),
               ),
             ),
           ],
@@ -113,15 +101,21 @@ class ErrorBanner extends StatelessWidget {
               spacing: 8,
               runSpacing: 8,
               children: <Widget>[
-                if (commandSnippet != null &&
-                    commandSnippet!.trim().isNotEmpty)
+                if (commandSnippet != null && commandSnippet!.trim().isNotEmpty)
                   AppButton.secondary(
                     label: '复制命令',
                     icon: Icons.copy,
                     compact: true,
                     onPressed: () {
                       Clipboard.setData(ClipboardData(text: commandSnippet!));
-                      showAppSnackBar(context, '已复制命令到剪贴板');
+                      ScaffoldMessenger.maybeOf(context)
+                        ?..clearSnackBars()
+                        ..showSnackBar(
+                          const SnackBar(
+                            content: Text('已复制命令到剪贴板'),
+                            duration: Duration(seconds: 2),
+                          ),
+                        );
                     },
                   ),
                 if (onRetry != null)

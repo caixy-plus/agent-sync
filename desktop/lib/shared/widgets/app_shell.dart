@@ -12,7 +12,6 @@ import '../../app/providers/skill_change_providers.dart';
 import '../../app/providers/workspace_providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../services/home_path_display.dart';
-import 'app_snack_bar.dart';
 import 'error_banner.dart';
 
 const _railWidth = 72.0;
@@ -32,9 +31,7 @@ class AppShell extends ConsumerStatefulWidget {
 
 class _AppShellState extends ConsumerState<AppShell> {
   static const _labelsMinWidth = 168.0;
-
-  /// `⌘1`–`⌘6` on macOS, `Ctrl+1`–`Ctrl+6` elsewhere.
-  static const List<LogicalKeyboardKey> _digitKeys = <LogicalKeyboardKey>[
+  static const _tabKeys = <LogicalKeyboardKey>[
     LogicalKeyboardKey.digit1,
     LogicalKeyboardKey.digit2,
     LogicalKeyboardKey.digit3,
@@ -42,11 +39,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     LogicalKeyboardKey.digit5,
     LogicalKeyboardKey.digit6,
   ];
-
   bool _sidebarExpanded = true;
-
-  static String _shortcutLabel(int index, bool isMacOS) =>
-      isMacOS ? '⌘${index + 1}' : 'Ctrl+${index + 1}';
 
   @override
   Widget build(BuildContext context) {
@@ -57,9 +50,10 @@ class _AppShellState extends ConsumerState<AppShell> {
         : const Duration(milliseconds: 200);
     final activeTab = ref.watch(navigationProvider);
     final snapshot = ref.watch(workspaceControllerProvider);
-    final tabShowsWorkspaceError = activeTab == AppTab.overview ||
-        activeTab == AppTab.profiles;
-    final showRecovery = snapshot.needsOnboarding &&
+    final tabShowsWorkspaceError =
+        activeTab == AppTab.overview || activeTab == AppTab.profiles;
+    final showRecovery =
+        snapshot.needsOnboarding &&
         !(tabShowsWorkspaceError && snapshot.errorMessage != null);
     ref.listen(workspaceControllerProvider, (previous, next) {
       if (previous?.switchingProfileId == null ||
@@ -69,34 +63,24 @@ class _AppShellState extends ConsumerState<AppShell> {
       }
       final tab = ref.read(navigationProvider);
       if (tab == AppTab.overview || tab == AppTab.profiles) return;
-      showAppSnackBar(
-        context,
-        '${next.errorTitle}\n${next.errorMessage}',
-        actionLabel: '查看详情',
-        onAction: () => navigateWithGuard(context, ref, AppTab.profiles),
-        duration: const Duration(seconds: 4),
-      );
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              '${next.errorTitle}\n${next.errorMessage}',
+              maxLines: 4,
+              overflow: TextOverflow.ellipsis,
+            ),
+            action: SnackBarAction(
+              label: '查看详情',
+              onPressed: () => navigateWithGuard(context, ref, AppTab.profiles),
+            ),
+          ),
+        );
     });
 
-    return CallbackShortcuts(
-      bindings: <ShortcutActivator, VoidCallback>{
-        for (var i = 0; i < AppTab.values.length && i < _digitKeys.length; i++)
-          SingleActivator(
-            _digitKeys[i],
-            meta: isMacOS,
-            control: !isMacOS,
-          ): () => unawaited(
-            navigateWithGuard(context, ref, AppTab.values[i]),
-          ),
-        SingleActivator(
-          LogicalKeyboardKey.backslash,
-          meta: isMacOS,
-          control: !isMacOS,
-        ): () => setState(() => _sidebarExpanded = !_sidebarExpanded),
-      },
-      child: Focus(
-        autofocus: true,
-        child: Scaffold(
+    final shell = Scaffold(
       backgroundColor: t.bgCanvas,
       body: Stack(
         fit: StackFit.expand,
@@ -132,15 +116,15 @@ class _AppShellState extends ConsumerState<AppShell> {
                               message: snapshot.activeProfile == null
                                   ? '请选择一个配置套并同步。'
                                   : '无法读取 ${snapshot.activeProfile!.path} 的 '
-                                      'global/instructions.md。请选择可用的配置套。',
+                                        'global/instructions.md。请选择可用的配置套。',
                               retryLabel: '管理配置目录',
                               onRetry: activeTab == AppTab.profiles
                                   ? null
                                   : () => navigateWithGuard(
-                                        context,
-                                        ref,
-                                        AppTab.profiles,
-                                      ),
+                                      context,
+                                      ref,
+                                      AppTab.profiles,
+                                    ),
                             ),
                             const SizedBox(height: 12),
                             Expanded(child: widget.child),
@@ -156,9 +140,7 @@ class _AppShellState extends ConsumerState<AppShell> {
             // On macOS the full-size content view starts behind the window buttons.
             left: isMacOS ? 82 : 10,
             child: IconButton(
-              tooltip: _sidebarExpanded
-                  ? '收起侧栏 (${isMacOS ? '⌘\\' : 'Ctrl+\\'})'
-                  : '展开侧栏 (${isMacOS ? '⌘\\' : 'Ctrl+\\'})',
+              tooltip: _sidebarExpanded ? '收起侧栏' : '展开侧栏',
               icon: const Icon(CupertinoIcons.sidebar_left),
               isSelected: !_sidebarExpanded,
               iconSize: 18,
@@ -179,8 +161,20 @@ class _AppShellState extends ConsumerState<AppShell> {
           ),
         ],
       ),
-        ),
-      ),
+    );
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        for (var i = 0; i < AppTab.values.length && i < _tabKeys.length; i++)
+          SingleActivator(_tabKeys[i], meta: isMacOS, control: !isMacOS): () =>
+              unawaited(navigateWithGuard(context, ref, AppTab.values[i])),
+        SingleActivator(
+          LogicalKeyboardKey.backslash,
+          meta: isMacOS,
+          control: !isMacOS,
+        ): () =>
+            setState(() => _sidebarExpanded = !_sidebarExpanded),
+      },
+      child: Focus(autofocus: true, child: shell),
     );
   }
 }
@@ -229,7 +223,7 @@ class _AppSidebar extends ConsumerWidget {
                       height: 24,
                       decoration: BoxDecoration(
                         color: t.accentPrimary,
-                        borderRadius: BorderRadius.circular(AppMetrics.chipRadius),
+                        borderRadius: BorderRadius.circular(6),
                       ),
                       child: const Icon(
                         Icons.sync,
@@ -281,21 +275,16 @@ class _AppSidebar extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
-                  for (var i = 0; i < AppTab.values.length; i++) ...<Widget>[
+                  for (final tab in AppTab.values) ...<Widget>[
                     _SidebarNavItem(
-                      tab: AppTab.values[i],
-                      isActive: AppTab.values[i] == activeTab,
+                      tab: tab,
+                      isActive: tab == activeTab,
                       compact: compact,
-                      shortcutHint: _AppShellState._shortcutLabel(
-                        i,
-                        Theme.of(context).platform == TargetPlatform.macOS,
-                      ),
-                      badgeCount: AppTab.values[i] == AppTab.diff
+                      badgeCount: tab == AppTab.diff
                           ? snapshot.diffBadgeCount + pendingSkills
                           : 0,
-                      onTap: () => unawaited(
-                        navigateWithGuard(context, ref, AppTab.values[i]),
-                      ),
+                      onTap: () =>
+                          unawaited(navigateWithGuard(context, ref, tab)),
                     ),
                     const SizedBox(height: 4),
                   ],
@@ -352,7 +341,7 @@ class _ProfileSwitcherPill extends ConsumerWidget {
       shadowColor: const Color(0x40000000),
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
+        borderRadius: BorderRadius.circular(9),
         side: BorderSide(color: t.borderSubtle),
       ),
       popUpAnimationStyle: MediaQuery.disableAnimationsOf(context)
@@ -524,7 +513,6 @@ class _SidebarNavItem extends StatefulWidget {
     required this.compact,
     required this.badgeCount,
     required this.onTap,
-    this.shortcutHint,
   });
 
   final AppTab tab;
@@ -532,7 +520,6 @@ class _SidebarNavItem extends StatefulWidget {
   final bool compact;
   final int badgeCount;
   final VoidCallback onTap;
-  final String? shortcutHint;
 
   @override
   State<_SidebarNavItem> createState() => _SidebarNavItemState();
@@ -576,7 +563,6 @@ class _SidebarNavItemState extends State<_SidebarNavItem> {
           borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
           mouseCursor: SystemMouseCursors.click,
           hoverColor: Colors.transparent,
-          focusColor: t.accentTint,
           highlightColor: Colors.transparent,
           splashFactory: NoSplash.splashFactory,
           onHover: (hovered) => setState(() => _hovered = hovered),
@@ -650,13 +636,13 @@ class _SidebarNavItemState extends State<_SidebarNavItem> {
       selected: widget.isActive,
       button: true,
       label: widget.compact ? widget.tab.label : null,
-      child: Tooltip(
-        message: widget.shortcutHint == null
-            ? widget.tab.label
-            : '${widget.tab.label} (${widget.shortcutHint})',
-        excludeFromSemantics: true,
-        child: item,
-      ),
+      child: widget.compact
+          ? Tooltip(
+              message: widget.tab.label,
+              excludeFromSemantics: true,
+              child: item,
+            )
+          : item,
     );
   }
 }

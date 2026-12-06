@@ -3,12 +3,11 @@ import 'package:flutter/material.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../../shared/widgets/app_button.dart';
-import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/status_pill.dart';
 import '../diff_controller.dart';
 
 /// Read-only card displaying unmanaged skill directories discovered across the
-/// configured target agent skill directories. Never exposes `--adopt` or mutation CTAs.
+/// configured agent skill directories. Never exposes `--adopt` or mutation CTAs.
 class UnmanagedSkillsCard extends StatelessWidget {
   const UnmanagedSkillsCard({
     required this.skills,
@@ -28,7 +27,14 @@ class UnmanagedSkillsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
 
-    return AppCard(
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: t.bgSurface,
+        borderRadius: BorderRadius.circular(AppMetrics.cardRadius),
+        border: Border.all(color: t.borderSubtle),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -56,7 +62,7 @@ class UnmanagedSkillsCard extends StatelessWidget {
                           ? '未探测到未纳管新技能（已扫描 ${scannedTargets.length} 个目标目录）'
                           : '自动探测到 ${skills.length} 个未纳管新技能（只读检查）',
                       style: t.sans(
-                        fontSize: AppMetrics.fontLabel,
+                        fontSize: 13,
                         fontWeight: FontWeight.w600,
                         color: t.textPrimary,
                       ),
@@ -77,7 +83,7 @@ class UnmanagedSkillsCard extends StatelessWidget {
             Text(
               '已扫描目录：${scannedTargets.map((dir) => abbreviateHomePath(dir, homeDir)).join(' · ')}',
               style: t.tabularMono(
-                fontSize: AppMetrics.fontCaption,
+                fontSize: 11,
                 color: t.textMuted,
                 height: 1.4,
               ),
@@ -148,7 +154,7 @@ class _UnmanagedSkillRow extends StatelessWidget {
                   Text(
                     skill.name,
                     style: t.tabularMono(
-                      fontSize: AppMetrics.fontBody,
+                      fontSize: 12,
                       fontWeight: FontWeight.w600,
                       color: t.textPrimary,
                     ),
@@ -186,7 +192,7 @@ class _UnmanagedSkillRow extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: t.tabularMono(
-                    fontSize: AppMetrics.fontCaption,
+                    fontSize: 10.5,
                     color: t.textSecondary,
                   ),
                 ),
@@ -198,7 +204,7 @@ class _UnmanagedSkillRow extends StatelessWidget {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: t.sans(
-                    fontSize: AppMetrics.fontCaption,
+                    fontSize: 11,
                     color: t.textMuted,
                   ),
                 ),
@@ -256,12 +262,12 @@ class _TagChip extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(AppMetrics.chipRadius),
+        borderRadius: BorderRadius.circular(5),
       ),
       child: Text(
         label,
         style: t.sans(
-          fontSize: AppMetrics.fontMicro,
+          fontSize: 10,
           fontWeight: FontWeight.w600,
           color: fg,
         ),

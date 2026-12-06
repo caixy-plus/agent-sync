@@ -5,15 +5,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers/core_providers.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../shared/widgets/app_button.dart';
-import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/empty_state_view.dart';
 import '../../../shared/widgets/status_pill.dart';
 import '../skills_controller.dart';
 
-/// Tab 2 (`03c-Skills-Subagents`, `p5h7v`): `agents/*.md` table/cards showing
-/// model, description, AGY/Claude mapped tools, and frontmatter validation.
+/// Displays frontmatter validation and mapped tool permissions for custom agents.
 ///
-/// MiniMax Code creates each agent once and preserves subsequent local edits.
+/// Agent Sync creates each MiniMax Code agent once and preserves local edits.
 class SubagentsTab extends ConsumerWidget {
   const SubagentsTab({super.key});
 
@@ -32,39 +30,36 @@ class SubagentsTab extends ConsumerWidget {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
               color: t.accentTint,
-              borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
+              borderRadius: BorderRadius.circular(10),
               border: Border.all(color: t.borderSubtle),
             ),
             child: Row(
               children: <Widget>[
                 Icon(Icons.info_outline, size: 15, color: t.accentPrimary),
-                const SizedBox(width: AppMetrics.spaceSm),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    '自定义 Subagents (agents/*.md) 自动分发至 AGY 与 Claude Code；MiniMax Code 仅首次创建；工具权限与只读约束按各智能体格式渲染。',
-                    style: t.sans(
-                      fontSize: AppMetrics.fontBody,
-                      color: t.textPrimary,
-                    ),
+                    '自定义 Subagents (agents/*.md) 自动分发至 AGY 与 Claude Code。MiniMax Code 仅首次创建。工具权限与只读约束按各智能体格式渲染。',
+                    style: t.sans(fontSize: 12, color: t.textPrimary),
                   ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: AppMetrics.spaceMd),
+          const SizedBox(height: 12),
 
           if (state.subagents.isEmpty)
             const EmptyStateView(
               icon: Icons.smart_toy_outlined,
               title: '暂无自定义 Subagent (agents/*.md)',
               subtitle:
-                  '在配置目录 agents/ 下创建带 frontmatter 的 Subagent 定义文件后，同步时将自动分发至 AGY 与 Claude Code；MiniMax Code 仅首次创建。',
+                  '在配置目录 agents/ 下创建带 frontmatter 的 Subagent 定义文件后，同步时将自动分发至 AGY 与 Claude Code。MiniMax Code 仅首次创建。',
             )
           else
             Column(
               children: <Widget>[
                 for (var i = 0; i < state.subagents.length; i++) ...<Widget>[
-                  if (i > 0) const SizedBox(height: AppMetrics.spaceMd),
+                  if (i > 0) const SizedBox(height: 10),
                   _SubagentCard(
                     subagent: state.subagents[i],
                     onOpen: () => opener.openFile(state.subagents[i].path),
@@ -94,7 +89,13 @@ class _SubagentCard extends StatelessWidget {
       ...subagent.mappedMcodeTools,
     }.toList();
 
-    return AppCard(
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: t.bgSurface,
+        borderRadius: BorderRadius.circular(AppMetrics.cardRadius),
+        border: Border.all(color: t.borderSubtle),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
@@ -111,7 +112,7 @@ class _SubagentCard extends StatelessWidget {
                       Text(
                         subagent.fileName,
                         style: t.tabularMono(
-                          fontSize: AppMetrics.fontLabel,
+                          fontSize: 13,
                           fontWeight: FontWeight.w600,
                           color: t.textPrimary,
                         ),
@@ -123,14 +124,12 @@ class _SubagentCard extends StatelessWidget {
                         ),
                         decoration: BoxDecoration(
                           color: t.bgMuted,
-                          borderRadius: BorderRadius.circular(
-                            AppMetrics.chipRadius,
-                          ),
+                          borderRadius: BorderRadius.circular(5),
                         ),
                         child: Text(
                           'model: ${subagent.model ?? 'inherit'}',
                           style: t.tabularMono(
-                            fontSize: AppMetrics.fontMicro,
+                            fontSize: 10,
                             color: t.textSecondary,
                           ),
                         ),
@@ -141,10 +140,7 @@ class _SubagentCard extends StatelessWidget {
                     const SizedBox(height: 4),
                     Text(
                       subagent.description,
-                      style: t.sans(
-                        fontSize: AppMetrics.fontCaption,
-                        color: t.textSecondary,
-                      ),
+                      style: t.sans(fontSize: 11, color: t.textSecondary),
                     ),
                   ],
                 ],
@@ -180,41 +176,28 @@ class _SubagentCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
                     Expanded(child: left),
-                    const SizedBox(width: AppMetrics.spaceMd),
+                    const SizedBox(width: 12),
                     right,
                   ],
                 );
               }
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  left,
-                  const SizedBox(height: AppMetrics.spaceSm),
-                  right,
-                ],
+                children: <Widget>[left, const SizedBox(height: 8), right],
               );
             },
           ),
-          const SizedBox(height: AppMetrics.spaceMd),
+          const SizedBox(height: 10),
           Wrap(
             spacing: 6,
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: <Widget>[
-              Text(
-                '工具权限:',
-                style: t.sans(
-                  fontSize: AppMetrics.fontCaption,
-                  color: t.textMuted,
-                ),
-              ),
+              Text('工具权限:', style: t.sans(fontSize: 11, color: t.textMuted)),
               if (mappedTools.isEmpty)
                 Text(
                   '默认继承',
-                  style: t.tabularMono(
-                    fontSize: AppMetrics.fontMicro,
-                    color: t.textSecondary,
-                  ),
+                  style: t.tabularMono(fontSize: 10, color: t.textSecondary),
                 )
               else
                 for (final tool in mappedTools)
@@ -225,26 +208,18 @@ class _SubagentCard extends StatelessWidget {
                     ),
                     decoration: BoxDecoration(
                       color: t.bgCanvas,
-                      borderRadius: BorderRadius.circular(
-                        AppMetrics.chipRadius,
-                      ),
+                      borderRadius: BorderRadius.circular(5),
                       border: Border.all(color: t.borderSubtle),
                     ),
                     child: Text(
                       tool,
-                      style: t.tabularMono(
-                        fontSize: AppMetrics.fontMicro,
-                        color: t.textPrimary,
-                      ),
+                      style: t.tabularMono(fontSize: 10, color: t.textPrimary),
                     ),
                   ),
-              const SizedBox(width: AppMetrics.spaceXs),
+              const SizedBox(width: 6),
               Text(
                 '分发目标: AGY · Claude · MCode（仅创建）',
-                style: t.sans(
-                  fontSize: AppMetrics.fontCaption,
-                  color: t.textMuted,
-                ),
+                style: t.sans(fontSize: 11, color: t.textMuted),
               ),
             ],
           ),

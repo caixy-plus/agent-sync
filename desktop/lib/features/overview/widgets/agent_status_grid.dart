@@ -4,10 +4,9 @@ import 'package:flutter/material.dart';
 import '../../../app/providers/workspace_providers.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../shared/services/home_path_display.dart';
-import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/status_pill.dart';
 
-/// Responsive agent cards plus a trailing `模板与备份概览` card (`NFwxk`).
+/// Responsive overview cards in the original order (`NFwxk`).
 /// Uses 3 columns for `maxWidth >= 660` (`980x660`) and 2 columns below
 /// (`840x560`) so cards never overflow horizontally.
 class AgentStatusGrid extends StatelessWidget {
@@ -31,12 +30,9 @@ class AgentStatusGrid extends StatelessWidget {
     return LayoutBuilder(
       builder: (BuildContext ctx, BoxConstraints constraints) {
         final cols = constraints.maxWidth >= 660 ? 3 : 2;
-        const gap = AppMetrics.spaceMd - 2;
+        const gap = 10.0;
         final itemWidth = (constraints.maxWidth - gap * (cols - 1)) / cols;
-
-        final cards = <Widget>[
-          for (final status in agents)
-            SizedBox(
+        Widget agentCard(AgentTargetStatus status) => SizedBox(
               width: itemWidth,
               child: _AgentCard(
                 status: status,
@@ -44,7 +40,11 @@ class AgentStatusGrid extends StatelessWidget {
                 homeDir: homeDir,
                 onTap: () => onTapAgent(status),
               ),
-            ),
+            );
+
+        final cards = <Widget>[
+          for (final status in agents)
+            if (status.agent != AgentKind.mcode) agentCard(status),
           SizedBox(
             width: itemWidth,
             child: _TemplateQuickCard(
@@ -52,6 +52,8 @@ class AgentStatusGrid extends StatelessWidget {
               onTap: onTapTemplateQuickCard,
             ),
           ),
+          for (final status in agents)
+            if (status.agent == AgentKind.mcode) agentCard(status),
         ];
 
         // Group into rows with IntrinsicHeight so cards in each row share height cleanly.
@@ -92,7 +94,7 @@ class AgentStatusGrid extends StatelessWidget {
   }
 }
 
-class _AgentCard extends StatelessWidget {
+class _AgentCard extends StatefulWidget {
   const _AgentCard({
     required this.status,
     required this.isSyncing,
@@ -106,9 +108,16 @@ class _AgentCard extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_AgentCard> createState() => _AgentCardState();
+}
+
+class _AgentCardState extends State<_AgentCard> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final s = status;
+    final s = widget.status;
     final cardTitle = switch (s.agent) {
       AgentKind.agy => 'Antigravity (AGY)',
       AgentKind.claude => 'Claude Code',
@@ -117,10 +126,11 @@ class _AgentCard extends StatelessWidget {
       AgentKind.mcode => 'MiniMax Code',
       AgentKind.opencode => 'OpenCode',
     };
-    final pathHint = abbreviateHomePath(s.configRoot, homeDir);
+    final pathHint = abbreviateHomePath(s.configRoot, widget.homeDir);
 
-    final effectiveSeverity = isSyncing ? HealthSeverity.syncing : s.health;
-    final pillLabel = isSyncing
+    final effectiveSeverity =
+        widget.isSyncing ? HealthSeverity.syncing : s.health;
+    final pillLabel = widget.isSyncing
         ? '同步中'
         : switch (s.health) {
             HealthSeverity.healthy => '已同步',
@@ -140,76 +150,92 @@ class _AgentCard extends StatelessWidget {
     final secondaryMeta = switch (s.agent) {
       AgentKind.agy || AgentKind.claude =>
         '${s.rulesCount} Rules · ${s.subagentsCount} Agents',
-      AgentKind.codex => s.rulesConsolidated ? '已合并规则' : '直接链接',
+      AgentKind.codex || AgentKind.opencode =>
+        s.rulesConsolidated ? '已合并规则' : '直接链接',
       AgentKind.cursor => '${s.rulesCount} .mdc 规则',
       AgentKind.mcode => '${s.subagentsCount} Agents · 不含指令与规则',
-      AgentKind.opencode => s.rulesConsolidated ? '已合并规则' : '直接链接',
     };
 
-    return AppCard(
-      onTap: onTap,
-      hoverBorderColor: t.accentPrimary.withValues(alpha: 0.45),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: <Widget>[
-          Row(
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: InkWell(
+        onTap: widget.onTap,
+        borderRadius: BorderRadius.circular(AppMetrics.cardRadius),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 110),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: t.bgSurface,
+            borderRadius: BorderRadius.circular(AppMetrics.cardRadius),
+            border: Border.all(
+              color: _hovered ? t.accentPrimary.withValues(alpha: 0.45) : t.borderSubtle,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: <Widget>[
-              Expanded(
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      cardTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.sans(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: t.textPrimary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  StatusPill(
+                    severity: effectiveSeverity,
+                    label: pillLabel,
+                    compact: true,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Tooltip(
+                message: s.configRoot,
                 child: Text(
-                  cardTitle,
+                  pathHint,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: t.sans(
-                    fontSize: AppMetrics.fontLabel,
-                    fontWeight: FontWeight.w600,
-                    color: t.textPrimary,
+                  style: t.tabularMono(
+                    fontSize: 11,
+                    color: t.textMuted,
                   ),
                 ),
               ),
-              const SizedBox(width: AppMetrics.spaceXs),
-              StatusPill(
-                severity: effectiveSeverity,
-                label: pillLabel,
-                compact: true,
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: <Widget>[
+                  Text(
+                    skillsMeta,
+                    style: t.tabularMono(
+                      fontSize: 11,
+                      color: t.textSecondary,
+                    ),
+                  ),
+                  Text(
+                    secondaryMeta,
+                    style: t.tabularMono(
+                      fontSize: 11,
+                      color: t.textSecondary,
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
-          const SizedBox(height: AppMetrics.spaceXs),
-          Tooltip(
-            message: s.configRoot,
-            child: Text(
-              pathHint,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: t.tabularMono(
-                fontSize: AppMetrics.fontCaption,
-                color: t.textMuted,
-              ),
-            ),
-          ),
-          const SizedBox(height: AppMetrics.spaceSm),
-          Wrap(
-            spacing: AppMetrics.spaceSm,
-            runSpacing: 4,
-            children: <Widget>[
-              Text(
-                skillsMeta,
-                style: t.tabularMono(
-                  fontSize: AppMetrics.fontCaption,
-                  color: t.textSecondary,
-                ),
-              ),
-              Text(
-                secondaryMeta,
-                style: t.tabularMono(
-                  fontSize: AppMetrics.fontCaption,
-                  color: t.textSecondary,
-                ),
-              ),
-            ],
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -235,45 +261,55 @@ class _TemplateQuickCard extends StatelessWidget {
             : '本地 Git 仓库')
         : '本地模式（可导出 .zip）';
 
-    return AppCard(
-      color: t.accentTint,
-      onTap: onTap,
-      hoverBorderColor: t.accentPrimary.withValues(alpha: 0.45),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: <Widget>[
-          Text(
-            '模板与备份概览',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: t.sans(
-              fontSize: AppMetrics.fontLabel,
-              fontWeight: FontWeight.w600,
-              color: t.textPrimary,
-            ),
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppMetrics.cardRadius),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: t.accentTint,
+            borderRadius: BorderRadius.circular(AppMetrics.cardRadius),
+            border: Border.all(color: t.borderSubtle),
           ),
-          const SizedBox(height: AppMetrics.spaceXs),
-          Text(
-            '模板: $templateName · $gitSummary',
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: t.sans(
-              fontSize: AppMetrics.fontCaption,
-              color: t.textSecondary,
-              height: 1.4,
-            ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: <Widget>[
+              Text(
+                '模板与备份概览',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.sans(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: t.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '模板: $templateName · $gitSummary',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: t.sans(
+                  fontSize: 11,
+                  color: t.textSecondary,
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '切换配置套 / 分支 →',
+                style: t.sans(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: t.accentPrimary,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: AppMetrics.spaceSm),
-          Text(
-            '切换配置套 / 分支 →',
-            style: t.sans(
-              fontSize: AppMetrics.fontCaption,
-              fontWeight: FontWeight.w600,
-              color: t.accentPrimary,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

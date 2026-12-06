@@ -4,8 +4,6 @@ import 'package:path/path.dart' as p;
 
 import '../../../app/theme/app_theme.dart';
 import '../../../shared/widgets/app_button.dart';
-import '../../../shared/widgets/app_card.dart';
-import '../../../shared/widgets/app_text_field.dart';
 import '../../../shared/widgets/app_toggle.dart';
 import '../../../shared/widgets/confirm_dialog.dart';
 
@@ -112,25 +110,33 @@ class _ZipImportDialogState extends State<ZipImportDialog> {
             Text(
               '选择包内配置套',
               style: t.sans(
-                fontSize: AppMetrics.fontCaption,
+                fontSize: 11,
                 fontWeight: FontWeight.w600,
                 color: t.textSecondary,
               ),
             ),
-            const SizedBox(height: AppMetrics.spaceXs),
+            const SizedBox(height: 6),
             for (final entry in widget.inspection.profiles) ...<Widget>[
-              AppCard(
+              InkWell(
                 onTap: () => _onSelectSlug(entry.slug),
-                color: _selectedSlug == entry.slug ? t.accentTint : t.bgCanvas,
-                radius: AppMetrics.controlRadius,
-                borderColor: _selectedSlug == entry.slug
-                    ? t.accentPrimary
-                    : t.borderSubtle,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 7,
-                ),
-                child: Row(
+                borderRadius: BorderRadius.circular(8),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _selectedSlug == entry.slug
+                        ? t.accentTint
+                        : t.bgCanvas,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: _selectedSlug == entry.slug
+                          ? t.accentPrimary
+                          : t.borderSubtle,
+                    ),
+                  ),
+                  child: Row(
                     children: <Widget>[
                       Icon(
                         _selectedSlug == entry.slug
@@ -141,63 +147,84 @@ class _ZipImportDialogState extends State<ZipImportDialog> {
                             ? t.accentPrimary
                             : t.textMuted,
                       ),
-                      const SizedBox(width: AppMetrics.spaceSm),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           '${entry.name} (${entry.slug})',
-                          style: t.sans(
-                            fontSize: AppMetrics.fontBody,
-                            color: t.textPrimary,
-                          ),
+                          style: t.sans(fontSize: 12, color: t.textPrimary),
                         ),
                       ),
                     ],
                   ),
+                ),
               ),
               const SizedBox(height: 5),
             ],
-            const SizedBox(height: AppMetrics.spaceSm),
+            const SizedBox(height: 8),
           ],
           Text(
             '新配置套名称',
             style: t.sans(
-              fontSize: AppMetrics.fontCaption,
+              fontSize: 11,
               fontWeight: FontWeight.w600,
               color: t.textSecondary,
             ),
           ),
           const SizedBox(height: 5),
-          AppTextField(
+          TextField(
             controller: _nameController,
-            mono: true,
+            style: t.tabularMono(fontSize: 12, color: t.textPrimary),
+            decoration: InputDecoration(
+              filled: true,
+              fillColor: t.bgCanvas,
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 9,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(7),
+                borderSide: BorderSide(color: t.borderSubtle),
+              ),
+            ),
           ),
-          const SizedBox(height: AppMetrics.spaceMd),
+          const SizedBox(height: 10),
           Text(
             '目标释放目录（必须尚不存在）',
             style: t.sans(
-              fontSize: AppMetrics.fontCaption,
+              fontSize: 11,
               fontWeight: FontWeight.w600,
               color: t.textSecondary,
             ),
           ),
           const SizedBox(height: 5),
-          AppTextField(
+          TextField(
             controller: _dirController,
-            mono: true,
+            style: t.tabularMono(fontSize: 12, color: t.textPrimary),
+            decoration: InputDecoration(
+              filled: true,
+              fillColor: t.bgCanvas,
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 9,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(7),
+                borderSide: BorderSide(color: t.borderSubtle),
+              ),
+            ),
           ),
-          const SizedBox(height: AppMetrics.spaceMd),
+          const SizedBox(height: 12),
           Row(
             children: <Widget>[
               Expanded(
                 child: Text(
                   '导入后立即切换为当前生效配置套并同步',
-                  style: t.sans(
-                    fontSize: AppMetrics.fontBody,
-                    color: t.textPrimary,
-                  ),
+                  style: t.sans(fontSize: 11.5, color: t.textPrimary),
                 ),
               ),
-              const SizedBox(width: AppMetrics.spaceSm),
+              const SizedBox(width: 8),
               AppToggle(
                 value: _setActive,
                 semanticLabel: '导入后立即激活并同步',
@@ -209,8 +236,8 @@ class _ZipImportDialogState extends State<ZipImportDialog> {
       ),
       footer: Wrap(
         alignment: WrapAlignment.end,
-        spacing: AppMetrics.spaceSm,
-        runSpacing: AppMetrics.spaceSm,
+        spacing: 8,
+        runSpacing: 8,
         children: <Widget>[
           AppButton.secondary(
             label: '取消',

@@ -12,11 +12,8 @@ import '../../../app/providers/settings_providers.dart';
 import '../../../app/providers/workspace_providers.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../shared/widgets/app_button.dart';
-import '../../../shared/widgets/app_snack_bar.dart';
-import '../../../shared/widgets/app_text_field.dart';
 import '../../../shared/widgets/confirm_dialog.dart';
 import '../../../shared/widgets/error_banner.dart';
-import '../../../shared/widgets/page_header.dart';
 import 'settings_view_controller.dart';
 import 'widgets/cli_and_watcher_card.dart';
 import 'widgets/live_logs_card.dart';
@@ -32,7 +29,14 @@ class SettingsScreen extends ConsumerWidget {
         .buildDiagnosticBundle();
     unawaited(Clipboard.setData(ClipboardData(text: bundle)));
     if (!context.mounted) return;
-    showAppSnackBar(context, '已复制脱敏诊断信息到剪贴板');
+    ScaffoldMessenger.maybeOf(context)
+      ?..clearSnackBars()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('已复制脱敏诊断信息到剪贴板'),
+          duration: Duration(seconds: 2),
+        ),
+      );
   }
 
   Future<void> _exportLogs(BuildContext context, WidgetRef ref) async {
@@ -63,7 +67,14 @@ class SettingsScreen extends ConsumerWidget {
         .read(settingsViewControllerProvider.notifier)
         .exportLogsToFile(savePath.trim());
     if (!context.mounted) return;
-    showAppSnackBar(context, '日志已导出至 $writtenPath');
+    ScaffoldMessenger.maybeOf(context)
+      ?..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('日志已导出至 $writtenPath'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
   }
 
   @override
@@ -125,7 +136,7 @@ class SettingsScreen extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Expanded(child: residencyCard),
-                  const SizedBox(width: AppMetrics.spaceMd),
+                  const SizedBox(width: 12),
                   Expanded(child: cliCard),
                 ],
               );
@@ -134,7 +145,7 @@ class SettingsScreen extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
                 residencyCard,
-                const SizedBox(height: AppMetrics.spaceMd),
+                const SizedBox(height: 12),
                 cliCard,
               ],
             );
@@ -154,16 +165,8 @@ class SettingsScreen extends ConsumerWidget {
           onExport: () => unawaited(_exportLogs(context, ref)),
         );
 
-        final header = PageHeader(
-          title: '后台常驻、CLI 探测与实时日志',
-          subtitle: '配置开机自启、托盘驻留策略、AI CLI 路径及查看同步日志流',
-          actions: <Widget>[
-            AppButton.secondary(
-              label: '复制诊断信息',
-              icon: Icons.copy,
-              onPressed: () => unawaited(_copyDiagnostics(context, ref)),
-            ),
-          ],
+        final header = _SettingsHeader(
+          onCopyDiagnostics: () => unawaited(_copyDiagnostics(context, ref)),
         );
 
         return SingleChildScrollView(
@@ -171,7 +174,7 @@ class SettingsScreen extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               header,
-              const SizedBox(height: AppMetrics.spaceLg),
+              const SizedBox(height: 14),
               if (viewState.lastError != null) ...<Widget>[
                 ErrorBanner(
                   title: '设置或监听操作异常',
@@ -179,12 +182,12 @@ class SettingsScreen extends ConsumerWidget {
                   isWarning: true,
                   onDismiss: viewCtrl.clearError,
                 ),
-                const SizedBox(height: AppMetrics.spaceMd),
+                const SizedBox(height: 12),
               ],
               topCards,
-              const SizedBox(height: AppMetrics.spaceMd),
+              const SizedBox(height: 12),
               logsCard,
-              const SizedBox(height: AppMetrics.spaceMd),
+              const SizedBox(height: 12),
               WatcherControlsCard(
                 isInProcessWatcherRunning: workspace.isWatcherRunning,
                 watcherDebounceMs: settings.watcherDebounceMs,
@@ -201,6 +204,60 @@ class SettingsScreen extends ConsumerWidget {
               ),
             ],
           ),
+        );
+      },
+    );
+  }
+}
+
+class _SettingsHeader extends StatelessWidget {
+  const _SettingsHeader({required this.onCopyDiagnostics});
+
+  final VoidCallback onCopyDiagnostics;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final titleCol = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(
+          '后台常驻、CLI 探测与实时日志',
+          style: t.sans(
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            color: t.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          '配置开机自启、托盘驻留策略、AI CLI 路径及查看同步日志流',
+          style: t.sans(fontSize: 12, color: t.textSecondary),
+        ),
+      ],
+    );
+
+    final copyBtn = AppButton.secondary(
+      label: '复制诊断信息',
+      icon: Icons.copy,
+      onPressed: onCopyDiagnostics,
+    );
+
+    return LayoutBuilder(
+      builder: (BuildContext ctx, BoxConstraints constraints) {
+        if (constraints.maxWidth >= 560) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Expanded(child: titleCol),
+              const SizedBox(width: 12),
+              copyBtn,
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[titleCol, const SizedBox(height: 10), copyBtn],
         );
       },
     );
@@ -233,17 +290,32 @@ class _ExportLogsDialogState extends State<_ExportLogsDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
     return ModalDialogShell(
       title: '导出日志到文件',
       maxWidth: 440,
-      body: AppTextField(
+      body: TextField(
         controller: _ctrl,
-        labelText: '日志文件保存路径',
-        mono: true,
+        style: t.tabularMono(fontSize: 12, color: t.textPrimary),
+        decoration: InputDecoration(
+          labelText: '日志文件保存路径',
+          labelStyle: t.sans(fontSize: 11, color: t.textSecondary),
+          filled: true,
+          fillColor: t.bgCanvas,
+          isDense: true,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 10,
+            vertical: 9,
+          ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(7),
+            borderSide: BorderSide(color: t.borderSubtle),
+          ),
+        ),
       ),
       footer: Wrap(
         alignment: WrapAlignment.end,
-        spacing: AppMetrics.spaceSm,
+        spacing: 8,
         children: <Widget>[
           AppButton.secondary(
             label: '取消',

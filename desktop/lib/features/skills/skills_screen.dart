@@ -11,13 +11,12 @@ import '../../app/providers/workspace_providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../../shared/widgets/app_button.dart';
 import '../../shared/widgets/error_banner.dart';
-import '../../shared/widgets/page_header.dart';
 import 'skills_controller.dart';
 import 'widgets/rules_budget_tab.dart';
 import 'widgets/skills_exclusion_tab.dart';
 import 'widgets/subagents_tab.dart';
 
-/// Skills & Rules segmented 3-tab view.
+/// Skills & Rules segmented view (`03`, `03b`, `03c`).
 class SkillsScreen extends ConsumerWidget {
   const SkillsScreen({super.key});
 
@@ -31,30 +30,29 @@ class SkillsScreen extends ConsumerWidget {
     final activePath = snapshot.activeProfile?.path;
     final opener = ref.read(desktopOpenerProvider);
 
-    final (
-      String subtitle,
-      String folderBtnLabel,
-      String targetDir,
-    ) = switch (subTab) {
+    final (String subtitle, String folderBtnLabel, String targetDir) =
+        switch (subTab) {
       0 => (
-        '可视化管理 skills/skills-exclude.md 与 Rules 3D 指令预算',
-        '打开 skills/',
-        activePath != null
-            ? p.join(activePath, 'skills')
-            : env.defaultAgentsDir,
-      ),
+          '可视化管理 skills/skills-exclude.md 与 Rules 3D 指令预算',
+          '打开 skills/',
+          activePath != null
+              ? p.join(activePath, 'skills')
+              : env.defaultAgentsDir,
+        ),
       1 => (
-        '全局指令 3D 预算检测与 Rules 触发条件检查',
-        '打开 rules/',
-        activePath != null ? p.join(activePath, 'rules') : env.defaultAgentsDir,
-      ),
+          '全局指令 3D 预算检测与 Rules 触发条件检查',
+          '打开 rules/',
+          activePath != null
+              ? p.join(activePath, 'rules')
+              : env.defaultAgentsDir,
+        ),
       _ => (
-        '检查 agents/*.md 自定义 Subagents 的模型配置、工具权限与跨平台分发状态',
-        '打开 agents/',
-        activePath != null
-            ? p.join(activePath, 'agents')
-            : env.defaultAgentsDir,
-      ),
+          '检查 agents/*.md 自定义 Subagents 的模型配置、工具权限与跨平台分发状态',
+          '打开 agents/',
+          activePath != null
+              ? p.join(activePath, 'agents')
+              : env.defaultAgentsDir,
+        ),
     };
 
     final tabLabels = <String>[
@@ -67,28 +65,58 @@ class SkillsScreen extends ConsumerWidget {
       builder: (BuildContext context, BoxConstraints constraints) {
         final hasErrorBanner =
             skillsState.errorMessage != null || snapshot.errorMessage != null;
-        final textScale = MediaQuery.textScalerOf(
-          context,
-        ).scale(1.0).clamp(1.0, 2.0);
-        final useOuterScroll =
-            !constraints.hasBoundedHeight ||
+        final textScale =
+            MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 2.0);
+        final useOuterScroll = !constraints.hasBoundedHeight ||
             constraints.maxHeight < 420 * textScale ||
             (hasErrorBanner && constraints.maxHeight < 600 * textScale);
 
-        final headerWidget = PageHeader(
-          title: 'Skills 排除规则与内容校验',
-          subtitle: subtitle,
-          // Keeps the pre-unification 580px breakpoint: below it the action
-          // button stacks under the title, which keeps the 840px-wide layout
-          // (and the matrix rows below it) exactly as they were.
-          breakpoint: 580,
-          actions: <Widget>[
-            AppButton.secondary(
+        final headerWidget = LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints box) {
+            final titleCol = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  'Skills 排除规则与内容校验',
+                  style: t.sans(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: t.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  subtitle,
+                  style: t.sans(fontSize: 12, color: t.textSecondary),
+                ),
+              ],
+            );
+
+            final openBtn = AppButton.secondary(
               label: folderBtnLabel,
               icon: Icons.folder_open_outlined,
               onPressed: () => unawaited(opener.openDirectory(targetDir)),
-            ),
-          ],
+            );
+
+            if (box.maxWidth < 580) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  titleCol,
+                  const SizedBox(height: 10),
+                  openBtn,
+                ],
+              );
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: <Widget>[
+                Expanded(child: titleCol),
+                const SizedBox(width: 12),
+                openBtn,
+              ],
+            );
+          },
         );
 
         final segmentedTabsWidget = Align(
@@ -103,27 +131,18 @@ class SkillsScreen extends ConsumerWidget {
                 backgroundColor: t.bgMuted,
                 thumbColor: t.bgSurface,
                 onValueChanged: (index) {
-                  if (index != null) {
-                    ref.read(skillsSubTabProvider.notifier).select(index);
-                  }
+                  if (index != null) ref.read(skillsSubTabProvider.notifier).select(index);
                 },
                 children: {
                   for (var i = 0; i < tabLabels.length; i++)
                     i: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 5,
-                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
                       child: AnimatedDefaultTextStyle(
                         duration: MediaQuery.disableAnimationsOf(context)
-                            ? Duration.zero
-                            : const Duration(milliseconds: 150),
+                            ? Duration.zero : const Duration(milliseconds: 150),
                         curve: Curves.easeOutCubic,
-                        style: t.sans(
-                          fontSize: AppMetrics.fontBody,
-                          fontWeight: FontWeight.w600,
-                          color: subTab == i ? t.textPrimary : t.textSecondary,
-                        ),
+                        style: t.sans(fontSize: 12, fontWeight: FontWeight.w600,
+                            color: subTab == i ? t.textPrimary : t.textSecondary),
                         child: Text(tabLabels[i], maxLines: 1),
                       ),
                     ),
@@ -141,14 +160,15 @@ class SkillsScreen extends ConsumerWidget {
 
         final children = <Widget>[
           headerWidget,
-          const SizedBox(height: AppMetrics.spaceLg),
+          const SizedBox(height: 14),
           segmentedTabsWidget,
-          const SizedBox(height: AppMetrics.spaceLg),
+          const SizedBox(height: 14),
           if (hasErrorBanner) ...<Widget>[
             ErrorBanner(
-              title:
-                  snapshot.errorTitle ??
-                  (skillsState.errorMessage != null ? '规则保存或同步失败' : '同步操作失败'),
+              title: snapshot.errorTitle ??
+                  (skillsState.errorMessage != null
+                      ? '规则保存或同步失败'
+                      : '同步操作失败'),
               message: skillsState.errorMessage ?? snapshot.errorMessage!,
               commandSnippet: snapshot.errorCommand,
               retryLabel: snapshot.lockBusy ? '重试同步' : null,
@@ -176,7 +196,7 @@ class SkillsScreen extends ConsumerWidget {
                 ref.read(workspaceControllerProvider.notifier).dismissError();
               },
             ),
-            const SizedBox(height: AppMetrics.spaceMd),
+            const SizedBox(height: 12),
           ],
           if (useOuterScroll) tabContent else Expanded(child: tabContent),
         ];

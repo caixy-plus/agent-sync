@@ -2,7 +2,6 @@ import 'package:agent_sync_core/agent_sync_core.dart';
 import 'package:flutter/material.dart';
 
 import '../../../app/theme/app_theme.dart';
-import '../../../shared/widgets/app_card.dart';
 
 /// Quick launcher bar (`Qmyyb`) for `AGY`, `Claude Code`, `OpenCode`, `Codex`
 /// launching in `cwd = activeProfile.path`.
@@ -33,8 +32,14 @@ class CliQuickLauncherBar extends StatelessWidget {
       for (final s in cliStatuses) s.agent: s,
     };
 
-    return AppCard(
+    return Container(
+      width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: t.bgSurface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: t.borderSubtle),
+      ),
       child: LayoutBuilder(
         builder: (BuildContext ctx, BoxConstraints constraints) {
           final titleRow = Row(
@@ -48,7 +53,7 @@ class CliQuickLauncherBar extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: t.sans(
-                    fontSize: AppMetrics.fontBody,
+                    fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: t.textPrimary,
                   ),
@@ -77,12 +82,27 @@ class CliQuickLauncherBar extends StatelessWidget {
             ],
           );
 
-          return Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 12,
-            runSpacing: 8,
-            children: [titleRow, pills],
+          if (constraints.maxWidth >= 600) {
+            return Row(
+              children: <Widget>[
+                Expanded(child: titleRow),
+                const SizedBox(width: 12),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: constraints.maxWidth * 0.72,
+                  ),
+                  child: pills,
+                ),
+              ],
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              titleRow,
+              const SizedBox(height: 8),
+              pills,
+            ],
           );
         },
       ),
@@ -132,13 +152,13 @@ class _CliPillButtonState extends State<_CliPillButton> {
         onExit: (_) => setState(() => _hovered = false),
         child: InkWell(
           onTap: widget.onTap,
-          borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
+          borderRadius: BorderRadius.circular(7),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 110),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             decoration: BoxDecoration(
               color: _hovered ? t.bgMuted : t.bgCanvas,
-              borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
+              borderRadius: BorderRadius.circular(7),
               border: Border.all(color: t.borderSubtle),
             ),
             child: Row(
@@ -156,7 +176,7 @@ class _CliPillButtonState extends State<_CliPillButton> {
                 Text(
                   label,
                   style: t.sans(
-                    fontSize: AppMetrics.fontCaption,
+                    fontSize: 11,
                     fontWeight: FontWeight.w500,
                     color: available ? t.textPrimary : t.textSecondary,
                   ),

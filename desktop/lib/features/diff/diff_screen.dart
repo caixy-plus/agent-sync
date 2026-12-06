@@ -12,9 +12,7 @@ import '../../../app/providers/skill_change_providers.dart';
 import '../../../app/providers/workspace_providers.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../shared/widgets/app_button.dart';
-import '../../../shared/widgets/app_snack_bar.dart';
 import '../../../shared/widgets/error_banner.dart';
-import '../../../shared/widgets/page_header.dart';
 import 'diff_controller.dart';
 import 'widgets/handoff_card.dart';
 import 'widgets/skill_changes_card.dart';
@@ -71,40 +69,31 @@ class _DiffScreenState extends ConsumerState<DiffScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          PageHeader(
-            title: '技能探测与跨智能体 Diff 检查',
-            subtitle: '仅做只读差异检查，不做自动合并；支持生成精简提示词一键转交智能体处理',
-            actions: <Widget>[
-              AppButton.secondary(
-                label: '重新扫描',
-                icon: Icons.manage_search,
-                isLoading: diffState.isRescanning || snapshot.isRefreshing,
-                onPressed: () => unawaited(ctrl.rescan()),
-              ),
-              AppButton(
-                label: '复制提示词',
-                icon: Icons.copy,
-                tone: overview != null && overview.hasDiffs
-                    ? AppButtonTone.primary
-                    : AppButtonTone.secondary,
-                onPressed: () {
-                  Clipboard.setData(ClipboardData(text: effectivePrompt));
-                  showAppSnackBar(context, '已复制转交提示词到剪贴板');
-                },
-              ),
-            ],
+          _DiffHeader(
+            isRescanning: diffState.isRescanning || snapshot.isRefreshing,
+            hasIssues: overview != null && overview.hasDiffs,
+            onRescan: () => unawaited(ctrl.rescan()),
+            onCopyPrompt: () {
+              Clipboard.setData(ClipboardData(text: effectivePrompt));
+              ScaffoldMessenger.maybeOf(context)
+                ?..clearSnackBars()
+                ..showSnackBar(
+                  const SnackBar(
+                    content: Text('已复制转交提示词到剪贴板'),
+                    duration: Duration(seconds: 2),
+                  ),
+                );
+            },
           ),
-          const SizedBox(height: AppMetrics.spaceLg),
+          const SizedBox(height: 14),
           if (inbox.changes.isNotEmpty) ...<Widget>[
             SkillChangesCard(
               inbox: inbox,
               homeDir: env.homeDir,
               onOpen: (path) => unawaited(ctrl.openUnmanagedSkillDir(path)),
-              onHandled: ref
-                  .read(skillChangeInboxProvider.notifier)
-                  .markHandled,
+              onHandled: ref.read(skillChangeInboxProvider.notifier).markHandled,
             ),
-            const SizedBox(height: AppMetrics.spaceMd),
+            const SizedBox(height: 12),
           ],
           if (diffState.lastError != null) ...<Widget>[
             ErrorBanner(
@@ -113,7 +102,7 @@ class _DiffScreenState extends ConsumerState<DiffScreen> {
               isWarning: true,
               onDismiss: ctrl.clearError,
             ),
-            const SizedBox(height: AppMetrics.spaceMd),
+            const SizedBox(height: 12),
           ],
           if (agentErrors.isNotEmpty) ...<Widget>[
             ErrorBanner(
@@ -126,19 +115,15 @@ class _DiffScreenState extends ConsumerState<DiffScreen> {
                   .join('\n'),
               onRetry: () => unawaited(ctrl.rescan()),
             ),
-            const SizedBox(height: AppMetrics.spaceMd),
+            const SizedBox(height: 12),
           ],
           Align(
             alignment: Alignment.centerLeft,
-            child: AppButton.secondary(
-              label: diffState.localInventory == null
-                  ? '查看本机技能与规则'
-                  : '仅看同步范围',
-              icon: diffState.localInventory == null
-                  ? Icons.inventory_2_outlined
-                  : Icons.filter_alt_outlined,
-              compact: true,
+            child: TextButton(
               onPressed: ctrl.toggleLocalInventory,
+              child: Text(
+                diffState.localInventory == null ? '查看本机技能与规则' : '仅看同步范围',
+              ),
             ),
           ),
           if (unmanagedSkills.isNotEmpty || diffState.localInventory != null)
@@ -149,7 +134,7 @@ class _DiffScreenState extends ConsumerState<DiffScreen> {
               onOpenDirectory: (String path) =>
                   unawaited(ctrl.openUnmanagedSkillDir(path)),
             ),
-          const SizedBox(height: AppMetrics.spaceMd),
+          const SizedBox(height: 12),
           UnifiedDiffPanel(
             allDrifts: allDrifts,
             filteredDrifts: filteredDrifts,
@@ -161,7 +146,7 @@ class _DiffScreenState extends ConsumerState<DiffScreen> {
             onSelectDrift: ctrl.selectDrift,
             onSearchChanged: ctrl.setSearchQuery,
           ),
-          const SizedBox(height: AppMetrics.spaceMd),
+          const SizedBox(height: 12),
           AiHandoffCard(
             selectedFocus: diffState.selectedFocus,
             customNote: diffState.customNote,
@@ -186,10 +171,7 @@ class _DiffScreenState extends ConsumerState<DiffScreen> {
               overview == null
                   ? '尚未完成扫描'
                   : '只读扫描时间：${_formatTime(overview.scannedAt)} · 绝不自动修改或归并',
-              style: t.tabularMono(
-                fontSize: AppMetrics.fontCaption,
-                color: t.textMuted,
-              ),
+              style: t.tabularMono(fontSize: 10.5, color: t.textMuted),
             ),
           ),
         ],
@@ -203,5 +185,86 @@ class _DiffScreenState extends ConsumerState<DiffScreen> {
     final mm = local.minute.toString().padLeft(2, '0');
     final ss = local.second.toString().padLeft(2, '0');
     return '$hh:$mm:$ss';
+  }
+}
+
+class _DiffHeader extends StatelessWidget {
+  const _DiffHeader({
+    required this.isRescanning,
+    required this.hasIssues,
+    required this.onRescan,
+    required this.onCopyPrompt,
+  });
+
+  final bool isRescanning;
+  final bool hasIssues;
+  final VoidCallback onRescan;
+  final VoidCallback onCopyPrompt;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final titleCol = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(
+          '技能探测与跨智能体 Diff 检查',
+          style: t.sans(
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            color: t.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          '仅做只读差异检查，不做自动合并；支持生成精简提示词一键转交智能体处理',
+          style: t.sans(fontSize: 12, color: t.textSecondary),
+        ),
+      ],
+    );
+
+    final actions = Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: <Widget>[
+        AppButton.secondary(
+          label: '重新扫描',
+          icon: Icons.manage_search,
+          isLoading: isRescanning,
+          onPressed: onRescan,
+        ),
+        if (hasIssues)
+          AppButton.primary(
+            label: '复制提示词',
+            icon: Icons.copy,
+            onPressed: onCopyPrompt,
+          )
+        else
+          AppButton.secondary(
+            label: '复制提示词',
+            icon: Icons.copy,
+            onPressed: onCopyPrompt,
+          ),
+      ],
+    );
+
+    return LayoutBuilder(
+      builder: (BuildContext ctx, BoxConstraints constraints) {
+        if (constraints.maxWidth >= 560) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Expanded(child: titleCol),
+              const SizedBox(width: 12),
+              actions,
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[titleCol, const SizedBox(height: 10), actions],
+        );
+      },
+    );
   }
 }
