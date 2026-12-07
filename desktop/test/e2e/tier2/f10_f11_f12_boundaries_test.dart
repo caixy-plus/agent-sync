@@ -249,7 +249,7 @@ void main() {
   });
 
   group('Tier 2 — F11: Cross-Agent Config Diff Boundaries', () {
-    test('E2E-T2-F11-01: zero-drift baseline has all 5 agents healthy and empty DiffOverview', () async {
+    test('E2E-T2-F11-01: zero-drift baseline has all 6 agents healthy and empty DiffOverview', () async {
       final sandbox = await IsolatedSandbox.create(prefix: 'e2e_t2_f11_01_');
       addTearDown(sandbox.verifyHostUntouchedAndDispose);
 

@@ -21,10 +21,11 @@
   exclusions and keep existing activation settings, including disabled AGY
   plugins. A skill installed in an agent's own folder stays there until the
   user explicitly adopts it.
-- MiniMax Code (MCode) is a skills-and-custom-agents target only. Do not sync
-  global instructions or modular rules to it, and never modify or delete an
-  existing MCode `agents/<name>/` directory: its frontmatter is owned by MCode's
-  own agent tools.
+- MiniMax Code (MCode) reads shared global instructions from `AGENTS.md` in
+  its data directory. Preserve standalone instructions and report content
+  drift. Sync shared skills and create custom agents that are missing.
+  MCode's modular rule handling is outside Agent Sync's rules phase.
+  See [the sync tests](tests/test-cross-platform.sh).
 - Surface actionable problems with assets managed by Agent Sync. Name the
   affected item, explain the confirmed cause where available, and give a
   specific next action. Preserve the distinction between configuration

@@ -11,7 +11,7 @@ macOS、Windows 和 Linux 桌面端提供同步面板、配置切换和备份。
 - **工具引擎（`agent-sync`）**：安装在 `~/.local/share/agent-sync`，只包含 CLI、同步脚本、校验器与可选模板；升级引擎零冲突。
 - **个人数据（`~/.agent-config/`）**：完全属于用户自己的纯配置目录（`global/`、`rules/`、`skills/`、`agents/`），绝不绑定任何第三方远端仓库；可按需绑定到**你自己的**私有 Git 仓库备份。
 
-## 五端映射总览
+## 六端映射总览
 
 | Agent | 全局指令 | 模块化规则 | 全局 Skills | 自定义子代理 |
 |---|---|---|---|---|---|
@@ -20,9 +20,11 @@ macOS、Windows 和 Linux 桌面端提供同步面板、配置切换和备份。
 | **Codex** | `~/.codex/AGENTS.md`（合并渲染） | 内联 / 索引 | 原生读取 `~/.agents/skills/`（`## codex` 写入 `config.toml`） | — |
 | **Cursor** | `~/.cursor/AGENTS.md` | `~/.cursor/rules/*.mdc` | 原生读取 `~/.agents/skills/` | — |
 | **OpenCode** | `~/.config/opencode/AGENTS.md`（合并渲染） | 内联 / 索引 | 原生读取 `~/.agents/skills/` | — |
-| **MiniMax Code (MCode)** | —（无可验证的用户级全局指令文件） | —（无模块化规则目录） | `~/.minimax/skills/<name>` | `~/.minimax/agents/<name>/agent.md`（仅创建） |
+| **MiniMax Code (MCode)** | `~/.minimax/AGENTS.md` | — | `~/.minimax/skills/<name>` | `~/.minimax/agents/<name>/agent.md`（仅创建） |
 
-> **MiniMax Code (MCode) 仅同步 Skills 与自定义 Agent。** 全局指令与模块化规则**不会**同步到 MCode：它没有模块化规则目录，且无法验证其用户级全局指令文件，因此 agent-sync 只会写入 MCode 数据目录下的 `skills/` 与 `agents/`。MCode 的自定义 Agent 为**仅创建**语义——已存在的 `agents/<name>/` 目录（含其中的 `x-mavis` 元数据）绝不会被修改、替换或删除。
+> **MiniMax Code (MCode)** 从数据目录下的 `AGENTS.md` 读取全局指令。
+> Agent Sync 会链接共享指令。若已有独立文件，会原位保留，并由 `doctor`
+> 报告内容差异。已有自定义 Agent 目录及其元数据仍由 MCode 管理。
 
 详见 [docs/architecture.md](docs/architecture.md) 与 [校验器文档](docs/validation.md)。
 

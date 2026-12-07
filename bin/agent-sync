@@ -42,7 +42,7 @@ Commands:
       Optionally sync, check, commit, and push ~/.agent-config/ to your own git origin.
 
   doctor [--agents-dir <dir>] [--home <dir>]
-      Verify agent links, MiniMax Code skills/agents, exclusions and run budget/schema/link checks.
+      Verify global instructions, skill links, MiniMax Code agents, and run budget/schema/link checks.
 
   check | check-skills | check-links | audit-skips | classify ...
       Run instruction budget, schema, link, or skip-marker validators.

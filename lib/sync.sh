@@ -3,8 +3,7 @@
 # and silent OS file watcher (macOS launchd WatchPaths / Linux systemd .path).
 # Pure Bash 3.2+ & POSIX awk/shasum — zero Python, jq, or Node.js dependencies.
 # Covers: Antigravity (AGY), Claude Code, Codex, Cursor, OpenCode, and
-# MiniMax Code (MCode — shared skills and custom agents only; global
-# instructions and modular rules are deliberately not synced).
+# MiniMax Code (MCode — global instructions, shared skills and custom agents).
 # across macOS, Linux, WSL2, and Windows (Git Bash / PowerShell .ps1 wrapper).
 set -euo pipefail
 
@@ -12,6 +11,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TOOL_DIR="${AGENT_SYNC_TOOL_DIR:-$(cd -P "$SCRIPT_DIR/.." && pwd)}"
 # shellcheck source=platform.sh
 . "$SCRIPT_DIR/platform.sh"
+# shellcheck source=mcode-instructions.sh
+. "$SCRIPT_DIR/mcode-instructions.sh"
 
 MODE="sync"
 WATCH_ACTION="install"
@@ -133,26 +134,8 @@ SRC_RULES="$AGENTS_DIR/rules"
 SRC_SKILLS="$AGENTS_DIR/skills"
 SRC_SUBAGENTS="$AGENTS_DIR/agents"
 
-# MiniMax Code (MCode) data directory. Default is <home>/.minimax; MINIMAX_DATA_DIR
-# overrides it and MAVIS_DATA_DIR is kept as a compatibility fallback (MINIMAX_DATA_DIR
-# wins when both are set). Only <data-dir>/skills and <data-dir>/agents/<name> are ever
-# touched: global instructions and modular rules are deliberately not synced to MCode.
-MCODE_DATA_DIR=""
-resolve_mcode_data_dir() {
-  local d=""
-  if [ -n "${MINIMAX_DATA_DIR:-}" ]; then
-    d="$MINIMAX_DATA_DIR"
-  elif [ -n "${MAVIS_DATA_DIR:-}" ]; then
-    d="$MAVIS_DATA_DIR"
-  else
-    d="$TARGET_HOME/.minimax"
-  fi
-  if [ -d "$d" ]; then
-    d="$(cd -P "$d" 2>/dev/null && pwd || printf '%s' "$d")"
-  fi
-  printf '%s' "$d"
-}
-MCODE_DATA_DIR="$(resolve_mcode_data_dir)"
+MCODE_DATA_DIR="$(resolve_mcode_data_dir "$TARGET_HOME")"
+MCODE_INSTRUCTIONS="$MCODE_DATA_DIR/AGENTS.md"
 MCODE_SKILLS_DIR="$MCODE_DATA_DIR/skills"
 MCODE_AGENTS_DIR="$MCODE_DATA_DIR/agents"
 
@@ -606,6 +589,7 @@ run_sync_links() {
   safe_file_link "$SRC_AGENTS" "$TARGET_HOME/.codex/AGENTS.md" "$RUN_TS"
   safe_file_link "$SRC_AGENTS" "$TARGET_HOME/.cursor/AGENTS.md" "$RUN_TS"
   safe_file_link "$SRC_AGENTS" "$TARGET_HOME/.config/opencode/AGENTS.md" "$RUN_TS"
+  sync_mcode_instructions "$SRC_AGENTS" "$MCODE_DATA_DIR" "$RUN_TS"
 
   PUBLIC_EXCLUDED_LIST=""
   CLAUDE_EXCLUDED_LIST=""
@@ -670,7 +654,8 @@ print_links_summary() {
     "$TARGET_HOME/.claude/CLAUDE.md" \
     "$TARGET_HOME/.codex/AGENTS.md" \
     "$TARGET_HOME/.cursor/AGENTS.md" \
-    "$TARGET_HOME/.config/opencode/AGENTS.md"; do
+    "$TARGET_HOME/.config/opencode/AGENTS.md" \
+    "$MCODE_INSTRUCTIONS"; do
     printf "  %s -> %s\n" "$p" "$(describe_file_link "$p" "$SRC_AGENTS" "$consolidated" "$SRC_CLAUDE_MD")"
   done
 
@@ -712,13 +697,7 @@ print_links_summary() {
 # ==============================================================================
 
 sha256_file_12() {
-  if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum "$1" | awk '{print substr($1, 1, 12)}'
-  elif command -v shasum >/dev/null 2>&1; then
-    shasum -a 256 "$1" | awk '{print substr($1, 1, 12)}'
-  else
-    openssl dgst -sha256 "$1" | awk '{print substr($NF, 1, 12)}'
-  fi
+  sha256_file "$1" | cut -c1-12
 }
 
 yaml_quote() {
@@ -958,12 +937,7 @@ render_target_to_file() {
       esac
       ;;
     mcode)
-      # MiniMax Code (MCode) has no modular-rules directory and no verified
-      # user-level global instruction file, so global instructions and modular
-      # rules are deliberately NOT synced to it. Handle MCode explicitly with a
-      # log line instead of falling through to the unknown-agent branch, and
-      # render nothing so no rules file can be written into the MCode data dir.
-      log_info "MCode: global instructions and modular rules are not synced (no MCode rules target)"
+      log_info "MCode: skipped modular rules (no rules target)"
       return 1
       ;;
     *) return 1 ;;
@@ -1292,7 +1266,7 @@ run_sync_rules() {
 
   log_summary "OK — modular rules synced:"
   log_summary "  canonical (~/.agent-config/rules): ${canonical_count} rules"
-  log_summary "  MiniMax Code (MCode):              skipped — no global instructions or modular rules target"
+  log_summary "  MiniMax Code (MCode):              skipped — no modular rules target"
   log_summary "  AGY (~/.gemini/config/rules):       ${agy_count} files"
   log_summary "  Claude Code (~/.claude/rules):      ${claude_count} files"
   log_summary "  Cursor (~/.cursor/rules):           ${cursor_count} files"
@@ -1621,11 +1595,12 @@ run_watch_macos() {
         "$TARGET_HOME/.cursor/rules" "$TARGET_HOME/.config/opencode/plugins"
       init_tmp_work
       local tmp_plist="$TMP_WORK/${WATCH_LABEL}.plist"
-      local esc_home esc_script esc_log esc_adir wp
+      local esc_home esc_script esc_log esc_adir esc_mcode wp
       esc_home="$(xml_escape "$TARGET_HOME")"
       esc_script="$(xml_escape "$self_script")"
       esc_adir="$(xml_escape "$AGENTS_DIR")"
       esc_log="$(xml_escape "$AGENTS_DIR/.generated/sync-launchd.log")"
+      esc_mcode="$(xml_escape "$MCODE_DATA_DIR")"
       {
         cat <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -1650,6 +1625,8 @@ run_watch_macos() {
     <string>${esc_home}</string>
     <key>AGENTS_DIR</key>
     <string>${esc_adir}</string>
+    <key>MINIMAX_DATA_DIR</key>
+    <string>${esc_mcode}</string>
     <key>PATH</key>
     <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
   </dict>
@@ -1747,6 +1724,11 @@ run_watch_linux() {
   local self_script="$TOOL_DIR/lib/sync.sh"
   case "$WATCH_ACTION" in
     install)
+      local esc_mcode="$MCODE_DATA_DIR"
+      case "$esc_mcode" in
+        *$'\n'*|*$'\r'*) printf 'ERROR: unsupported control characters in MiniMax Code data directory\n' >&2; return 1 ;;
+      esac
+      esc_mcode="$(printf '%s' "$esc_mcode" | sed 's/[\\"]/\\&/g; s/%/%%/g')"
       mkdir -p "$unit_dir" "$AGENTS_DIR/.generated"
       cat > "$unit_dir/agent-sync.service" <<EOF
 [Unit]
@@ -1754,6 +1736,7 @@ Description=Silent cross-agent sync for agent-sync
 
 [Service]
 Type=oneshot
+Environment="MINIMAX_DATA_DIR=${esc_mcode}"
 ExecStart=/bin/bash "${self_script}" --triggered --agents-dir "${AGENTS_DIR}" --home "${TARGET_HOME}"
 EOF
       {

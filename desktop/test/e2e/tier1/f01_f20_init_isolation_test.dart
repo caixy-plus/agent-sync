@@ -66,10 +66,10 @@ void main() {
       final doctorRes = await sandbox.runCli(<String>['doctor']);
       expect(doctorRes.exitCode, 0, reason: _stdoutText(doctorRes));
       expect(_stdoutText(doctorRes), contains('Summary: 0 failure(s)'));
-      assertFiveAgentTargetsExist(sandbox.homeDir);
+      assertAgentTargetsExist(sandbox.homeDir);
     });
 
-    test('E2E-T1-F01-02 standard init + sync + doctor populates 14 skills, 3 rules, 3 subagents, and 5-agent links', () async {
+    test('E2E-T1-F01-02 standard init + sync + doctor populates 14 skills, 3 rules, 3 subagents, and 6-agent links', () async {
       final sandbox = await IsolatedSandbox.create();
       addTearDown(sandbox.verifyHostUntouchedAndDispose);
 
@@ -119,7 +119,7 @@ void main() {
       final doctorRes = await sandbox.runCli(<String>['doctor']);
       expect(doctorRes.exitCode, 0, reason: _stdoutText(doctorRes));
       expect(_stdoutText(doctorRes), contains('Summary: 0 failure(s)'));
-      assertFiveAgentTargetsExist(sandbox.homeDir);
+      assertAgentTargetsExist(sandbox.homeDir);
 
       for (final skill in kStandardSkills) {
         expect(
@@ -189,7 +189,7 @@ void main() {
 
       expect(File(p.join(customDir, 'global', 'instructions.md')).existsSync(), isTrue);
       expect(Directory(sandbox.agentsDir).existsSync(), isFalse);
-      assertFiveAgentTargetsExist(sandbox.homeDir);
+      assertAgentTargetsExist(sandbox.homeDir);
     });
 
     testWidgets('E2E-T1-F01-05 AgentSyncApp pumps OnboardingScreen under missing AGENTS_DIR and completes init into OverviewScreen', (
@@ -229,7 +229,7 @@ void main() {
       expect(find.byType(AppShell), findsOneWidget);
       expect(find.byType(OverviewScreen), findsOneWidget);
       expect(find.text('多智能体配置总览'), findsOneWidget);
-      assertFiveAgentTargetsExist(sandbox.homeDir);
+      assertAgentTargetsExist(sandbox.homeDir);
     });
   });
 

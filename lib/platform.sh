@@ -16,6 +16,33 @@ timestamp() {
   date +%Y%m%d%H%M%S
 }
 
+# MiniMax Code reads user data from the newer override, the legacy override,
+# or the default location under the selected home.
+resolve_mcode_data_dir() {
+  local primary="${MINIMAX_DATA_DIR:-}" legacy="${MAVIS_DATA_DIR:-}" d
+  primary="${primary#"${primary%%[![:space:]]*}"}"
+  primary="${primary%"${primary##*[![:space:]]}"}"
+  legacy="${legacy#"${legacy%%[![:space:]]*}"}"
+  legacy="${legacy%"${legacy##*[![:space:]]}"}"
+  d="${primary:-${legacy:-$1/.minimax}}"
+  if [ -d "$d" ]; then
+    d="$(cd -P "$d" 2>/dev/null && pwd || printf '%s' "$d")"
+  else
+    case "$d" in /*|[A-Za-z]:*) ;; *) d="$(pwd -P)/$d" ;; esac
+  fi
+  printf '%s' "$d"
+}
+
+sha256_file() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum < "$1" | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 < "$1" | awk '{print $1}'
+  else
+    openssl dgst -sha256 < "$1" | awk '{print $NF}'
+  fi
+}
+
 _WIN_SYMLINKS_SUPPORTED=""
 
 can_try_symlink() {

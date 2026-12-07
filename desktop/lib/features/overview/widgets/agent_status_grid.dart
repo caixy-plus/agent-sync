@@ -153,7 +153,7 @@ class _AgentCardState extends State<_AgentCard> {
       AgentKind.codex || AgentKind.opencode =>
         s.rulesConsolidated ? '已合并规则' : '直接链接',
       AgentKind.cursor => '${s.rulesCount} .mdc 规则',
-      AgentKind.mcode => '${s.subagentsCount} Agents · 不含指令与规则',
+      AgentKind.mcode => 'AGENTS.md · ${s.subagentsCount} Agents',
     };
 
     return MouseRegion(

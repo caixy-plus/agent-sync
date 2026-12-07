@@ -1,7 +1,7 @@
 # AGENTS.md — Shared Global Instructions
 
 Canonical, agent-agnostic instructions shared across coding agents on this
-machine (Antigravity/AGY, Claude Code, Codex, Cursor, OpenCode).
+machine (Antigravity/AGY, Claude Code, Codex, Cursor, OpenCode, MiniMax Code).
 Keep this file lean and generic — anything specific to a single agent belongs
 in that agent's own overlay (e.g. `~/.agent-config/global/claude/instructions.md`
 or `~/.agent-config/skills/skills-exclude.md`).

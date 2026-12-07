@@ -77,8 +77,13 @@ void main() {
       final mcode = statuses.firstWhere((s) => s.agent == AgentKind.mcode);
       expect(mcode.displayName, 'MiniMax Code');
       expect(mcode.configRoot, p.join(env.homeDir, '.minimax'));
-      expect(mcode.instructionPath, isNull);
-      expect(mcode.instructionState, isNull);
+      expect(mcode.instructionPath, p.join(env.homeDir, '.minimax', 'AGENTS.md'));
+      expect(
+        mcode.instructionState,
+        Platform.isWindows
+            ? isIn([InstructionLinkState.linked, InstructionLinkState.copied])
+            : InstructionLinkState.linked,
+      );
       expect(mcode.rulesDir, isNull);
       expect(mcode.rulesCount, 0);
       expect(mcode.rulesConsolidated, isFalse);

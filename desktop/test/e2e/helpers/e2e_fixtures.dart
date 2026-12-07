@@ -107,8 +107,8 @@ Future<String> bindBareGitOrigin(
   return bareRemote;
 }
 
-/// Asserts all 5 agent global instruction targets exist.
-void assertFiveAgentTargetsExist(String homeDir) {
+/// Asserts all six agent global instruction targets exist.
+void assertAgentTargetsExist(String homeDir) {
   final instructionTargets = <String>[
     p.join(homeDir, '.gemini', 'config', 'AGENTS.md'),
     p.join(homeDir, '.gemini', 'GEMINI.md'),
@@ -116,6 +116,7 @@ void assertFiveAgentTargetsExist(String homeDir) {
     p.join(homeDir, '.codex', 'AGENTS.md'),
     p.join(homeDir, '.cursor', 'AGENTS.md'),
     p.join(homeDir, '.config', 'opencode', 'AGENTS.md'),
+    p.join(homeDir, '.minimax', 'AGENTS.md'),
   ];
   for (final target in instructionTargets) {
     expect(

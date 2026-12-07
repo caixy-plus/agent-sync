@@ -127,6 +127,16 @@ class ConfigDiffInspector {
         targetPath: p.join(home, '.cursor', 'AGENTS.md'),
         isConsolidated: false,
       );
+      _inspectSymlinkTarget(
+        diffs: diffs,
+        errorsOut: errorsOut,
+        id: 'mcode:instruction:primary',
+        agent: AgentKind.mcode,
+        canonicalPath: canonicalGlobalPath,
+        expectedContent: globalRaw,
+        targetPath: p.join(env.mcodeDataDir, 'AGENTS.md'),
+        isConsolidated: false,
+      );
     }
 
     // 2. Modular rules (canonical `rules/*.md` vs AGY, Claude, Cursor).

@@ -248,6 +248,39 @@ void main() {
       );
     });
 
+    test('reports missing and conflicting global instructions in a custom MCode data directory', () {
+      final source = File(p.join(agentsDir, 'global', 'instructions.md'))
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync('# Canonical instructions\n');
+      final custom = p.join(tempRoot.path, 'MCode profile');
+      final customEnv = EnvContext.fromEnvironment(
+        homeDirOverride: homeDir,
+        mcodeDataDirOverride: custom,
+      );
+      final target = File(p.join(custom, 'AGENTS.md'));
+
+      DiffFile? instructionDiff() {
+        final diffs = const DiffInspectionService().inspectSync(
+          env: customEnv,
+          agentsDir: agentsDir,
+        ).driftFiles;
+        return diffs.where((d) => d.agent == AgentKind.mcode &&
+            d.category == DiffCategory.instruction).firstOrNull;
+      }
+
+      final missing = instructionDiff();
+      expect(missing?.driftKind, DiffDriftKind.missingTarget);
+      expect(missing?.targetPath, target.path);
+      expect(missing?.canonicalPath, source.path);
+
+      target.parent.createSync(recursive: true);
+      target.writeAsStringSync('# Local instructions\n');
+      expect(instructionDiff(), isNotNull);
+      expect(target.readAsStringSync(), '# Local instructions\n');
+      target.writeAsStringSync(source.readAsStringSync());
+      expect(instructionDiff(), isNull);
+    });
+
     test('reports no drift when the MCode targets match the canonical set', () {
       writeCanonicalSkill('demo-skill');
       writeCanonicalAgent('demo');

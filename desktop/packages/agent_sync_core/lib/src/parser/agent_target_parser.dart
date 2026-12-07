@@ -287,9 +287,14 @@ class AgentTargetParser {
         );
 
       case AgentKind.mcode:
-        // MiniMax Code exposes shared skills and custom agents only: it has
-        // no user-level global instruction file and no modular rules dir.
         final configRoot = env.mcodeDataDir;
+        final instrPath = p.join(configRoot, 'AGENTS.md');
+        final instrRes = _inspectInstructionFile(
+          instrPath,
+          expectedSource: canonicalAgents,
+        );
+        if (instrRes.issue != null) issues.add(instrRes.issue!);
+
         final skillsDir = p.join(configRoot, 'skills');
         final skillsCount = _countValidSkillEntries(skillsDir, issues: issues);
         if (!Directory(skillsDir).existsSync()) {
@@ -304,8 +309,9 @@ class AgentTargetParser {
           agent: agent,
           displayName: agent.displayName,
           configRoot: configRoot,
-          instructionPath: null,
-          instructionState: null,
+          instructionPath: instrPath,
+          instructionState: instrRes.state,
+          instructionTarget: instrRes.targetPath,
           skillsDir: skillsDir,
           skillsCount: skillsCount,
           excludedSkillsCount: excludedCount,
@@ -313,9 +319,9 @@ class AgentTargetParser {
           rulesCount: 0,
           rulesConsolidated: false,
           subagentsCount: subagentsCount,
-          health: issues.isEmpty ? HealthSeverity.healthy : HealthSeverity.warning,
+          health: _computeHealth(primaryState: instrRes.state, issues: issues),
           summaryLine:
-              'Skills $skillsCount (excl $excludedCount) · Agents $subagentsCount',
+              'AGENTS.md · Skills $skillsCount (excl $excludedCount) · Agents $subagentsCount',
           issues: List<String>.unmodifiable(issues),
         );
 

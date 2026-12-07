@@ -62,7 +62,7 @@ HOME="$STD_HOME" bash "$CLI" init --template standard --home "$STD_HOME" >/dev/n
 grep -Fq '# custom user line' "$STD_HOME/.agent-config/global/instructions.md"
 pass "minimal & standard init (non-destructive, no default remote)"
 
-echo "=== [3/9] 5-Agent Sync, Exclusions, Subagents, MCode & Native Settings ==="
+echo "=== [3/9] 6-Agent Sync, Exclusions, Subagents & Native Settings ==="
 mkdir -p "$STD_HOME/.codex"
 printf 'model = "gpt-5"\n' > "$STD_HOME/.codex/config.toml"
 printf '\n## codex\n- `diagnosing-bugs` — test codex exclusion\n' >> "$STD_HOME/.agent-config/skills/skills-exclude.md"
@@ -116,7 +116,12 @@ grep -Fq 'model = "gpt-5"' "$STD_HOME/.codex/config.toml"
 [ -f "$STD_HOME/.gemini/config/plugins/agent-config-subagents/agents/diff-auditor.md" ]
 [ -f "$STD_HOME/.claude/agents/diff-auditor.md" ]
 
-# MiniMax Code (MCode): shared skills + custom agents only
+# MiniMax Code (MCode): global instructions, shared skills and custom agents
+cmp "$STD_HOME/.agent-config/global/instructions.md" "$MCODE_DIR/AGENTS.md"
+if [ "$IS_WINDOWS" != true ]; then
+  [ "$MCODE_DIR/AGENTS.md" -ef "$STD_HOME/.agent-config/global/instructions.md" ]
+  [ -L "$MCODE_DIR/AGENTS.md" ]
+fi
 [ -d "$MCODE_DIR/skills" ]
 [ -L "$MCODE_DIR/skills/code-review" ]
 [ ! -e "$MCODE_DIR/skills/diagnosing-bugs" ]
@@ -128,8 +133,7 @@ grep -Fq '  - web_fetch' "$MCODE_DIR/agents/docs-fact-checker/agent.md"
 # Pre-existing MCode agent is preserved untouched (create-only, x-mavis survives)
 grep -Fq 'displayName: My Auditor' "$MCODE_DIR/agents/diff-auditor/agent.md"
 grep -Fq 'user owned body' "$MCODE_DIR/agents/diff-auditor/agent.md"
-# No global instructions and no modular rules in the MCode data dir
-[ ! -e "$MCODE_DIR/AGENTS.md" ]
+# No modular rules in the MCode data dir
 [ ! -e "$MCODE_DIR/CLAUDE.md" ]
 [ ! -e "$MCODE_DIR/GEMINI.md" ]
 [ ! -e "$MCODE_DIR/rules" ]
@@ -147,7 +151,7 @@ cmp "$TMP_ROOT/mcode-agent-before.md" "$MCODE_DIR/agents/docs-fact-checker/agent
 [ ! -e "$STD_HOME/.codex/hooks.json" ]
 [ ! -e "$STD_HOME/.cursor/hooks.json" ]
 [ ! -d "$STD_HOME/.config/opencode/plugins" ]
-pass "5-agent sync, exclusions, subagents, MCode skills/agents, and native settings preservation"
+pass "6-agent sync, exclusions, subagents, and native settings preservation"
 
 echo "=== [4/9] Doctor & Validators ==="
 HOME="$STD_HOME" bash "$CLI" check "$STD_HOME/.agent-config" >/dev/null
@@ -161,6 +165,102 @@ HOME="$STD_HOME" bash "$CLI" check-links \
 HOME="$STD_HOME" bash "$CLI" doctor --home "$STD_HOME" >/dev/null
 HOME="$STD_HOME" bash "$CLI" doctor --home "$STD_HOME" > "$TMP_ROOT/doctor.out" 2>&1
 grep -Fq 'MiniMax Code' "$TMP_ROOT/doctor.out"
+
+# An explicit MCode data directory takes precedence; its existing local
+# instructions stay in use until the user moves them aside.
+MCODE_CUSTOM="$TMP_ROOT/custom MCode"
+MCODE_FALLBACK="$TMP_ROOT/legacy MCode"
+mkdir -p "$MCODE_CUSTOM"
+MCODE_CUSTOM="$(cd -P "$MCODE_CUSTOM" && pwd)"
+printf '# Existing local instructions\n' > "$MCODE_CUSTOM/AGENTS.md"
+HOME="$STD_HOME" MINIMAX_DATA_DIR="$MCODE_CUSTOM" MAVIS_DATA_DIR="$MCODE_FALLBACK" \
+  bash "$CLI" sync --only links > "$TMP_ROOT/mcode-sync.out" 2>&1
+grep -Fxq '# Existing local instructions' "$MCODE_CUSTOM/AGENTS.md"
+[ ! -L "$MCODE_CUSTOM/AGENTS.md" ]
+grep -Fq "$MCODE_CUSTOM/AGENTS.md" "$TMP_ROOT/mcode-sync.out"
+HOME="$STD_HOME" MINIMAX_DATA_DIR="$MCODE_CUSTOM" MAVIS_DATA_DIR="$MCODE_FALLBACK" \
+  bash "$CLI" doctor > "$TMP_ROOT/mcode-doctor.out"
+grep -F '[WARN]' "$TMP_ROOT/mcode-doctor.out" | grep -Fq "$MCODE_CUSTOM/AGENTS.md"
+[ ! -e "$MCODE_FALLBACK/AGENTS.md" ]
+HOME="$STD_HOME" MINIMAX_DATA_DIR=' ' MAVIS_DATA_DIR=" $MCODE_CUSTOM " \
+  bash "$CLI" doctor > "$TMP_ROOT/mcode-doctor.out"
+grep -Fq "$MCODE_CUSTOM/AGENTS.md" "$TMP_ROOT/mcode-doctor.out"
+mv "$MCODE_CUSTOM/AGENTS.md" "$MCODE_CUSTOM/AGENTS.md.local"
+HOME="$STD_HOME" MINIMAX_DATA_DIR="$MCODE_CUSTOM" MAVIS_DATA_DIR="$MCODE_FALLBACK" \
+  bash "$CLI" sync --only links >/dev/null
+cmp "$STD_HOME/.agent-config/global/instructions.md" "$MCODE_CUSTOM/AGENTS.md"
+if [ "$IS_WINDOWS" != true ]; then
+  printf '# Unrelated target\n' > "$MCODE_CUSTOM/unrelated.md"
+  ln -sfn "$MCODE_CUSTOM/unrelated.md" "$MCODE_CUSTOM/AGENTS.md"
+  if HOME="$STD_HOME" MINIMAX_DATA_DIR="$MCODE_CUSTOM" bash "$CLI" doctor > "$TMP_ROOT/mcode-doctor.out"; then
+    echo "FAIL: doctor accepted a MiniMax Code instruction link to the wrong source" >&2
+    exit 1
+  fi
+  grep -F '[FAIL]' "$TMP_ROOT/mcode-doctor.out" | grep -Fq "$MCODE_CUSTOM/AGENTS.md"
+fi
+
+# Exercise the Windows hardlink fallback even on hosts with native symlinks.
+WIN_TOOLS="$TMP_ROOT/simulated Windows tools"
+mkdir -p "$WIN_TOOLS"
+if [ "$IS_WINDOWS" != true ]; then
+  printf '%s\n' '#!/bin/bash' 'printf "MINGW64_NT-test\n"' > "$WIN_TOOLS/uname"
+  chmod +x "$WIN_TOOLS/uname"
+fi
+fallback_mcode="$TMP_ROOT/Windows MCode"
+fallback_sync() {
+  PATH="$WIN_TOOLS:$PATH" AGENTS_FORCE_NO_SYMLINK=1 HOME="$STD_HOME" \
+    MINIMAX_DATA_DIR="$fallback_mcode" bash "$CLI" sync --only links --agents-dir "$1"
+}
+fallback_profile="$TMP_ROOT/fallback profile"
+HOME="$STD_HOME" bash "$CLI" init --template minimal --agents-dir "$fallback_profile" >/dev/null
+fallback_source="$fallback_profile/global/instructions.md"
+fallback_sync "$fallback_profile" >/dev/null
+cmp "$fallback_source" "$fallback_mcode/AGENTS.md"
+printf '# Updated canonical instructions\n' > "$fallback_source.new"
+mv "$fallback_source.new" "$fallback_source"
+if PATH="$WIN_TOOLS:$PATH" HOME="$STD_HOME" MINIMAX_DATA_DIR="$fallback_mcode" \
+  bash "$CLI" doctor --agents-dir "$fallback_profile" > "$TMP_ROOT/mcode-fallback-doctor.out"; then
+  echo "FAIL: doctor accepted a stale MiniMax Code instructions fallback" >&2
+  exit 1
+fi
+grep -Fq 'MiniMax Code instruction copy is stale' "$TMP_ROOT/mcode-fallback-doctor.out"
+fallback_sync "$fallback_profile" >/dev/null
+cmp "$fallback_source" "$fallback_mcode/AGENTS.md"
+cp "$fallback_mcode/AGENTS.md" "$fallback_mcode/AGENTS.md.new"
+mv "$fallback_mcode/AGENTS.md.new" "$fallback_mcode/AGENTS.md"
+fallback_sync "$STD_HOME/.agent-config" >"$TMP_ROOT/mcode-fallback.out" 2>&1
+cmp "$fallback_source" "$fallback_mcode/AGENTS.md"
+grep -Fq 'left untouched' "$TMP_ROOT/mcode-fallback.out"
+printf '# Saved by MiniMax Code\n' > "$fallback_mcode/AGENTS.md.new"
+mv "$fallback_mcode/AGENTS.md.new" "$fallback_mcode/AGENTS.md"
+fallback_sync "$STD_HOME/.agent-config" >"$TMP_ROOT/mcode-fallback.out" 2>&1
+grep -Fxq '# Saved by MiniMax Code' "$fallback_mcode/AGENTS.md"
+grep -Fq 'left untouched' "$TMP_ROOT/mcode-fallback.out"
+
+# Simulate the native editor saving after sync has inspected a missing target.
+race_mcode="$TMP_ROOT/Racing MCode"
+race_tools="$TMP_ROOT/race tools"
+mkdir -p "$race_mcode" "$race_tools"
+race_mcode="$(cd -P "$race_mcode" && pwd)"
+cat > "$race_tools/ln" <<'RACE_EOF'
+#!/bin/bash
+case "${!#}" in
+  "$MCODE_RACE_DIR"/AGENTS.md|"$MCODE_RACE_DIR"/.agent-sync-instructions.*/AGENTS.md)
+    if [ ! -e "$MCODE_RACE_DIR/AGENTS.md" ]; then
+      printf '# Concurrent native instructions\n' > "$MCODE_RACE_DIR/draft.md"
+      mv "$MCODE_RACE_DIR/draft.md" "$MCODE_RACE_DIR/AGENTS.md"
+    fi
+    ;;
+esac
+exec "$MCODE_REAL_LN" "$@"
+RACE_EOF
+chmod +x "$race_tools/ln"
+HOME="$STD_HOME" MINIMAX_DATA_DIR="$race_mcode" MCODE_RACE_DIR="$race_mcode" \
+  MCODE_REAL_LN="$(command -v ln)" PATH="$race_tools:$PATH" \
+  bash "$CLI" sync --only links > "$TMP_ROOT/mcode-race.out" 2>&1
+grep -Fxq '# Concurrent native instructions' "$race_mcode/AGENTS.md"
+[ ! -L "$race_mcode/AGENTS.md" ]
+grep -Fq 'changed during sync' "$TMP_ROOT/mcode-race.out"
 pass "check, check-skills, check-links, and doctor"
 
 echo "=== [5/9] Manual Command and Diff Audits ==="
@@ -221,16 +321,19 @@ pass "minimal backup checks (hints, dry-run, push, non-destructive divergence ab
 
 echo "=== [7/9] Watch Config Generation (--no-load, Decoupled Paths) ==="
 if [ "$IS_WINDOWS" != true ]; then
-  HOME="$STD_HOME" bash "$CLI" watch install --no-load --home "$STD_HOME" >/dev/null
+  HOME="$STD_HOME" MINIMAX_DATA_DIR="$MCODE_CUSTOM" \
+    bash "$CLI" watch install --no-load --home "$STD_HOME" >/dev/null
   if [ "$(uname -s)" = "Darwin" ]; then
     PLIST="$STD_HOME/Library/LaunchAgents/com.agent-sync.auto-sync.plist"
     [ -f "$PLIST" ]
     grep -Fq "$REPO_SRC/lib/sync.sh" "$PLIST"
+    [ "$(plutil -extract EnvironmentVariables.MINIMAX_DATA_DIR raw -o - "$PLIST")" = "$MCODE_CUSTOM" ]
     ! grep -Fq "$STD_HOME/.agent-config/hooks" "$PLIST"
     HOME="$STD_HOME" bash "$CLI" watch uninstall --no-load --home "$STD_HOME" >/dev/null
     [ ! -e "$PLIST" ]
   else
     SVC="$STD_HOME/.config/systemd/user/agent-sync.service"
+    grep -Fxq "Environment=\"MINIMAX_DATA_DIR=$MCODE_CUSTOM\"" "$SVC"
     PTH="$STD_HOME/.config/systemd/user/agent-sync.path"
     [ -f "$SVC" ] && [ -f "$PTH" ]
     grep -Fq "$REPO_SRC/lib/sync.sh" "$SVC"

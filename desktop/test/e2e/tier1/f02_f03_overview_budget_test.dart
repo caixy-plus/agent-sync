@@ -18,8 +18,8 @@ import '../helpers/e2e_fixtures.dart';
 import '../helpers/isolated_sandbox.dart';
 
 void main() {
-  group('Tier 1 Group B — F02: 5-Agent Sync Status Dashboard', () {
-    test('E2E-T1-F02-01: standard init + sync links all 5 agent instructions',
+  group('Tier 1 Group B — F02: 6-Agent Sync Status Dashboard', () {
+    test('E2E-T1-F02-01: standard init + sync links all 6 agent instructions',
         () async {
       final sandbox = await IsolatedSandbox.create(prefix: 'e2e_t1_f02_01_');
       addTearDown(sandbox.verifyHostUntouchedAndDispose);
@@ -61,6 +61,12 @@ void main() {
       );
       expect(byKind[AgentKind.codex]!.rulesConsolidated, isTrue);
       expect(byKind[AgentKind.cursor]!.instructionState, InstructionLinkState.linked);
+      expect(
+        byKind[AgentKind.mcode]!.instructionState,
+        Platform.isWindows
+            ? isIn([InstructionLinkState.linked, InstructionLinkState.copied])
+            : InstructionLinkState.linked,
+      );
       expect(
         byKind[AgentKind.opencode]!.instructionState,
         InstructionLinkState.consolidated,
@@ -118,7 +124,7 @@ void main() {
       expect(report.exitCode, 0);
       expect(report.failureCount, 0);
       expect(report.isHealthy, isTrue);
-      expect(report.okCount, 18);
+      expect(report.okCount, 19);
       expect(report.configDir, resolvedDirPath(sandbox.agentsDir));
       expect(report.homeDir, resolvedDirPath(sandbox.homeDir));
 

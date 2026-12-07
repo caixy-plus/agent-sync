@@ -1,13 +1,14 @@
 #!/bin/bash
 # Diagnostic command verifying user config, agent links, exclusions and schema checks.
-# Covers the 5 instruction targets (AGY, Claude Code, Codex, Cursor, OpenCode) plus
-# MiniMax Code (MCode), which receives shared skills and custom agents only.
+# Covers global instructions and the skills and agents supported by each target.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TOOL_DIR="${AGENT_SYNC_TOOL_DIR:-$(cd -P "$SCRIPT_DIR/.." && pwd)}"
 # shellcheck source=platform.sh
 . "$SCRIPT_DIR/platform.sh"
+# shellcheck source=mcode-instructions.sh
+. "$SCRIPT_DIR/mcode-instructions.sh"
 
 TARGET_HOME="$HOME"
 AGENTS_DIR=""
@@ -36,24 +37,8 @@ if [ -d "$AGENTS_DIR" ]; then
   AGENTS_DIR="$(cd -P "$AGENTS_DIR" && pwd)"
 fi
 
-# MiniMax Code (MCode) data directory: default <home>/.minimax, overridable via
-# MINIMAX_DATA_DIR with MAVIS_DATA_DIR kept as a compatibility fallback.
-MCODE_DATA_DIR=""
-resolve_mcode_data_dir() {
-  local d=""
-  if [ -n "${MINIMAX_DATA_DIR:-}" ]; then
-    d="$MINIMAX_DATA_DIR"
-  elif [ -n "${MAVIS_DATA_DIR:-}" ]; then
-    d="$MAVIS_DATA_DIR"
-  else
-    d="$TARGET_HOME/.minimax"
-  fi
-  if [ -d "$d" ]; then
-    d="$(cd -P "$d" 2>/dev/null && pwd || printf '%s' "$d")"
-  fi
-  printf '%s' "$d"
-}
-MCODE_DATA_DIR="$(resolve_mcode_data_dir)"
+MCODE_DATA_DIR="$(resolve_mcode_data_dir "$TARGET_HOME")"
+MCODE_INSTRUCTIONS="$MCODE_DATA_DIR/AGENTS.md"
 MCODE_SKILLS_DIR="$MCODE_DATA_DIR/skills"
 MCODE_AGENTS_DIR="$MCODE_DATA_DIR/agents"
 
@@ -91,7 +76,7 @@ else
   warn "missing $AGENTS_DIR/skills/"
 fi
 
-echo "2. Global instruction links (5 agents; MiniMax Code has no global instruction target)"
+echo "2. Global instructions (6 agents)"
 for p in \
   "$TARGET_HOME/.gemini/config/AGENTS.md" \
   "$TARGET_HOME/.gemini/GEMINI.md" \
@@ -106,6 +91,25 @@ for p in \
   fi
 done
 
+canonical_instructions="$AGENTS_DIR/global/instructions.md"
+if [ -L "$MCODE_INSTRUCTIONS" ]; then
+  if [ -f "$MCODE_INSTRUCTIONS" ] && [ "$MCODE_INSTRUCTIONS" -ef "$canonical_instructions" ]; then
+    ok "$MCODE_INSTRUCTIONS"
+  else
+    fail "MiniMax Code instruction link is broken or points outside the active profile: $MCODE_INSTRUCTIONS (run 'agent-sync sync')"
+  fi
+elif [ -f "$MCODE_INSTRUCTIONS" ] && cmp -s "$canonical_instructions" "$MCODE_INSTRUCTIONS"; then
+  ok "$MCODE_INSTRUCTIONS (matches canonical instructions)"
+elif [ "$IS_WINDOWS" = true ] && [ -f "$MCODE_INSTRUCTIONS" ] &&
+  deployed_snapshot="$(mcode_deployed_instruction_snapshot "$MCODE_DATA_DIR")" &&
+  [ "$deployed_snapshot" = "$(mcode_instruction_snapshot "$MCODE_INSTRUCTIONS")" ]; then
+  fail "MiniMax Code instruction copy is stale: $MCODE_INSTRUCTIONS (run 'agent-sync sync')"
+elif [ -e "$MCODE_INSTRUCTIONS" ]; then
+  warn "MiniMax Code local instructions left untouched: $MCODE_INSTRUCTIONS. Review or merge them, then move the local file aside before syncing."
+else
+  fail "missing MiniMax Code instructions: $MCODE_INSTRUCTIONS (run 'agent-sync sync')"
+fi
+
 echo "3. Skills"
 for d in "$TARGET_HOME/.agents/skills" "$TARGET_HOME/.claude/skills" "$TARGET_HOME/.gemini/config/skills"; do
   if [ -d "$d" ]; then
@@ -115,7 +119,7 @@ for d in "$TARGET_HOME/.agents/skills" "$TARGET_HOME/.claude/skills" "$TARGET_HO
   fi
 done
 
-echo "4. MiniMax Code (MCode): shared skills + custom agents (no instructions/rules)"
+echo "4. MiniMax Code (MCode): shared skills + custom agents"
 if [ ! -d "$MCODE_DATA_DIR" ]; then
   warn "MCode data dir not present (MiniMax Code not set up for this profile): $MCODE_DATA_DIR"
 else

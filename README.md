@@ -41,14 +41,12 @@ agent-sync (installed to ~/.local/share/agent-sync)
 | **Codex** | `~/.codex/AGENTS.md` (consolidated) | Inlined / indexed | Native `~/.agents/skills/` (`## codex` via `config.toml`) | — |
 | **Cursor** | `~/.cursor/AGENTS.md` | `~/.cursor/rules/*.mdc` | Native `~/.agents/skills/` | — |
 | **OpenCode** | `~/.config/opencode/AGENTS.md` (consolidated) | Inlined / indexed | Native `~/.agents/skills/` | — |
-| **MiniMax Code (MCode)** | — (no user-level global instruction file) | — (no modular rules directory) | `~/.minimax/skills/<name>` | `~/.minimax/agents/<name>/agent.md` (create-only) |
+| **MiniMax Code (MCode)** | `~/.minimax/AGENTS.md` | — | `~/.minimax/skills/<name>` | `~/.minimax/agents/<name>/agent.md` (create-only) |
 
-> **MiniMax Code (MCode) receives skills and custom agents only.** Global instructions
-> and modular rules are deliberately **not** synced to MCode: it has no modular-rules
-> directory, and no user-level global instruction file could be verified for it, so
-> agent-sync writes nothing into the MCode data directory beyond `skills/` and
-> `agents/`. MCode agents are **create-only** — an existing `agents/<name>/` directory
-> (including its `x-mavis` metadata) is never modified, replaced, or deleted.
+> **MiniMax Code (MCode)** reads global instructions from `AGENTS.md` in its
+> data directory. Agent Sync links the shared instructions, preserves an
+> existing standalone file, and reports differences in `doctor`. Existing
+> MCode custom agent directories and their metadata stay under MCode's control.
 
 See [docs/architecture.md](docs/architecture.md) and [validator documentation](docs/validation.md) for details.
 

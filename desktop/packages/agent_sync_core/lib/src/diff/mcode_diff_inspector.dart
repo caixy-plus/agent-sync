@@ -12,10 +12,9 @@ import '../parser/target_renderer.dart';
 import 'diff_target_probe.dart';
 import 'line_diff.dart';
 
-/// Read-only MiniMax Code (MCode) configuration drift inspector.
+/// Read-only MiniMax Code (MCode) skill and custom agent drift inspector.
 ///
-/// MCode is a skills-and-custom-agents target only (no global instructions or
-/// modular rules), and MCode owns the frontmatter of installed custom agents.
+/// MCode owns the frontmatter of installed custom agents.
 class McodeDiffInspector {
   const McodeDiffInspector({
     DiffTargetProbe probe = const DiffTargetProbe(),
