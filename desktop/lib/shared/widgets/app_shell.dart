@@ -11,12 +11,17 @@ import '../../app/providers/core_providers.dart';
 import '../../app/providers/skill_change_providers.dart';
 import '../../app/providers/workspace_providers.dart';
 import '../../app/theme/app_theme.dart';
+import '../../features/settings/widgets/update_check_dialog.dart';
 import '../services/home_path_display.dart';
+import 'app_button.dart';
+import 'desktop_popup_menu.dart';
 import 'error_banner.dart';
 
 const _railWidth = 72.0;
 const _sidebarInset = 12.0;
 const _railContentWidth = _railWidth - 2 * _sidebarInset - 1; // Right divider.
+const _footerControlSize = Size(48, 37);
+const _footerIconSize = 16.0;
 
 /// Main application frame matching `.pen` `m2oay` (`216px` left sidebar +
 /// `24px` padded canvas) with `840x560` overflow safeguards.
@@ -40,6 +45,8 @@ class _AppShellState extends ConsumerState<AppShell> {
     LogicalKeyboardKey.digit6,
   ];
   bool _sidebarExpanded = true;
+
+  void _toggleSidebar() => setState(() => _sidebarExpanded = !_sidebarExpanded);
 
   @override
   Widget build(BuildContext context) {
@@ -145,7 +152,8 @@ class _AppShellState extends ConsumerState<AppShell> {
               isSelected: !_sidebarExpanded,
               iconSize: 18,
               style: IconButton.styleFrom(
-                foregroundColor: t.textSecondary,
+                foregroundColor: _sidebarExpanded ? t.textSecondary : t.accentPrimary,
+                backgroundColor: _sidebarExpanded ? null : t.accentTint,
                 fixedSize: const Size(32, 28),
                 minimumSize: Size.zero,
                 padding: EdgeInsets.zero,
@@ -154,9 +162,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                   borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
                 ),
               ),
-              onPressed: () {
-                setState(() => _sidebarExpanded = !_sidebarExpanded);
-              },
+              onPressed: _toggleSidebar,
             ),
           ),
         ],
@@ -171,8 +177,7 @@ class _AppShellState extends ConsumerState<AppShell> {
           LogicalKeyboardKey.backslash,
           meta: isMacOS,
           control: !isMacOS,
-        ): () =>
-            setState(() => _sidebarExpanded = !_sidebarExpanded),
+        ): _toggleSidebar,
       },
       child: Focus(autofocus: true, child: shell),
     );
@@ -326,31 +331,12 @@ class _ProfileSwitcherPill extends ConsumerWidget {
         ? 'detached'
         : 'branch: ${git.currentBranch ?? 'main'}';
 
-    return PopupMenuButton<String>(
+    return DesktopPopupMenuButton<String>(
       tooltip: '切换配置套或管理分支',
       enabled: !snapshot.isSyncing && !snapshot.isMutatingProfile,
-      position: PopupMenuPosition.under,
-      offset: const Offset(0, 6),
-      menuPadding: const EdgeInsets.all(4),
       constraints: const BoxConstraints.tightFor(
         width: AppMetrics.sidebarWidth - 2 * _sidebarInset - 1,
       ),
-      color: t.bgSurface,
-      surfaceTintColor: Colors.transparent,
-      elevation: 4,
-      shadowColor: const Color(0x40000000),
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(9),
-        side: BorderSide(color: t.borderSubtle),
-      ),
-      popUpAnimationStyle: MediaQuery.disableAnimationsOf(context)
-          ? AnimationStyle.noAnimation
-          : const AnimationStyle(
-              duration: Duration(milliseconds: 140),
-              reverseDuration: Duration(milliseconds: 95),
-              curve: Curves.easeOutCubic,
-            ),
       onSelected: (String value) async {
         if (value == '__manage__') {
           await navigateWithGuard(context, ref, AppTab.profiles);
@@ -451,7 +437,7 @@ class _ProfileSwitcherPill extends ConsumerWidget {
           ),
         ];
       },
-      child: Container(
+      child: Ink(
         height: 18 + MediaQuery.textScalerOf(context).scale(22) * 1.5,
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         decoration: BoxDecoration(
@@ -652,10 +638,12 @@ class _SidebarStatusIcon extends StatelessWidget {
     required this.id,
     required this.icon,
     required this.dot,
+    this.size = 18,
   });
   final String id;
   final IconData icon;
   final Color dot;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
@@ -668,7 +656,7 @@ class _SidebarStatusIcon extends StatelessWidget {
           Icon(
             icon,
             key: ValueKey('$id-icon'),
-            size: 18,
+            size: size,
             color: context.tokens.textSecondary,
           ),
           Positioned(
@@ -690,7 +678,90 @@ class _SidebarStatusIcon extends StatelessWidget {
   }
 }
 
-class _SidebarFooter extends StatelessWidget {
+class _CompactFooterControl extends StatelessWidget {
+  const _CompactFooterControl({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return SizedBox(
+      width: _railContentWidth,
+      height: _footerControlSize.height,
+      child: OverflowBox(
+        // Center the 48 px frame across the rail's 47 px inner width.
+        minWidth: _footerControlSize.width,
+        maxWidth: _footerControlSize.width,
+        child: Material(
+          color: t.bgSurface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
+            side: BorderSide(color: t.borderSubtle),
+          ),
+          child: Center(child: child),
+        ),
+      ),
+    );
+  }
+}
+
+class _CompactUpdateButton extends StatefulWidget {
+  const _CompactUpdateButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  State<_CompactUpdateButton> createState() => _CompactUpdateButtonState();
+}
+
+class _CompactUpdateButtonState extends State<_CompactUpdateButton> {
+  final _focusNode = FocusNode();
+  final _tooltip = GlobalKey<TooltipState>();
+
+  @override
+  void initState() {
+    super.initState();
+    _focusNode.addListener(_showFocusHint);
+  }
+
+  void _showFocusHint() {
+    if (_focusNode.hasFocus) {
+      _tooltip.currentState?.ensureTooltipVisible();
+    } else {
+      Tooltip.dismissAllToolTips();
+    }
+  }
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    key: _tooltip,
+    message: '检查更新',
+    child: IconButton(
+      focusNode: _focusNode,
+      onPressed: widget.onPressed,
+      style: IconButton.styleFrom(
+        fixedSize: _footerControlSize,
+        minimumSize: Size.zero,
+        padding: EdgeInsets.zero,
+        foregroundColor: context.tokens.textSecondary,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
+        ),
+      ),
+      icon: const Icon(Icons.refresh, size: _footerIconSize),
+    ),
+  );
+}
+
+class _SidebarFooter extends ConsumerWidget {
   const _SidebarFooter({required this.snapshot, required this.compact});
 
   final bool compact;
@@ -698,7 +769,7 @@ class _SidebarFooter extends StatelessWidget {
   final WorkspaceSnapshot snapshot;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final t = context.tokens;
     final watchDotColor = snapshot.isSyncing
         ? t.statusSyncing
@@ -710,59 +781,160 @@ class _SidebarFooter extends StatelessWidget {
     final lastSyncText = _formatLastSync(snapshot.lastSyncedAt);
     final nextBackupText = _formatNextBackup(snapshot.backupSchedule);
 
-    final card = Container(
-      height: 30 + MediaQuery.textScalerOf(context).scale(33) * 1.5,
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: t.bgSurface,
-        borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
-        border: Border.all(color: t.borderSubtle),
-      ),
-      child: Row(
-        children: [
-          _SidebarStatusIcon(
-            id: 'watch',
-            icon: Icons.sensors,
-            dot: watchDotColor,
-          ),
-          if (!compact) ...[
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    watchText,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: t.sans(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                      color: t.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  for (final line in [lastSyncText, nextBackupText])
-                    Text(
-                      line,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.tabularMono(fontSize: 10, color: t.textMuted),
-                    ),
-                ],
+    final scaler = MediaQuery.textScalerOf(context);
+    final statusHeight = 30 + scaler.scale(33) * 1.5;
+    final statusIcon = _SidebarStatusIcon(
+      id: 'watch',
+      icon: Icons.sensors,
+      dot: watchDotColor,
+      size: _footerIconSize,
+    );
+    final statusCard = compact
+        ? SizedBox(
+            height: statusHeight,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Tooltip(
+                message: '$watchText\n$lastSyncText\n$nextBackupText',
+                child: _CompactFooterControl(child: statusIcon),
               ),
             ),
-          ],
-        ],
+          )
+        : Container(
+            height: statusHeight,
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: t.bgSurface,
+              borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
+              border: Border.all(color: t.borderSubtle),
+            ),
+            child: Row(
+              children: [
+                statusIcon,
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        watchText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.sans(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                          color: t.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      for (final line in [lastSyncText, nextBackupText])
+                        Text(
+                          line,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.tabularMono(
+                            fontSize: 10,
+                            color: t.textMuted,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+    final installed = ref.watch(installedAppVersionProvider).value;
+    final version = installed == null || installed.isEmpty
+        ? '—'
+        : 'v$installed';
+    final versionText = Tooltip(
+      message: '当前版本 $version',
+      child: Text(
+        version,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: t.tabularMono(
+          fontSize: compact ? 9 : 11,
+          fontWeight: compact ? FontWeight.w400 : FontWeight.w600,
+          color: t.textPrimary,
+        ),
       ),
     );
-    return compact
-        ? Tooltip(
-            message: '$watchText\n$lastSyncText\n$nextBackupText',
-            child: card,
-          )
-        : card;
+    void checkForUpdate() => unawaited(
+      showDialog<void>(
+        context: context,
+        builder: (_) => const UpdateCheckDialog(),
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        statusCard,
+        const SizedBox(height: 8),
+        // Reserve the same footer height so the status icon stays anchored
+        // throughout the sidebar width animation.
+        SizedBox(
+          height: _footerControlSize.height + 4 + scaler.scale(14),
+          child: compact
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _CompactFooterControl(
+                      child: _CompactUpdateButton(onPressed: checkForUpdate),
+                    ),
+                    const SizedBox(height: 4),
+                    Expanded(
+                      child: SizedBox(
+                        width: _railContentWidth,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: versionText,
+                        ),
+                      ),
+                    ),
+                  ],
+                )
+              : Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              '当前版本',
+                              maxLines: 1,
+                              style: t.sans(
+                                fontSize: 10,
+                                color: t.textSecondary,
+                              ),
+                            ),
+                          ),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: versionText,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    AppButton.secondary(
+                      label: '检查更新',
+                      icon: Icons.refresh,
+                      compact: true,
+                      tooltip: '检查更新',
+                      onPressed: checkForUpdate,
+                    ),
+                  ],
+                ),
+        ),
+      ],
+    );
   }
 
   static String _formatLastSync(DateTime? lastSyncedAt) {

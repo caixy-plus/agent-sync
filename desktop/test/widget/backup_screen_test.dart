@@ -70,6 +70,49 @@ class _ConfigurableBackupEngine extends StubAgentSyncEngine {
 
 void main() {
   group('BackupScreen (05 / 05b)', () {
+    testWidgets('marks and changes the scheduled day for weekly backups', (
+      tester,
+    ) async {
+      final sandbox = IsolatedWidgetSandbox.create(seedWorkspace: true);
+      addTearDown(sandbox.dispose);
+      await setViewportSize(tester, const Size(840, 560));
+      tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(sandbox.buildApp(initialTab: AppTab.backup));
+      await tester.pumpAndSettle();
+
+      final weekly = find.text('每周');
+      await tester.ensureVisible(weekly);
+      await tester.tap(weekly);
+      await tester.pumpAndSettle();
+      final sunday = find.text('每周日');
+      await tester.ensureVisible(sunday);
+      await tester.tap(sunday);
+      await tester.pumpAndSettle();
+
+      final selected = find.widgetWithIcon(
+        PopupMenuItem<int>,
+        Icons.check_rounded,
+      );
+      expect(selected, findsOneWidget);
+      expect(
+        find.descendant(of: selected, matching: find.text('每周日')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.text('每周三').hitTestable());
+      await tester.pumpAndSettle();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(AgentSyncApp)),
+      );
+      final config =
+          container.read(workspaceControllerProvider).backupSchedule?.config;
+      expect(config?.weekday, DateTime.wednesday);
+      expect(config?.frequency, BackupFrequency.weekly);
+      expect(find.text('每周三'), findsOneWidget);
+    });
+
     for (final Size viewport in const <Size>[
       Size(980, 660),
       Size(840, 560),

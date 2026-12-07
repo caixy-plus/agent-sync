@@ -7,6 +7,8 @@ import 'package:agent_sync_desktop/app/app.dart';
 import 'package:agent_sync_desktop/app/navigation.dart';
 import 'package:agent_sync_desktop/core/system/window_tray_coordinator.dart';
 import 'package:agent_sync_desktop/features/settings/settings_screen.dart';
+import 'package:agent_sync_desktop/features/settings/update_check.dart';
+import 'package:agent_sync_desktop/features/settings/widgets/update_check_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
@@ -20,6 +22,172 @@ import 'window_tray_coordinator_test.dart';
 
 void main() {
   group('AppShell & Navigation', () {
+    testWidgets(
+      'both footer layouts show the complete version at double text scale',
+      (tester) async {
+        final sandbox = IsolatedWidgetSandbox.create(seedWorkspace: true);
+        addTearDown(sandbox.dispose);
+        await setViewportSize(tester, const Size(840, 560));
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.pumpWidget(
+          sandbox.buildApp(
+            themeMode: ThemeMode.dark,
+            extraOverrides: [
+              installedAppVersionProvider.overrideWith((ref) async => '0.1.1'),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final version = find.text('v0.1.1');
+        expect(
+          tester.renderObject<RenderParagraph>(version).didExceedMaxLines,
+          isFalse,
+        );
+        await tester.tap(find.byTooltip('收起侧栏'));
+        await tester.pumpAndSettle();
+        expect(
+          tester.renderObject<RenderParagraph>(version).didExceedMaxLines,
+          isFalse,
+        );
+        expect(find.byTooltip('检查更新').hitTestable(), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'the update action stays in the footer when the sidebar collapses',
+      (tester) async {
+        final sandbox = IsolatedWidgetSandbox.create(seedWorkspace: true);
+        addTearDown(sandbox.dispose);
+        const viewport = Size(840, 560);
+        await setViewportSize(tester, viewport);
+        await tester.pumpWidget(
+          sandbox.buildApp(
+            initialTab: AppTab.settings,
+            extraOverrides: [
+              installedAppVersionProvider.overrideWith((ref) async => '0.1.1'),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final updateAction = find.byTooltip('检查更新');
+        expect(updateAction, findsOneWidget);
+        final expanded = tester.getRect(updateAction);
+        expect(expanded.left, lessThan(216));
+        expect(
+          expanded.bottom,
+          inInclusiveRange(viewport.height - 60, viewport.height),
+        );
+
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(AgentSyncApp)),
+        );
+        final profile = container
+            .read(workspaceControllerProvider)
+            .activeProfile
+            ?.id;
+        await tester.tap(find.byTooltip('收起侧栏'));
+        await tester.pumpAndSettle();
+
+        final updateFrame = tester.getRect(updateAction);
+        final watchIcon = tester.getRect(
+          find.byKey(const ValueKey('watch-icon')),
+        );
+        final updateIcon = tester.getRect(
+          find.descendant(
+            of: updateAction,
+            matching: find.byIcon(Icons.refresh),
+          ),
+        );
+        expect(updateFrame.size, const Size(48, 37));
+        expect(watchIcon.size, const Size.square(16));
+        expect(updateIcon.size, watchIcon.size);
+        expect(updateIcon.center.dx, watchIcon.center.dx);
+        expect(
+          updateFrame.bottom,
+          inInclusiveRange(viewport.height - 60, viewport.height),
+        );
+        expect(find.text('v0.1.1'), findsOneWidget);
+        expect(find.byType(SettingsScreen), findsOneWidget);
+        expect(
+          container.read(workspaceControllerProvider).activeProfile?.id,
+          profile,
+        );
+
+        final button = tester.widget<IconButton>(
+          find.descendant(of: updateAction, matching: find.byType(IconButton)),
+        );
+        button.focusNode!.requestFocus();
+        await tester.pumpAndSettle();
+        expect(find.text('检查更新'), findsOneWidget);
+
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.backslash);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('收起侧栏'), findsOneWidget);
+        expect(find.byType(SettingsScreen), findsOneWidget);
+        expect(find.text('v0.1.1'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    );
+
+    testWidgets(
+      'checks for updates on demand and retries from the shared footer',
+      (tester) async {
+        final sandbox = IsolatedWidgetSandbox.create(seedWorkspace: true);
+        addTearDown(sandbox.dispose);
+        final firstCheck = Completer<UpdateCheckResult>();
+        var checks = 0;
+        await setViewportSize(tester, const Size(980, 660));
+        await tester.pumpWidget(
+          sandbox.buildApp(
+            extraOverrides: [
+              installedAppVersionProvider.overrideWith((ref) async => '0.1.1'),
+              checkForUpdateProvider.overrideWithValue(() {
+                checks++;
+                return checks == 1
+                    ? firstCheck.future
+                    : Future.value(
+                        UpdateCheckResult(
+                          currentVersion: '0.1.1',
+                          latestVersion: '0.1.2',
+                          releasePage: Uri.https(
+                            'github.com',
+                            '/caixy-plus/agent-sync/releases/tag/v0.1.2',
+                          ),
+                        ),
+                      );
+              }),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('v0.1.1'), findsOneWidget);
+        await tester.tap(find.text('设置与日志'));
+        await tester.pumpAndSettle();
+        expect(find.text('v0.1.1'), findsOneWidget);
+        expect(checks, 0);
+
+        await tester.tap(find.byTooltip('检查更新'));
+        await tester.pump();
+        expect(find.byType(LinearProgressIndicator), findsOneWidget);
+        firstCheck.completeError(const SocketException('Offline'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('更新检查失败'), findsOneWidget);
+
+        await tester.tap(find.text('重试'));
+        await tester.pumpAndSettle();
+        expect(find.text('发现新版本'), findsOneWidget);
+        expect(find.textContaining('0.1.2'), findsOneWidget);
+        expect(find.text('打开发布页'), findsOneWidget);
+        expect(checks, 2);
+      },
+    );
+
     testWidgets('sidebar keeps the hover fill while the mouse is held down', (tester) async {
       final sandbox = IsolatedWidgetSandbox.create();
       addTearDown(sandbox.dispose);

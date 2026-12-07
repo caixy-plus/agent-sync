@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:agent_sync_core/agent_sync_core.dart';
 import 'package:agent_sync_desktop/features/overview/widgets/agent_status_grid.dart';
+import 'package:agent_sync_desktop/features/overview/widgets/cli_quick_launcher_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -11,6 +12,48 @@ import 'test_harness.dart';
 
 void main() {
   group('OverviewScreen (01 & 08a)', () {
+    testWidgets('explains synced MiniMax configuration when mcode is unavailable', (
+      tester,
+    ) async {
+      final sandbox = IsolatedWidgetSandbox.create();
+      addTearDown(sandbox.dispose);
+      final mcodeRoot = sandbox.env.mcodeDataDir;
+      Directory(p.join(mcodeRoot, 'skills')).createSync(recursive: true);
+      File(p.join(sandbox.defaultAgentsDir, 'global', 'instructions.md'))
+          .copySync(p.join(mcodeRoot, 'AGENTS.md'));
+      final launcher = AgentCliLauncher(
+        env: sandbox.env,
+        processRunner: sandbox.processRunner,
+        probeStandardLocations: false,
+        hostEnvOverride: const <String, String>{},
+        isExecutableOverride: (_) => false,
+      );
+
+      await setViewportSize(tester, const Size(980, 660));
+      await tester.pumpWidget(sandbox.buildApp(cliLauncher: launcher));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byType(AgentStatusGrid),
+          matching: find.text('配置一致'),
+        ),
+        findsOneWidget,
+      );
+      final launcherButton = find.descendant(
+        of: find.byType(CliQuickLauncherBar),
+        matching: find.text('MiniMax Code'),
+      );
+      final tooltip = tester.widget<Tooltip>(
+        find.ancestor(of: launcherButton, matching: find.byType(Tooltip)),
+      );
+      expect(tooltip.message, contains('未检测到 mcode CLI'));
+      expect(tooltip.message, contains('已安装 CLI'));
+      await tester.tap(launcherButton);
+      await tester.pumpAndSettle();
+      expect(find.text('智能体 CLI 探测与监听协同'), findsOneWidget);
+    });
+
     testWidgets('keeps the previous card positions before adding MiniMax Code', (tester) async {
       final sandbox = IsolatedWidgetSandbox.create();
       addTearDown(sandbox.dispose);
@@ -30,6 +73,52 @@ void main() {
       expect(openCode.dx, greaterThan(cursor.dx));
       expect(template.dx, greaterThan(openCode.dx));
       expect(position('MiniMax Code').dy, greaterThan(template.dy));
+    });
+
+    testWidgets('reprobing CLI availability enables the overview launcher', (
+      tester,
+    ) async {
+      final sandbox = IsolatedWidgetSandbox.create(seedWorkspace: true);
+      addTearDown(sandbox.dispose);
+      final binDir = p.join(sandbox.env.homeDir, '.minimax-code', 'bin');
+      final command = Platform.isWindows ? 'mcode.cmd' : 'mcode';
+      final mcode = p.join(binDir, command);
+      var installed = false;
+      final launcher = AgentCliLauncher(
+        env: sandbox.env,
+        processRunner: sandbox.processRunner,
+        probeStandardLocations: false,
+        hostEnvOverride: <String, String>{'PATH': binDir},
+        isExecutableOverride: (path) => installed && path == mcode,
+      );
+
+      await setViewportSize(tester, const Size(980, 660));
+      await tester.pumpWidget(sandbox.buildApp(cliLauncher: launcher));
+      await tester.pumpAndSettle();
+
+      final mcodeButton = find.descendant(
+        of: find.byType(CliQuickLauncherBar),
+        matching: find.text('MiniMax Code'),
+      );
+      await tester.tap(mcodeButton);
+      await tester.pumpAndSettle();
+      expect(find.text('未检测到 mcode CLI'), findsOneWidget);
+
+      installed = true;
+      await tester.tap(find.text('重新探测'));
+      await tester.pumpAndSettle();
+      expect(find.text('未检测到 mcode CLI'), findsNothing);
+
+      await tester.tap(find.text('总览'));
+      await tester.pumpAndSettle();
+      final launchTooltip = tester.widget<Tooltip>(
+        find.ancestor(of: mcodeButton, matching: find.byType(Tooltip)),
+      );
+      expect(launchTooltip.message, contains(mcode));
+      await tester.tap(mcodeButton);
+      await tester.pumpAndSettle();
+      expect(sandbox.processRunner.calls.last.cwd, sandbox.defaultAgentsDir);
+      expect(find.byType(CliQuickLauncherBar), findsOneWidget);
     });
 
     for (final Size viewport in const <Size>[

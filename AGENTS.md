@@ -28,8 +28,9 @@
   See [the sync tests](tests/test-cross-platform.sh).
 - Surface actionable problems with assets managed by Agent Sync. Name the
   affected item, explain the confirmed cause where available, and give a
-  specific next action. Preserve the distinction between configuration
-  consistency and runtime plugin loading.
+  specific next action. Present configuration consistency, CLI availability,
+  and runtime plugin loading as independent states. See the
+  [overview tests](desktop/test/widget/overview_screen_test.dart).
 - Evaluate recurring backup schedules in local time and use the app's
   scheduler for macOS background runs. Preserve the original branch when a
   Git backup encounters upstream divergence. See the

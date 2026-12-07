@@ -37,6 +37,7 @@ class WorkspaceInspectionData {
   WorkspaceSnapshot applyTo(
     WorkspaceSnapshot base, {
     bool updateRuntimeError = true,
+    bool keepCliStatuses = false,
   }) {
     final nextError = updateRuntimeError && !runtimeStatus.isAvailable
         ? WorkspaceError.fromRuntimeUnavailable(runtimeStatus)
@@ -48,7 +49,7 @@ class WorkspaceInspectionData {
       runtimeStatus: runtimeStatus,
       registry: registry,
       templates: templates,
-      cliStatuses: cliStatuses,
+      cliStatuses: keepCliStatuses ? null : cliStatuses,
       gitStatusByProfileId: gitStatusByProfileId,
       activeGitStatus: activeGitStatus,
       clearActiveGitStatus: activeGitStatus == null,

@@ -122,6 +122,7 @@ class SettingsScreen extends ConsumerWidget {
 
             final cliCard = CliAndWatcherCard(
               cliStatuses: viewState.cliStatuses,
+              homeDir: env.homeDir,
               isProbingClis: viewState.isProbingClis,
               isProbingVersions: viewState.isProbingVersions,
               onReprobe: () =>

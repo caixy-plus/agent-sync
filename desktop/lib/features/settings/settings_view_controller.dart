@@ -79,6 +79,7 @@ class SettingsViewController extends Notifier<SettingsViewState> {
   StreamSubscription<List<LogEntry>>? _logSub;
   bool _disposed = false;
   bool _bootstrapped = false;
+  int _cliProbeGeneration = 0;
 
   @override
   SettingsViewState build() {
@@ -122,6 +123,7 @@ class SettingsViewController extends Notifier<SettingsViewState> {
 
   Future<void> probeClis({bool probeVersions = false}) async {
     if (_disposed) return;
+    final generation = ++_cliProbeGeneration;
     state = state.copyWith(
       isProbingClis: true,
       isProbingVersions: probeVersions,
@@ -134,14 +136,15 @@ class SettingsViewController extends Notifier<SettingsViewState> {
         settings: settings,
         probeVersions: probeVersions,
       );
-      if (_disposed) return;
+      if (_disposed || generation != _cliProbeGeneration) return;
+      ref.read(workspaceControllerProvider.notifier).updateCliStatuses(statuses);
       state = state.copyWith(
         cliStatuses: statuses,
         isProbingClis: false,
         isProbingVersions: false,
       );
     } catch (err) {
-      if (_disposed) return;
+      if (_disposed || generation != _cliProbeGeneration) return;
       state = state.copyWith(
         isProbingClis: false,
         isProbingVersions: false,

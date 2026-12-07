@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../../core/watcher/launchd_watcher_helper.dart';
+import '../../../shared/services/home_path_display.dart';
 import '../../../shared/widgets/app_button.dart';
 import '../../../shared/widgets/confirm_dialog.dart';
 
@@ -11,6 +12,7 @@ import '../../../shared/widgets/confirm_dialog.dart';
 class CliAndWatcherCard extends StatelessWidget {
   const CliAndWatcherCard({
     required this.cliStatuses,
+    required this.homeDir,
     required this.isProbingClis,
     required this.isProbingVersions,
     required this.onReprobe,
@@ -20,6 +22,7 @@ class CliAndWatcherCard extends StatelessWidget {
   });
 
   final List<CliProbeStatus> cliStatuses;
+  final String homeDir;
   final bool isProbingClis;
   final bool isProbingVersions;
   final VoidCallback onReprobe;
@@ -100,6 +103,7 @@ class CliAndWatcherCard extends StatelessWidget {
             for (final cli in cliStatuses) ...<Widget>[
               _CliProbeRow(
                 status: cli,
+                homeDir: homeDir,
                 onEdit: () => _openOverrideDialog(context, cli),
               ),
               const SizedBox(height: 6),
@@ -210,9 +214,14 @@ class WatcherControlsCard extends StatelessWidget {
 }
 
 class _CliProbeRow extends StatelessWidget {
-  const _CliProbeRow({required this.status, required this.onEdit});
+  const _CliProbeRow({
+    required this.status,
+    required this.homeDir,
+    required this.onEdit,
+  });
 
   final CliProbeStatus status;
+  final String homeDir;
   final VoidCallback onEdit;
 
   @override
@@ -221,8 +230,18 @@ class _CliProbeRow extends StatelessWidget {
     final dotColor = status.isAvailable
         ? t.statusHealthy
         : (status.overrideError != null ? t.statusError : t.textMuted);
-    final pathText =
-        status.overrideError ?? status.resolvedPath ?? '未在 PATH 或标准路径检测到';
+    final path = status.resolvedPath ?? status.overridePath;
+    var pathOrError = status.overrideError;
+    if (path != null) {
+      final displayPath = abbreviateHomePath(path, homeDir);
+      pathOrError = pathOrError?.replaceFirst(path, displayPath) ?? displayPath;
+    }
+    final pathText = pathOrError ?? '未检测到 ${status.command} CLI';
+    final installHint = status.agent == AgentKind.mcode
+        ? 'MiniMax Code 桌面版与 mcode CLI 分开安装。'
+        : '';
+    final tooltip =
+        pathOrError ?? '$pathText。$installHint已安装时，点击右侧铅笔指定 CLI 路径。';
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -268,7 +287,7 @@ class _CliProbeRow extends StatelessWidget {
           ],
           Expanded(
             child: Tooltip(
-              message: pathText,
+              message: tooltip,
               child: Text(
                 pathText,
                 maxLines: 1,

@@ -27,6 +27,7 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
   bool _bootstrapStarted = false;
   Future<void>? _bootstrapInFlight;
   int _inspectGen = 0;
+  int _cliStatusesRevision = 0;
 
   @override
   WorkspaceSnapshot build() {
@@ -75,6 +76,7 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
   }
 
   Future<void> _runBootstrap() async {
+    final cliRevision = _cliStatusesRevision;
     if (_disposed) return;
     final gen = ++_inspectGen;
 
@@ -94,7 +96,11 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
       );
       if (_disposed || gen != _inspectGen) return;
       state = inspection
-          .applyTo(state, updateRuntimeError: false)
+          .applyTo(
+            state,
+            updateRuntimeError: false,
+            keepCliStatuses: cliRevision != _cliStatusesRevision,
+          )
           .copyWith(registryCorrupt: true)
           .withError(
             WorkspaceError.fromRegistryCorrupt(env.appDataDir, err.message),
@@ -119,6 +125,7 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
 
     state = inspection.applyTo(
       state.copyWith(clearError: true, lockBusy: false),
+      keepCliStatuses: cliRevision != _cliStatusesRevision,
     ).copyWith(isWatcherRunning: ref.read(directoryWatcherServiceProvider).isRunning);
   }
 
@@ -214,11 +221,18 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
     }
   }
 
+  void updateCliStatuses(List<CliProbeStatus> statuses) {
+    if (_disposed) return;
+    _cliStatusesRevision++;
+    state = state.copyWith(cliStatuses: statuses);
+  }
+
   /// Refreshes read-only inspection cards without clearing mounted UI state
   /// (anti-CLS `stale-while-revalidate`).
   Future<void> refreshSnapshotOnly() async {
     if (_disposed) return;
     final gen = ++_inspectGen;
+    final cliRevision = _cliStatusesRevision;
     final inspector = ref.read(workspaceInspectorProvider);
     state = state.copyWith(isRefreshing: true);
 
@@ -230,6 +244,7 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
       state = inspection.applyTo(
         state,
         updateRuntimeError: !inspection.runtimeStatus.isAvailable,
+        keepCliStatuses: cliRevision != _cliStatusesRevision,
       );
     } on ProfileRegistryException {
       // Preserve existing registryCorrupt state without overwriting files.
@@ -365,6 +380,7 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
   }) async {
     if (_disposed) return false;
     ++_inspectGen;
+    final cliRevision = _cliStatusesRevision;
     state = state.copyWith(isSyncing: true, clearError: true);
 
     final res = await ref
@@ -386,7 +402,7 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
     }
 
     state = res.inspection!
-        .applyTo(state)
+        .applyTo(state, keepCliStatuses: cliRevision != _cliStatusesRevision)
         .copyWith(
           isSyncing: false,
           lastDoctorReport: res.doctorReport,
@@ -406,6 +422,7 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
   }) async {
     if (_disposed) return false;
     ++_inspectGen;
+    final cliRevision = _cliStatusesRevision;
     state = state.copyWith(isSyncing: setActive, clearError: true);
 
     final res =
@@ -427,7 +444,7 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
     }
 
     state = res.inspection!
-        .applyTo(state)
+        .applyTo(state, keepCliStatuses: cliRevision != _cliStatusesRevision)
         .copyWith(
           isSyncing: false,
           lastSyncedAt: setActive ? DateTime.now() : state.lastSyncedAt,

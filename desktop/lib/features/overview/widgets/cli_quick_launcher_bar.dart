@@ -142,7 +142,7 @@ class _CliPillButtonState extends State<_CliPillButton> {
     };
     final tooltip = available
         ? '在当前配置目录打开 $label (${widget.status?.resolvedPath ?? widget.agent.cliCommand})'
-        : '未检测到 ${widget.agent.cliCommand} CLI（可在设置与日志配置路径）';
+        : '未检测到 ${widget.agent.cliCommand} CLI。若已安装 CLI，请在「设置与日志」指定路径。';
 
     return Tooltip(
       message: tooltip,

@@ -10,6 +10,7 @@ import 'package:agent_sync_desktop/shared/services/desktop_opener.dart';
 import 'package:agent_sync_desktop/shared/services/native_file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -472,6 +473,7 @@ class IsolatedWidgetSandbox {
     AgentSyncEngine? engineOverride,
     WindowTrayCoordinator? trayCoordinatorOverride,
     DirectoryWatcherService? watcherOverride,
+    List<Override> extraOverrides = const <Override>[],
   }) {
     final effectiveRunner = processRunnerOverride ?? processRunner;
     final effectiveEngine = engineOverride ?? engine;
@@ -501,6 +503,7 @@ class IsolatedWidgetSandbox {
         processRunnerProvider.overrideWithValue(effectiveRunner),
         agentCliLauncherProvider.overrideWithValue(launcher),
         navigationProvider.overrideWith(() => _InitialTabNotifier(initialTab)),
+        ...extraOverrides,
       ],
       child: const AgentSyncApp(),
     );

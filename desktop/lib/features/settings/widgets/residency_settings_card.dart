@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../shared/widgets/app_choice_chip.dart';
 import '../../../shared/widgets/app_toggle.dart';
+import '../../../shared/widgets/desktop_popup_menu.dart';
 
 /// System residency, login auto-start, theme, default terminal, and watcher
 /// debounce card (`06` `CxliA`).
@@ -163,34 +164,13 @@ class ResidencySettingsCard extends StatelessWidget {
                   color: t.textPrimary,
                 ),
               ),
-              DropdownButtonHideUnderline(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: t.bgCanvas,
-                    borderRadius: BorderRadius.circular(7),
-                    border: Border.all(color: t.borderSubtle),
-                  ),
-                  child: DropdownButton<TerminalKind>(
-                    value: settings.defaultTerminal,
-                    isDense: true,
-                    dropdownColor: t.bgSurface,
-                    style: t.sans(fontSize: 11.5, color: t.textPrimary),
-                    items: <DropdownMenuItem<TerminalKind>>[
-                      for (final kind in terminals)
-                        DropdownMenuItem<TerminalKind>(
-                          value: kind,
-                          child: Text(_terminalLabel(kind)),
-                        ),
-                    ],
-                    onChanged: (TerminalKind? next) {
-                      if (next != null) onSelectTerminal(next);
-                    },
-                  ),
-                ),
+              DesktopSelect<TerminalKind>(
+                label: '默认终端',
+                value: settings.defaultTerminal,
+                options: {
+                  for (final kind in terminals) kind: _terminalLabel(kind),
+                },
+                onChanged: onSelectTerminal,
               ),
             ],
           ),

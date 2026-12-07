@@ -140,14 +140,15 @@ class OverviewScreen extends ConsumerWidget {
                 ),
               );
 
-              if (constraints.maxWidth >= 640) {
+              final textScale = MediaQuery.textScalerOf(ctx).scale(1);
+              if (constraints.maxWidth >= 640 * textScale) {
                 return IntrinsicHeight(
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: <Widget>[
                       Expanded(child: diffCard),
                       const SizedBox(width: 12),
-                      SizedBox(width: 300, child: budgetCard),
+                      SizedBox(width: 300 * textScale, child: budgetCard),
                     ],
                   ),
                 );

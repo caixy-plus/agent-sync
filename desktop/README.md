@@ -5,10 +5,15 @@ Agent Sync manages agent-sync profiles on macOS, Windows, and Linux. Use the ove
 The desktop file listener owns automatic synchronization. Skills installed
 into an agent’s own directory appear in the diff view for review before sharing.
 
-On the Skills page, **新增技能** and **用智能体修改** open a terminal with
-the chosen agent in the active profile so the user can author the skill in
-conversation. The skill row's **删除技能** action removes the shared copy,
-keeps a recoverable backup, and syncs the profile.
+On the Skills page, open **管理技能** to find shared skills in the active
+profile. **新增技能** and **用智能体修改** open a terminal with the chosen
+agent so the user can author the skill in conversation. **删除技能** asks
+for confirmation, removes the selected shared skill, keeps a recoverable
+backup, and syncs the profile.
+
+The sidebar footer shows the installed Agent Sync version. Use **检查更新**
+there to compare it with the latest stable release and open the release page.
+The update action is also available from the collapsed sidebar.
 
 ## Run from source
 

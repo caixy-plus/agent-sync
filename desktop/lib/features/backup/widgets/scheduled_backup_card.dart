@@ -7,6 +7,7 @@ import '../../../app/theme/app_theme.dart';
 import '../../../shared/widgets/app_button.dart';
 import '../../../shared/widgets/app_choice_chip.dart';
 import '../../../shared/widgets/app_toggle.dart';
+import '../../../shared/widgets/desktop_popup_menu.dart';
 
 /// Scheduled Git backup configuration and status card backed by `BackupScheduler`.
 class ScheduledBackupCard extends StatefulWidget {
@@ -204,38 +205,19 @@ class _ScheduledBackupCardState extends State<ScheduledBackupCard> {
                   ),
                 ),
               if (cfg.frequency == BackupFrequency.weekly)
-                DropdownButtonHideUnderline(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: t.bgCanvas,
-                      borderRadius: BorderRadius.circular(7),
-                      border: Border.all(color: t.borderSubtle),
-                    ),
-                    child: DropdownButton<int>(
-                      value: cfg.weekday.clamp(1, 7),
-                      isDense: true,
-                      dropdownColor: t.bgSurface,
-                      style: t.sans(fontSize: 11.5, color: t.textPrimary),
-                      items: const <DropdownMenuItem<int>>[
-                        DropdownMenuItem<int>(value: 1, child: Text('每周一')),
-                        DropdownMenuItem<int>(value: 2, child: Text('每周二')),
-                        DropdownMenuItem<int>(value: 3, child: Text('每周三')),
-                        DropdownMenuItem<int>(value: 4, child: Text('每周四')),
-                        DropdownMenuItem<int>(value: 5, child: Text('每周五')),
-                        DropdownMenuItem<int>(value: 6, child: Text('每周六')),
-                        DropdownMenuItem<int>(value: 7, child: Text('每周日')),
-                      ],
-                      onChanged: (int? day) {
-                        if (day != null) {
-                          _applyConfig(cfg.copyWith(weekday: day));
-                        }
-                      },
-                    ),
-                  ),
+                DesktopSelect<int>(
+                  label: '每周备份执行日',
+                  value: cfg.weekday.clamp(1, 7),
+                  options: const {
+                    DateTime.monday: '每周一',
+                    DateTime.tuesday: '每周二',
+                    DateTime.wednesday: '每周三',
+                    DateTime.thursday: '每周四',
+                    DateTime.friday: '每周五',
+                    DateTime.saturday: '每周六',
+                    DateTime.sunday: '每周日',
+                  },
+                  onChanged: (day) => _applyConfig(cfg.copyWith(weekday: day)),
                 ),
               if (cfg.frequency == BackupFrequency.customCron)
                 SizedBox(

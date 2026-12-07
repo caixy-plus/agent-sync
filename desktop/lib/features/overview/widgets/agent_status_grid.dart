@@ -133,7 +133,7 @@ class _AgentCardState extends State<_AgentCard> {
     final pillLabel = widget.isSyncing
         ? '同步中'
         : switch (s.health) {
-            HealthSeverity.healthy => '已同步',
+            HealthSeverity.healthy => '配置一致',
             HealthSeverity.syncing => '同步中',
             HealthSeverity.warning => '待处理',
             HealthSeverity.error => s.instructionState ==
