@@ -1,6 +1,6 @@
 name: agent_sync_core
 description: "Pure Dart core engine, parsers, lock, and services for agent-sync."
-version: 0.1.0
+version: 0.1.1
 publish_to: 'none'
 
 environment:

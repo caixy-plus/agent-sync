@@ -357,7 +357,7 @@ fi
 [ -x "$INST_HOME/.local/bin/agent-sync" ]
 [ -f "$INST_HOME/.local/share/agent-sync/README.zh-CN.md" ]
 [ -f "$INST_HOME/.local/share/agent-sync/bin/agent-sync.cmd" ]
-[ "$(HOME="$INST_HOME" "$INST_HOME/.local/bin/agent-sync" version)" = "agent-sync 0.1.0" ]
+[ "$(HOME="$INST_HOME" "$INST_HOME/.local/bin/agent-sync" version)" = "agent-sync 0.1.1" ]
 HOME="$INST_HOME" "$INST_HOME/.local/bin/agent-sync" doctor --help >/dev/null
 [ ! -e "$INST_HOME/.agent-config" ]
 bash "$REPO_SRC/tests/test-skill-commands.sh" "$INST_HOME/.local/bin/agent-sync"
@@ -370,7 +370,7 @@ HOME="$INST_HOME" bash "$INPLACE_DIR/install.sh" \
   --bin-dir "$INST_HOME/.local/bin_inplace" >/dev/null
 [ -f "$INPLACE_DIR/bin/agent-sync" ]
 [ -f "$INPLACE_DIR/README.zh-CN.md" ]
-[ "$(HOME="$INST_HOME" "$INST_HOME/.local/bin_inplace/agent-sync" version)" = "agent-sync 0.1.0" ]
+[ "$(HOME="$INST_HOME" "$INST_HOME/.local/bin_inplace/agent-sync" version)" = "agent-sync 0.1.1" ]
 pass "install.sh installs CLI (including in-place) without touching ~/.agent-config"
 
 echo "=== [9/9] Static Privacy & Hygiene Gate on agent-sync Repo ==="
