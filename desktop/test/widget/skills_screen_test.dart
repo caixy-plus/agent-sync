@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:agent_sync_core/agent_sync_core.dart';
@@ -27,6 +28,8 @@ void main() {
           'name: heavy-skill', 'name: code-review',
         ),
       );
+      File(p.join(sandbox.defaultAgentsDir, 'skills', 'skills-exclude.md'))
+          .writeAsStringSync('- `rule-only`\n', mode: FileMode.append);
       final bin = p.join(sandbox.env.homeDir, 'bin');
       final launcher = AgentCliLauncher(
         env: sandbox.env,
@@ -43,8 +46,37 @@ void main() {
         sandbox.buildApp(initialTab: AppTab.skills, cliLauncher: launcher),
       );
       await tester.pumpAndSettle();
-      expect(find.byTooltip('管理技能 heavy-skill'), findsOneWidget);
+      expect(find.text('rule-only'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(SkillsExclusionTab),
+          matching: find.byType(PopupMenuButton<bool>),
+        ),
+        findsNothing,
+      );
 
+      Future<void> openManagement() async {
+        await tester.tap(find.text('管理技能'));
+        await tester.pumpAndSettle();
+      }
+
+      Finder inDialog(Finder finder) => find.descendant(
+        of: find.byType(Dialog),
+        matching: finder,
+      );
+
+      Future<void> selectSkillAction(String label) async {
+        await openManagement();
+        await tester.enterText(inDialog(find.byType(TextField)), 'code-review');
+        await tester.pumpAndSettle();
+        expect(inDialog(find.text('heavy-skill')), findsNothing);
+        await tester.tap(inDialog(find.text(label)));
+        await tester.pumpAndSettle();
+      }
+
+      await openManagement();
+      expect(inDialog(find.text('heavy-skill')), findsOneWidget);
+      expect(inDialog(find.text('rule-only')), findsNothing);
       await tester.tap(find.text('新增技能'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Codex').last);
@@ -53,23 +85,13 @@ void main() {
           .where((call) => call.exe == 'osascript');
       expect(launches.single.args.join(' '), contains('skills/<name>/SKILL.md'));
 
-      await tester.tap(find.byTooltip('管理技能 code-review'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('用智能体修改'));
-      await tester.pumpAndSettle();
+      await selectSkillAction('用智能体修改');
       await tester.tap(find.text('Codex').last);
       await tester.pumpAndSettle();
       expect(launches.length, 2);
       expect(launches.last.args.join(' '), contains('skills/code-review'));
 
-      Future<void> openRemove() async {
-        await tester.tap(find.byTooltip('管理技能 code-review'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('删除技能'));
-        await tester.pumpAndSettle();
-      }
-
-      await openRemove();
+      await selectSkillAction('删除技能');
       expect(
         find.text('同步后，此共享技能会从所有已同步的智能体中移除。请谨慎操作。'),
         findsOneWidget,
@@ -81,7 +103,7 @@ void main() {
       );
       expect(removals, isEmpty);
 
-      await openRemove();
+      await selectSkillAction('删除技能');
       await tester.tap(find.text('删除并保留备份'));
       await tester.pumpAndSettle();
       expect(
@@ -99,6 +121,243 @@ void main() {
       );
       expect(sandbox.engine.syncCalls, 1);
     });
+
+    testWidgets('keeps management search and confirmation at 840x560 with 2x text',
+        (WidgetTester tester) async {
+      final sandbox = IsolatedWidgetSandbox.create(seedWorkspace: true);
+      addTearDown(sandbox.dispose);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+      await setViewportSize(tester, const Size(840, 560));
+      await tester.pumpWidget(sandbox.buildApp(initialTab: AppTab.skills));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('管理技能'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      final dialog = find.byType(Dialog);
+      await tester.enterText(
+        find.descendant(of: dialog, matching: find.byType(TextField)),
+        'code-review',
+      );
+      await tester.pumpAndSettle();
+      tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.widget<EditableText>(
+          find.descendant(of: dialog, matching: find.byType(EditableText)),
+        ).controller.text,
+        'code-review',
+      );
+      final remove = find.descendant(of: dialog, matching: find.text('删除技能'));
+      await tester.ensureVisible(remove);
+      await tester.tap(remove);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('删除并保留备份'), findsOneWidget);
+    });
+
+    testWidgets('invalidates an open skill list after switching profiles',
+        (WidgetTester tester) async {
+      final sandbox = IsolatedWidgetSandbox.create(seedWorkspace: true);
+      addTearDown(sandbox.dispose);
+      final secondDir = p.join(sandbox.homeDir, 'profile-two');
+      seedCanonicalDir(secondDir);
+
+      await setViewportSize(tester, const Size(980, 660));
+      await tester.pumpWidget(sandbox.buildApp(initialTab: AppTab.skills));
+      await tester.pumpAndSettle();
+      final management = find.text('管理技能');
+      final container = ProviderScope.containerOf(tester.element(management));
+      final second = await container.read(profileManagerProvider)
+          .registerExistingProfile(name: 'profile-two', path: secondDir);
+      await tester.pumpAndSettle();
+
+      await tester.tap(management);
+      await tester.pumpAndSettle();
+      expect(find.text('删除技能'), findsWidgets);
+
+      final switched = await container.read(workspaceControllerProvider.notifier)
+          .switchProfile(second.id);
+      expect(switched.success, isTrue);
+      await tester.pumpAndSettle();
+
+      expect(find.text('当前配置已切换，请重新打开「管理技能」。'), findsOneWidget);
+      expect(find.text('删除技能'), findsNothing);
+      expect(find.text('用智能体修改'), findsNothing);
+      await tester.tap(find.text('关闭'));
+      await tester.pumpAndSettle();
+      await tester.tap(management);
+      await tester.pumpAndSettle();
+      expect(find.text('当前配置  profile-two'), findsOneWidget);
+      expect(find.text('删除技能'), findsWidgets);
+      expect(sandbox.processRunner.calls.where(
+        (call) => call.args.contains('skill') && call.args.contains('remove'),
+      ), isEmpty);
+    });
+
+    testWidgets('refuses to launch when the selected shared skill is replaced',
+        (WidgetTester tester) async {
+      final sandbox = IsolatedWidgetSandbox.create(seedWorkspace: true);
+      addTearDown(sandbox.dispose);
+      final bin = p.join(sandbox.env.homeDir, 'bin');
+      final launcher = AgentCliLauncher(
+        env: sandbox.env,
+        processRunner: sandbox.processRunner,
+        isMacOSOverride: true,
+        isWindowsOverride: false,
+        standardSearchDirsOverride: <String>[bin],
+        hostEnvOverride: const <String, String>{},
+        isExecutableOverride: (path) => path == p.join(bin, 'codex'),
+      );
+
+      await setViewportSize(tester, const Size(980, 660));
+      await tester.pumpWidget(
+        sandbox.buildApp(initialTab: AppTab.skills, cliLauncher: launcher),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('管理技能'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('用智能体修改 code-review'));
+      await tester.pumpAndSettle();
+      expect(find.text('修改 code-review'), findsOneWidget);
+
+      final sharedPath = p.join(sandbox.defaultAgentsDir, 'skills', 'code-review');
+      final moved = Directory(sharedPath).renameSync(
+        p.join(sandbox.tempRoot.path, 'moved-skill'),
+      );
+      // Windows environments may not have permission to create symlinks.
+      if (!Platform.isWindows) Link(sharedPath).createSync(moved.path);
+      await tester.tap(find.text('Codex').last);
+      await tester.pumpAndSettle();
+
+      expect(
+        sandbox.processRunner.calls.where((call) => call.exe == 'osascript'),
+        isEmpty,
+      );
+      expect(find.textContaining('共享技能 code-review 已不存在或目录已更改'), findsOneWidget);
+    });
+
+    testWidgets('refuses to remove a skill while the profile is switching',
+        (WidgetTester tester) async {
+      final sandbox = IsolatedWidgetSandbox.create(seedWorkspace: true);
+      addTearDown(sandbox.dispose);
+      final secondDir = p.join(sandbox.homeDir, 'profile-two');
+      seedCanonicalDir(secondDir);
+
+      await setViewportSize(tester, const Size(980, 660));
+      await tester.pumpWidget(sandbox.buildApp(initialTab: AppTab.skills));
+      await tester.pumpAndSettle();
+      final management = find.text('管理技能');
+      final container = ProviderScope.containerOf(tester.element(management));
+      final second = await container.read(profileManagerProvider)
+          .registerExistingProfile(name: 'profile-two', path: secondDir);
+      await tester.pumpAndSettle();
+
+      await tester.tap(management);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('删除技能 code-review'));
+      await tester.pumpAndSettle();
+      final confirm = find.text('删除并保留备份');
+      expect(confirm, findsOneWidget);
+      final syncGate = Completer<void>();
+      sandbox.engine.pendingSyncCompleter = syncGate;
+      final switching = container.read(workspaceControllerProvider.notifier)
+          .switchProfile(second.id);
+      try {
+        await tester.pump();
+        final snapshot = container.read(workspaceControllerProvider);
+        expect(snapshot.switchingProfileId, second.id);
+        expect(snapshot.activeProfile?.path, sandbox.defaultAgentsDir);
+
+        await tester.tap(confirm);
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(sandbox.processRunner.calls.where(
+          (call) => call.args.contains('skill') && call.args.contains('remove'),
+        ), isEmpty);
+        expect(find.textContaining('正在切换配置'), findsWidgets);
+      } finally {
+        syncGate.complete();
+        expect((await switching).success, isTrue);
+        await tester.pumpAndSettle();
+      }
+    });
+
+    for (final (action, confirmLabel) in const [
+      ('用智能体修改', 'Codex'),
+      ('删除技能', '删除并保留备份'),
+    ]) {
+      testWidgets(
+        'requires reselection for $action after switching away and back',
+        (WidgetTester tester) async {
+          final sandbox = IsolatedWidgetSandbox.create(seedWorkspace: true);
+          addTearDown(sandbox.dispose);
+          final secondDir = p.join(sandbox.homeDir, 'profile-two');
+          seedCanonicalDir(secondDir);
+          final bin = p.join(sandbox.env.homeDir, 'bin');
+          final launcher = AgentCliLauncher(
+            env: sandbox.env,
+            processRunner: sandbox.processRunner,
+            isMacOSOverride: true,
+            isWindowsOverride: false,
+            standardSearchDirsOverride: <String>[bin],
+            hostEnvOverride: const <String, String>{},
+            isExecutableOverride: (path) => path == p.join(bin, 'codex'),
+          );
+
+          await setViewportSize(tester, const Size(980, 660));
+          await tester.pumpWidget(
+            sandbox.buildApp(initialTab: AppTab.skills, cliLauncher: launcher),
+          );
+          await tester.pumpAndSettle();
+          final management = find.text('管理技能');
+          final container = ProviderScope.containerOf(tester.element(management));
+          final second = await container
+              .read(profileManagerProvider)
+              .registerExistingProfile(name: 'profile-two', path: secondDir);
+          final original = container
+              .read(workspaceControllerProvider)
+              .activeProfile!;
+          final workspace = container.read(workspaceControllerProvider.notifier);
+
+          await tester.tap(management);
+          await tester.pumpAndSettle();
+          await tester.tap(find.byTooltip('$action code-review'));
+          await tester.pumpAndSettle();
+          final confirm = find.descendant(
+            of: find.byType(Dialog),
+            matching: find.text(confirmLabel),
+          );
+          expect(confirm, findsOneWidget);
+
+          expect((await workspace.switchProfile(second.id)).success, isTrue);
+          await tester.pumpAndSettle();
+          expect(
+            container.read(workspaceControllerProvider).activeProfile?.id,
+            second.id,
+          );
+          expect((await workspace.switchProfile(original.id)).success, isTrue);
+          await tester.pumpAndSettle();
+          expect(
+            container.read(workspaceControllerProvider).activeProfile?.id,
+            original.id,
+          );
+
+          await tester.tap(confirm);
+          await tester.pumpAndSettle();
+
+          expect(
+            sandbox.processRunner.calls.where(
+              (call) => call.exe == 'osascript' ||
+                  (call.args.contains('skill') && call.args.contains('remove')),
+            ),
+            isEmpty,
+          );
+          expect(find.textContaining('请重新打开「管理技能」'), findsOneWidget);
+        },
+      );
+    }
 
     for (final Size viewport in const <Size>[
       Size(980, 660),

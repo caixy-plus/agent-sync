@@ -452,12 +452,32 @@ class SkillsController extends Notifier<SkillsPageState> {
     state = state.copyWith(clearError: true);
   }
 
+  String? _validateSkillAction(String profile, SkillItem? skill) {
+    if (state.agentsDir != profile) return '当前配置已切换，请重新选择技能。';
+    if (ref.read(workspaceControllerProvider).switchingProfileId != null) {
+      return '正在切换配置，请切换完成后重新选择技能。';
+    }
+    if (skill == null) return null;
+
+    final skillsDir = p.join(profile, 'skills');
+    if (!p.equals(p.dirname(skill.dirPath), skillsDir) ||
+        FileSystemEntity.typeSync(skillsDir, followLinks: false) !=
+            FileSystemEntityType.directory ||
+        FileSystemEntity.typeSync(skill.dirPath, followLinks: false) !=
+            FileSystemEntityType.directory ||
+        !File(skill.skillMdPath).existsSync()) {
+      return '共享技能 ${p.basename(skill.dirPath)} 已不存在或目录已更改，请重新选择技能。';
+    }
+    return null;
+  }
+
   Future<String?> launchSkillConversation({
     required String profile,
     required AgentKind agent,
     SkillItem? skill,
   }) async {
-    if (state.agentsDir != profile) return '当前配置已切换，请重新选择技能。';
+    final validationError = _validateSkillAction(profile, skill);
+    if (validationError != null) return validationError;
     final launcher = ref.read(agentCliLauncherProvider);
     try {
       final scope = skill == null
@@ -491,7 +511,8 @@ class SkillsController extends Notifier<SkillsPageState> {
     required String profile,
     required SkillItem skill,
   }) async {
-    if (state.agentsDir != profile) return '当前配置已切换，请重新选择技能。';
+    final validationError = _validateSkillAction(profile, skill);
+    if (validationError != null) return validationError;
     try {
       final name = p.basename(skill.dirPath);
       final result = await ref.read(cliEngineAdapterProvider).removeSkill(

@@ -11,6 +11,7 @@ import '../skills_controller.dart';
 Future<void> showSkillConversation(
   BuildContext context,
   WidgetRef ref, {
+  required bool Function() verifyProfile,
   SkillItem? skill,
 }) async {
   final profile = ref.read(skillsControllerProvider).agentsDir;
@@ -46,7 +47,7 @@ Future<void> showSkillConversation(
       ),
     ),
   );
-  if (agent == null || !context.mounted) return;
+  if (agent == null || !context.mounted || !verifyProfile()) return;
   final error = await ref
       .read(skillsControllerProvider.notifier)
       .launchSkillConversation(profile: profile, agent: agent, skill: skill);
@@ -58,8 +59,9 @@ Future<void> showSkillConversation(
 Future<void> confirmSkillRemoval(
   BuildContext context,
   WidgetRef ref,
-  SkillItem skill,
-) async {
+  SkillItem skill, {
+  required bool Function() verifyProfile,
+}) async {
   final profile = ref.read(skillsControllerProvider).agentsDir;
   if (profile == null) return;
   final confirmed = await ConfirmDialog.show(
@@ -71,7 +73,7 @@ Future<void> confirmSkillRemoval(
     confirmLabel: '删除并保留备份',
     isDestructive: true,
   );
-  if (!confirmed || !context.mounted) return;
+  if (!confirmed || !context.mounted || !verifyProfile()) return;
   final messenger = ScaffoldMessenger.of(context);
   final result = await ref
       .read(skillsControllerProvider.notifier)

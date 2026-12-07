@@ -97,11 +97,11 @@ agent-sync sync --verbose
 
 ## Agent Skill
 
-On the desktop Skills page, select **新增技能** or **用智能体修改** from a
-skill's menu. Choose an installed agent and work with it in the terminal
-opened by Agent Sync. To remove a shared skill, choose **删除技能** from
-its menu and confirm. The desktop app keeps a recoverable backup and
-syncs the profile.
+On the desktop Skills page, open **管理技能**. Select **新增技能** or
+**用智能体修改**, choose an installed agent, and work with it in the terminal
+opened by Agent Sync. To remove a shared skill, choose **删除技能** for that
+skill and confirm. The desktop app keeps a recoverable backup and syncs the
+profile.
 
 `agent-sync skill remove <name>` prints the backup directory. To restore the
 skill when its name is free, move that directory back into the profile's

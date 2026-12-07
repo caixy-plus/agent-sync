@@ -13,7 +13,7 @@ import '../../shared/widgets/app_button.dart';
 import '../../shared/widgets/error_banner.dart';
 import 'skills_controller.dart';
 import 'widgets/rules_budget_tab.dart';
-import 'widgets/skill_actions.dart';
+import 'widgets/skill_management_dialog.dart';
 import 'widgets/skills_exclusion_tab.dart';
 import 'widgets/subagents_tab.dart';
 
@@ -63,17 +63,17 @@ class SkillsScreen extends ConsumerWidget {
     ];
 
     return LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints constraints) {
+      builder: (BuildContext layoutContext, BoxConstraints constraints) {
         final hasErrorBanner =
             skillsState.errorMessage != null || snapshot.errorMessage != null;
         final textScale =
-            MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 2.0);
+            MediaQuery.textScalerOf(layoutContext).scale(1.0).clamp(1.0, 2.0);
         final useOuterScroll = !constraints.hasBoundedHeight ||
             constraints.maxHeight < 420 * textScale ||
             (hasErrorBanner && constraints.maxHeight < 600 * textScale);
 
         final headerWidget = LayoutBuilder(
-          builder: (BuildContext context, BoxConstraints box) {
+          builder: (BuildContext _, BoxConstraints box) {
             final titleCol = Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
@@ -93,25 +93,35 @@ class SkillsScreen extends ConsumerWidget {
               ],
             );
 
+            final openFolder = AppButton.secondary(
+              label: folderBtnLabel,
+              icon: Icons.folder_open_outlined,
+              onPressed: () => unawaited(opener.openDirectory(targetDir)),
+            );
+
+            final manageSkills = subTab == 0
+                ? AppButton.primary(
+                    label: '管理技能',
+                    icon: Icons.tune,
+                    onPressed: skillsState.agentsDir == null
+                        ? null
+                        : () => unawaited(showSkillManagement(context, ref)),
+                  )
+                : null;
             final actions = Wrap(
+              alignment: WrapAlignment.spaceBetween,
               spacing: 8,
               runSpacing: 8,
-              children: [
-                if (subTab == 0)
-                  AppButton.primary(
-                    label: '新增技能',
-                    icon: Icons.add,
-                    onPressed: activePath == null
-                        ? null
-                        : () => unawaited(showSkillConversation(context, ref)),
-                  ),
-                AppButton.secondary(
-                  label: folderBtnLabel,
-                  icon: Icons.folder_open_outlined,
-                  onPressed: () => unawaited(opener.openDirectory(targetDir)),
-                ),
-              ],
+              children: [?manageSkills, openFolder],
             );
+
+            // Give the matrix and its pinned save bar room under an error banner.
+            if (manageSkills != null && (!hasErrorBanner || box.maxWidth < 580)) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [titleCol, const SizedBox(height: 10), actions],
+              );
+            }
 
             if (box.maxWidth < 580) {
               return Column(
