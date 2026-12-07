@@ -29,12 +29,16 @@ final processRunnerProvider = Provider<ProcessRunner>(
   (Ref ref) => const DartIoProcessRunner(),
 );
 
-final agentSyncEngineProvider = Provider<AgentSyncEngine>((Ref ref) {
+final cliEngineAdapterProvider = Provider<CliEngineAdapter>((Ref ref) {
   return CliEngineAdapter(
     env: ref.watch(envContextProvider),
     processRunner: ref.watch(processRunnerProvider),
   );
 });
+
+final agentSyncEngineProvider = Provider<AgentSyncEngine>(
+  (Ref ref) => ref.watch(cliEngineAdapterProvider),
+);
 
 final settingsStoreProvider = Provider<SettingsStore>((Ref ref) {
   return SettingsStore(env: ref.watch(envContextProvider));

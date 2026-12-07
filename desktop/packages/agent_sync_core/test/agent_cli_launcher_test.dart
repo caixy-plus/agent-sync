@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:agent_sync_core/agent_sync_core.dart';
@@ -516,6 +517,100 @@ void main() {
       expect(loaded.defaultTerminal, TerminalKind.system);
       expect(loaded.watcherDebounceMs, 500);
       expect(loaded.cliOverrides, isEmpty);
+    });
+
+    test('starts independent Windows consoles for interactive conversations', () async {
+      final bin = p.join(fakeBinDir, 'claude.cmd');
+      final launcher = AgentCliLauncher(
+        env: env,
+        processRunner: _FakeProcessRunner((exe, args, _, _) => EngineResult(
+          exitCode: 0, stdout: '', stderr: '', duration: Duration.zero,
+          executable: exe, arguments: args,
+        )),
+        isWindowsOverride: true,
+        isMacOSOverride: false,
+        isExecutableOverride: (candidate) => candidate == bin,
+      );
+      String decode(String command) {
+        final bytes = base64Decode(command);
+        return String.fromCharCodes([
+          for (var i = 0; i < bytes.length; i += 2)
+            bytes[i] | (bytes[i + 1] << 8),
+        ]);
+      }
+
+      for (final terminal in [
+        TerminalKind.system,
+        TerminalKind.powershell,
+        TerminalKind.windowsTerminal,
+      ]) {
+        final result = await launcher.launch(
+          CliLaunchRequest(
+            agent: AgentKind.claude,
+            activeProfilePath: agentsDir,
+            prompt: "技能 'test'",
+            inTerminal: true,
+            separateConsole: true,
+            terminalOverride: terminal,
+          ),
+          settings: DesktopSettings(cliOverrides: {'claude': bin}),
+        );
+        if (terminal == TerminalKind.windowsTerminal) {
+          expect(result.executable, 'wt.exe');
+          expect(result.arguments.take(5),
+              ['-d', agentsDir, 'powershell.exe', '-NoExit', '-EncodedCommand']);
+          expect(decode(result.arguments.last), contains("& '$bin' '技能 ''test'''"));
+          continue;
+        }
+        expect(result.executable, 'powershell.exe');
+        expect(result.arguments.take(3), ['-NoProfile', '-NonInteractive', '-EncodedCommand']);
+        final script = decode(result.arguments.last);
+        expect(script, startsWith('Start-Process -FilePath'));
+        expect(script, contains("-WorkingDirectory '$agentsDir'"));
+        expect(script, isNot(contains('-Wait')));
+        if (terminal == TerminalKind.system) {
+          expect(script, contains("-FilePath 'cmd.exe'"));
+          expect(script, contains('技能'));
+        } else {
+          expect(script, contains("-FilePath 'powershell.exe'"));
+          final childCommand = RegExp(r'-NoExit -EncodedCommand ([A-Za-z0-9+/=]+)')
+              .firstMatch(script)!.group(1)!;
+          expect(decode(childCommand), contains("'技能 ''test'''"));
+        }
+      }
+    });
+
+    test('runs the conversation in a shell on iTerm and falls back from Warp', () async {
+      final bin = p.join(fakeBinDir, 'claude');
+      final launcher = AgentCliLauncher(
+        env: env,
+        processRunner: _FakeProcessRunner((exe, args, _, _) => EngineResult(
+          exitCode: 0, stdout: '', stderr: '', duration: Duration.zero,
+          executable: exe, arguments: args,
+        )),
+        isMacOSOverride: true,
+        isWindowsOverride: false,
+        isExecutableOverride: (candidate) => candidate == bin,
+      );
+      for (final terminal in [TerminalKind.iterm2, TerminalKind.warp]) {
+        final result = await launcher.launch(
+          CliLaunchRequest(
+            agent: AgentKind.claude,
+            activeProfilePath: agentsDir,
+            prompt: 'Discuss the skill',
+            inTerminal: true,
+            separateConsole: true,
+            terminalOverride: terminal,
+          ),
+          settings: DesktopSettings(cliOverrides: {'claude': bin}),
+        );
+        expect(result.executable, 'osascript');
+        expect(result.arguments.last, contains('Discuss the skill'));
+        expect(
+          result.arguments.last,
+          contains(terminal == TerminalKind.iterm2 ? '/bin/sh -c' : 'Terminal'),
+        );
+      }
     });
 
     test('escapes Windows cmd.exe metacharacters without quote breakout or %VAR% expansion, and preserves cwd on Ghostty', () async {

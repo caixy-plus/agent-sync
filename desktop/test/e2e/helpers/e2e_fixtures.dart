@@ -7,7 +7,7 @@ import 'package:path/path.dart' as p;
 import 'isolated_sandbox.dart';
 
 const List<String> kStandardSkills = <String>[
-  'agent-config-ops',
+  'agent-sync-cli',
   'code-review',
   'diagnosing-bugs',
   'executing-plans',

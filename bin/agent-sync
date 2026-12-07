@@ -32,6 +32,9 @@ Commands:
   sync [--only all|links|rules|agents] [--adopt] [-v|-q]
       Sync instructions, skills, bidirectional rules, and subagents.
 
+  skill remove <name> [--agents-dir <dir>] [--home <dir>]
+      Remove a shared skill and keep a recoverable backup.
+
   watch <install|uninstall|status> [--no-load]
       Manage silent OS file watcher (macOS launchd WatchPaths / Linux systemd .path).
 
@@ -63,6 +66,9 @@ case "$SUBCMD" in
     ;;
   sync)
     exec "${BASH:-bash}" "$TOOL_DIR/lib/sync.sh" "$@"
+    ;;
+  skill)
+    exec "${BASH:-bash}" "$TOOL_DIR/lib/skill.sh" "$@"
     ;;
   watch)
     exec "${BASH:-bash}" "$TOOL_DIR/lib/sync.sh" watch "$@"

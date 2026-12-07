@@ -257,6 +257,7 @@ fi
 [ "$(HOME="$INST_HOME" "$INST_HOME/.local/bin/agent-sync" version)" = "agent-sync 0.1.0" ]
 HOME="$INST_HOME" "$INST_HOME/.local/bin/agent-sync" doctor --help >/dev/null
 [ ! -e "$INST_HOME/.agent-config" ]
+bash "$REPO_SRC/tests/test-skill-commands.sh" "$INST_HOME/.local/bin/agent-sync"
 
 # In-place install must not wipe source when --prefix resolves to source checkout
 INPLACE_DIR="$TMP_ROOT/inplace_repo"

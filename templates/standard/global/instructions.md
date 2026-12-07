@@ -9,7 +9,7 @@ or `~/.agent-config/skills/skills-exclude.md`).
 ## This Machine's Config
 
 - `~/.agent-config/` holds your canonical instructions, rules, skills, and
-  subagents, synced across agents by `agent-sync`. Use the `agent-config-ops`
+  subagents, synced across agents by `agent-sync`. Use the `agent-sync-cli`
   skill for sync, exclusions, diagnostics, and optional private backup.
 
 ## Questioning & Confirmation

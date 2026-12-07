@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -191,7 +192,12 @@ class AgentCliLauncher {
         },
     ];
 
-    final terminal = request.terminalOverride ?? resolvedSettings.defaultTerminal;
+    final configuredTerminal =
+        request.terminalOverride ?? resolvedSettings.defaultTerminal;
+    final terminal =
+        request.separateConsole && configuredTerminal == TerminalKind.warp
+            ? TerminalKind.terminalApp
+            : configuredTerminal;
     final (launchExe, launchArgs) = request.inTerminal
         ? _wrapInTerminal(
             terminal: terminal,
@@ -199,6 +205,7 @@ class AgentCliLauncher {
             cliArgs: cliArgs,
             cwd: request.activeProfilePath,
             nodeBin: nodeBin,
+            separateConsole: request.separateConsole,
           )
         : (cliExe, cliArgs);
 
@@ -558,6 +565,7 @@ class AgentCliLauncher {
     required String cliExe,
     required List<String> cliArgs,
     required String cwd,
+    required bool separateConsole,
     String? nodeBin,
   }) {
     final fullCmd =
@@ -570,17 +578,36 @@ class AgentCliLauncher {
     if (_isWindows) {
       switch (terminal) {
         case TerminalKind.windowsTerminal:
+          if (separateConsole) {
+            final command = _powerShellInvocation(cliExe, cliArgs, cwd);
+            return (
+              'wt.exe',
+              <String>[
+                '-d',
+                cwd,
+                'powershell.exe',
+                '-NoExit',
+                '-EncodedCommand',
+                _encodePowerShell(command),
+              ],
+            );
+          }
           return ('wt.exe', <String>['-d', cwd, cliExe, ...cliArgs]);
         case TerminalKind.powershell:
-          final psArgs = cliArgs.isEmpty
-              ? ''
-              : ' ${cliArgs.map(_quotePowerShell).join(' ')}';
+          final command = _powerShellInvocation(cliExe, cliArgs, cwd);
+          if (separateConsole) {
+            return _openWindowsConsole(
+              'powershell.exe',
+              '-NoExit -EncodedCommand ${_encodePowerShell(command)}',
+              cwd,
+            );
+          }
           return (
             'powershell.exe',
             <String>[
               '-NoExit',
               '-Command',
-              'Set-Location -LiteralPath ${_quotePowerShell(cwd)}; & ${_quotePowerShell(cliExe)}$psArgs',
+              command,
             ],
           );
         case TerminalKind.cmd:
@@ -588,12 +615,14 @@ class AgentCliLauncher {
         default:
           final cmdArgs =
               cliArgs.isEmpty ? '' : ' ${cliArgs.map(_quoteCmd).join(' ')}';
+          final command =
+              'cd /d ${_quoteCmd(cwd)} && ${_quoteCmd(cliExe)}$cmdArgs';
+          if (separateConsole) {
+            return _openWindowsConsole('cmd.exe', '/d /k $command', cwd);
+          }
           return (
             'cmd.exe',
-            <String>[
-              '/k',
-              'cd /d ${_quoteCmd(cwd)} && ${_quoteCmd(cliExe)}$cmdArgs',
-            ],
+            <String>['/k', command],
           );
       }
     }
@@ -601,11 +630,13 @@ class AgentCliLauncher {
     if (_isMacOS) {
       switch (terminal) {
         case TerminalKind.iterm2:
+          final command =
+              separateConsole ? '/bin/sh -c ${_shellQuotePosix(script)}' : script;
           return (
             'osascript',
             <String>[
               '-e',
-              'tell application "iTerm" to create window with default profile command "${_appleScriptEscape(script)}"',
+              'tell application "iTerm" to create window with default profile command "${_appleScriptEscape(command)}"',
             ],
           );
         case TerminalKind.warp:
@@ -619,6 +650,7 @@ class AgentCliLauncher {
             <String>[
               '-a',
               'Ghostty',
+              if (separateConsole) '-n',
               '--args',
               '--working-directory=$cwd',
               '-e',
@@ -667,6 +699,44 @@ fi
     }
 
     return (cliExe, cliArgs);
+  }
+
+  static String _powerShellInvocation(
+    String executable,
+    List<String> arguments,
+    String cwd,
+  ) {
+    final command =
+        <String>[executable, ...arguments].map(_quotePowerShell).join(' ');
+    return 'Set-Location -LiteralPath ${_quotePowerShell(cwd)}; & $command';
+  }
+
+  static (String, List<String>) _openWindowsConsole(
+    String shell,
+    String arguments,
+    String cwd,
+  ) {
+    final command = 'Start-Process -FilePath ${_quotePowerShell(shell)} '
+        '-WorkingDirectory ${_quotePowerShell(cwd)} '
+        '-ArgumentList ${_quotePowerShell(arguments)} -ErrorAction Stop';
+    return (
+      'powershell.exe',
+      <String>[
+        '-NoProfile',
+        '-NonInteractive',
+        '-EncodedCommand',
+        _encodePowerShell(command),
+      ],
+    );
+  }
+
+  static String _encodePowerShell(String command) {
+    final bytes = <int>[];
+    for (final unit in command.codeUnits) {
+      bytes.add(unit & 0xff);
+      bytes.add(unit >> 8);
+    }
+    return base64Encode(bytes);
   }
 
   static String _shellQuotePosix(String value) {

@@ -13,6 +13,7 @@ import '../../shared/widgets/app_button.dart';
 import '../../shared/widgets/error_banner.dart';
 import 'skills_controller.dart';
 import 'widgets/rules_budget_tab.dart';
+import 'widgets/skill_actions.dart';
 import 'widgets/skills_exclusion_tab.dart';
 import 'widgets/subagents_tab.dart';
 
@@ -33,7 +34,7 @@ class SkillsScreen extends ConsumerWidget {
     final (String subtitle, String folderBtnLabel, String targetDir) =
         switch (subTab) {
       0 => (
-          '可视化管理 skills/skills-exclude.md 与 Rules 3D 指令预算',
+          '管理共享技能及各智能体的技能排除规则',
           '打开 skills/',
           activePath != null
               ? p.join(activePath, 'skills')
@@ -92,10 +93,24 @@ class SkillsScreen extends ConsumerWidget {
               ],
             );
 
-            final openBtn = AppButton.secondary(
-              label: folderBtnLabel,
-              icon: Icons.folder_open_outlined,
-              onPressed: () => unawaited(opener.openDirectory(targetDir)),
+            final actions = Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (subTab == 0)
+                  AppButton.primary(
+                    label: '新增技能',
+                    icon: Icons.add,
+                    onPressed: activePath == null
+                        ? null
+                        : () => unawaited(showSkillConversation(context, ref)),
+                  ),
+                AppButton.secondary(
+                  label: folderBtnLabel,
+                  icon: Icons.folder_open_outlined,
+                  onPressed: () => unawaited(opener.openDirectory(targetDir)),
+                ),
+              ],
             );
 
             if (box.maxWidth < 580) {
@@ -104,7 +119,7 @@ class SkillsScreen extends ConsumerWidget {
                 children: <Widget>[
                   titleCol,
                   const SizedBox(height: 10),
-                  openBtn,
+                  actions,
                 ],
               );
             }
@@ -113,7 +128,7 @@ class SkillsScreen extends ConsumerWidget {
               children: <Widget>[
                 Expanded(child: titleCol),
                 const SizedBox(width: 12),
-                openBtn,
+                actions,
               ],
             );
           },

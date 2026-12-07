@@ -15,6 +15,91 @@ import 'test_harness.dart';
 
 void main() {
   group('SkillsScreen (03, 03b, 03c)', () {
+    testWidgets('opens skill conversations in a terminal and confirms removal',
+        (WidgetTester tester) async {
+      final sandbox = IsolatedWidgetSandbox.create(seedWorkspace: true);
+      addTearDown(sandbox.dispose);
+      final invalidSkill = File(p.join(
+        sandbox.env.defaultAgentsDir, 'skills', 'heavy-skill', 'SKILL.md',
+      ));
+      invalidSkill.writeAsStringSync(
+        invalidSkill.readAsStringSync().replaceFirst(
+          'name: heavy-skill', 'name: code-review',
+        ),
+      );
+      final bin = p.join(sandbox.env.homeDir, 'bin');
+      final launcher = AgentCliLauncher(
+        env: sandbox.env,
+        processRunner: sandbox.processRunner,
+        isMacOSOverride: true,
+        isWindowsOverride: false,
+        standardSearchDirsOverride: <String>[bin],
+        hostEnvOverride: const <String, String>{},
+        isExecutableOverride: (path) => path == p.join(bin, 'codex'),
+      );
+
+      await setViewportSize(tester, const Size(980, 660));
+      await tester.pumpWidget(
+        sandbox.buildApp(initialTab: AppTab.skills, cliLauncher: launcher),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('管理技能 heavy-skill'), findsOneWidget);
+
+      await tester.tap(find.text('新增技能'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Codex').last);
+      await tester.pumpAndSettle();
+      final launches = sandbox.processRunner.calls
+          .where((call) => call.exe == 'osascript');
+      expect(launches.single.args.join(' '), contains('skills/<name>/SKILL.md'));
+
+      await tester.tap(find.byTooltip('管理技能 code-review'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('用智能体修改'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Codex').last);
+      await tester.pumpAndSettle();
+      expect(launches.length, 2);
+      expect(launches.last.args.join(' '), contains('skills/code-review'));
+
+      Future<void> openRemove() async {
+        await tester.tap(find.byTooltip('管理技能 code-review'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('删除技能'));
+        await tester.pumpAndSettle();
+      }
+
+      await openRemove();
+      expect(
+        find.text('同步后，此共享技能会从所有已同步的智能体中移除。请谨慎操作。'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      final removals = sandbox.processRunner.calls.where(
+        (call) => call.args.contains('skill') && call.args.contains('remove'),
+      );
+      expect(removals, isEmpty);
+
+      await openRemove();
+      await tester.tap(find.text('删除并保留备份'));
+      await tester.pumpAndSettle();
+      expect(
+        removals.single.args,
+        containsAllInOrder(<String>[
+          'skill',
+          'remove',
+          '--agents-dir',
+          sandbox.env.defaultAgentsDir,
+          '--home',
+          sandbox.env.homeDir,
+          '--',
+          'code-review',
+        ]),
+      );
+      expect(sandbox.engine.syncCalls, 1);
+    });
+
     for (final Size viewport in const <Size>[
       Size(980, 660),
       Size(840, 560),

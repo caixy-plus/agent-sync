@@ -51,12 +51,14 @@ class SkillsPageState {
   final bool isSaving;
   final String? errorMessage;
 
-  List<ExclusionRule> get allRules => draftDoc.toRules(
-        canonicalSkillNames: skills.map((SkillItem s) => s.name),
-      );
+  Iterable<String> get _canonicalSkillNames =>
+      skills.map((skill) => p.basename(skill.dirPath));
+
+  List<ExclusionRule> get allRules =>
+      draftDoc.toRules(canonicalSkillNames: _canonicalSkillNames);
 
   Map<String, SkillItem> get skillsByName => <String, SkillItem>{
-        for (final s in skills) s.name: s,
+        for (final skill in skills) p.basename(skill.dirPath): skill,
       };
 
   int get totalCount => allRules.length;
@@ -97,7 +99,7 @@ class SkillsPageState {
 
     final savedRules = <String, ExclusionRule>{
       for (final r in savedDoc.toRules(
-        canonicalSkillNames: skills.map((SkillItem s) => s.name),
+        canonicalSkillNames: _canonicalSkillNames,
       ))
         r.skillName: r,
     };
@@ -448,6 +450,78 @@ class SkillsController extends Notifier<SkillsPageState> {
 
   void clearError() {
     state = state.copyWith(clearError: true);
+  }
+
+  Future<String?> launchSkillConversation({
+    required String profile,
+    required AgentKind agent,
+    SkillItem? skill,
+  }) async {
+    if (state.agentsDir != profile) return '当前配置已切换，请重新选择技能。';
+    final launcher = ref.read(agentCliLauncherProvider);
+    try {
+      final scope = skill == null
+          ? '和用户确认新技能的名称、用途和触发场景。在 skills/<name>/SKILL.md 创建技能，相关文件放在该技能目录内。'
+          : '先阅读 ${p.relative(skill.skillMdPath, from: profile)}，再和用户确认要修改的内容。修改范围是 ${p.relative(skill.dirPath, from: profile)}。';
+      final result = await launcher.launch(
+        CliLaunchRequest(
+          agent: agent,
+          activeProfilePath: profile,
+          inTerminal: true,
+          separateConsole: true,
+          extraArgs: switch (agent) {
+            AgentKind.agy => const <String>['--prompt-interactive'],
+            AgentKind.opencode => const <String>['--prompt'],
+            _ => const <String>[],
+          },
+          prompt: '这是 Agent Sync 当前配置目录。$scope '
+              '等用户在本次终端对话中确认需求后再写入文件，并校验改动的技能。'
+              '保留其他技能及各智能体的本地配置。',
+        ),
+      );
+      if (result.launched) return null;
+      final error = result.errorMessage?.trim();
+      return error == null || error.isEmpty ? '无法启动智能体终端。' : error;
+    } catch (error) {
+      return '无法启动智能体终端。$error';
+    }
+  }
+
+  Future<String> removeSharedSkill({
+    required String profile,
+    required SkillItem skill,
+  }) async {
+    if (state.agentsDir != profile) return '当前配置已切换，请重新选择技能。';
+    try {
+      final name = p.basename(skill.dirPath);
+      final result = await ref.read(cliEngineAdapterProvider).removeSkill(
+            agentsDir: profile,
+            name: name,
+          );
+      if (!result.isSuccess) return '删除技能失败。\n${result.combinedOutput}';
+
+      final backup = result.stdout
+          .split('\n')
+          .where((line) => line.startsWith('Backup: '))
+          .map((line) => line.substring('Backup: '.length).trim())
+          .firstOrNull;
+      final message = backup == null
+          ? '已删除 $name'
+          : '已删除 $name，备份位置：$backup';
+      if (!ref.mounted) return message;
+      if (state.agentsDir != profile) {
+        return '$message\n配置已切换，切回原配置后可以同步受管链接。';
+      }
+      final synced =
+          await ref.read(workspaceControllerProvider.notifier).syncNow();
+      if (!synced && ref.mounted && state.agentsDir == profile) {
+        _handleExternalSyncCompleted();
+        return '$message\n受管链接尚未同步，可以重试同步。';
+      }
+      return message;
+    } catch (error) {
+      return '删除技能时发生错误。$error';
+    }
   }
 
   Future<bool> saveAndSync() async {

@@ -283,7 +283,7 @@ void main() {
       await tester.ensureVisible(find.textContaining('全平台启用'));
       await tester.tap(find.textContaining('全平台启用'));
       await tester.pumpAndSettle();
-      expect(find.text('agent-config-ops'), findsOneWidget);
+      expect(find.text('agent-sync-cli'), findsOneWidget);
       expect(find.text('writing-plans'), findsNothing);
 
       await tester.ensureVisible(find.textContaining('全部 ('));

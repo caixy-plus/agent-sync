@@ -137,6 +137,7 @@ class CliLaunchRequest {
     this.prompt,
     this.promptArgMode = PromptArgMode.positional,
     this.inTerminal = false,
+    this.separateConsole = false,
     this.terminalOverride,
     this.extraArgs = const <String>[],
   });
@@ -146,6 +147,9 @@ class CliLaunchRequest {
   final String? prompt;
   final PromptArgMode promptArgMode;
   final bool inTerminal;
+
+  /// Open a console that can keep accepting user input after launch returns.
+  final bool separateConsole;
   final TerminalKind? terminalOverride;
   final List<String> extraArgs;
 }

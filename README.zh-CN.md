@@ -62,15 +62,34 @@ agent-sync sync --verbose
 |---|---|
 | `agent-sync init [--template minimal\|standard] [--git] [--force]` | 非破坏式初始化 `~/.agent-config/` |
 | `agent-sync sync [--only all\|links\|rules\|agents] [--adopt] [-v\|-q]` | 同步指令、Skills、双向规则、子代理 |
+| `agent-sync skill remove <名称>` | 移除一个共享技能并保留可恢复的备份 |
 | `agent-sync watch <install\|uninstall\|status> [--no-load]` | 管理静默 OS 文件监听 |
 | `agent-sync doctor` | 检查各端软链、MCode Skills/Agent 并执行预算与链接校验 |
 | `agent-sync check / check-skills / check-links / audit-skips` | 独立运行 3D 预算、Skill 格式、相对链接与测试跳过标记检查 |
 | `agent-sync backup [--dry-run] [-m "<msg>"] [-y]` | 可选备份：校验后提交并推送到**你自己配置的**私有 `origin` |
 
+## 智能体技能
+
+在桌面端 Skills 页点击「新增技能」，或从技能行菜单选择「用智能体修改」。
+选好智能体后，Agent Sync 会打开终端，你可以在对话中说明需求、确认并完成修改。
+行菜单也提供「删除技能」，确认后桌面端会保留可恢复的备份并同步配置。
+
+`agent-sync skill remove <名称>` 会打印备份目录。需要恢复时，可在名称空出后
+把该目录移回配置的 `skills/` 下。移除或恢复技能后，运行
+`agent-sync sync` 更新受管链接。使用自定义配置时，两条命令
+都传入相同的 `--agents-dir`。
+
+标准模板内置 [`agent-sync-cli`](templates/standard/skills/agent-sync-cli/SKILL.md)，
+接替原来的 `agent-config-ops`，供智能体通过 CLI 执行同步、诊断、校验和备份等操作。已有配置可将
+`agent-sync-cli` 整个目录复制到配置的 `skills/` 下，再运行
+`agent-sync sync --only links`。自定义配置路径请通过 `--agents-dir` 指定。
+如果指令或工作流显式引用旧技能名，请将引用更新为 `agent-sync-cli`。
+模板初始化会保留已有的旧技能。
+
 ## 模板说明与私有备份
 
 - **`minimal`**：精简通用全局指令 + `tool-guidance` 规则 + 空白排除与经验目录骨架。
-- **`standard`**：在 `minimal` 基础上包含 `frontend-ui` / `rust` 规则、3 个只读子代理（`diff-auditor`、`docs-fact-checker`、`log-triage`）及 14 个通用工程 Skill（`setup-agents`、`update-agents`、三角色代码审查、`test-driven-development`、`verification-before-completion`、`diagnosing-bugs`、`writing-plans`、`executing-plans`、`using-git-worktrees`、`finishing-a-development-branch`、`harness-reflect`、`agent-config-ops`）。
+- **`standard`**：在 `minimal` 基础上包含 `frontend-ui` / `rust` 规则、3 个只读子代理（`diff-auditor`、`docs-fact-checker`、`log-triage`）及 14 个 Skill（`setup-agents`、`update-agents`、三角色代码审查、`test-driven-development`、`verification-before-completion`、`diagnosing-bugs`、`writing-plans`、`executing-plans`、`using-git-worktrees`、`finishing-a-development-branch`、`harness-reflect`、`agent-sync-cli`）。
 - **私有备份指南**：见 [docs/backup-guide.md](docs/backup-guide.md)。
 
 ## 开源协议

@@ -72,4 +72,4 @@ Run these checks explicitly and fix reported violations before finishing.
 ## 4. Sync & Backup (`~/.agent-config/` Edits)
 
 - Use the Agent Sync desktop file listener or run `agent-sync sync` to apply edits.
-- For manual sync, skill adoption or exclusions, watcher control, diagnostics, or optional private git backup (`agent-sync backup`), use [`agent-config-ops`](../agent-config-ops/SKILL.md).
+- For manual sync, skill adoption or exclusions, watcher control, diagnostics, or optional private git backup (`agent-sync backup`), use [`agent-sync-cli`](../agent-sync-cli/SKILL.md).

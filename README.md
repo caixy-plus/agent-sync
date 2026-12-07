@@ -88,6 +88,7 @@ agent-sync sync --verbose
 |---|---|
 | `agent-sync init [--template minimal\|standard] [--git] [--force]` | Scaffold `~/.agent-config/` non-destructively |
 | `agent-sync sync [--only all\|links\|rules\|agents] [--adopt] [-v\|-q]` | Sync links, skills, bidirectional rules, and subagents |
+| `agent-sync skill remove <name>` | Remove one shared skill and keep a recoverable backup |
 | `agent-sync watch <install\|uninstall\|status> [--no-load]` | Manage silent OS file watcher (`launchd` / `systemd`) |
 | `agent-sync doctor` | Verify agent links, MCode skills/agents, exclusions and run validators |
 | `agent-sync check [path...]` | Check 3D instruction budget (`<=200` lines, `<=12 KB`, `<=300` chars/line) & rule YAML |
@@ -96,10 +97,33 @@ agent-sync sync --verbose
 | `agent-sync audit-skips [repo]` | Detect newly added `.skip` / `.only` / `#[ignore]` markers in git diffs |
 | `agent-sync backup [--dry-run] [-m "<msg>"] [-y]` | Optional commit & push of `~/.agent-config/` to **your own** git `origin` |
 
+## Agent Skill
+
+On the desktop Skills page, select **新增技能** or **用智能体修改** from a
+skill's menu. Choose an installed agent and work with it in the terminal
+opened by Agent Sync. To remove a shared skill, choose **删除技能** from
+its menu and confirm. The desktop app keeps a recoverable backup and
+syncs the profile.
+
+`agent-sync skill remove <name>` prints the backup directory. To restore the
+skill when its name is free, move that directory back into the profile's
+`skills/` directory. Run `agent-sync sync` after removing or
+restoring a skill to reconcile managed links. Pass the same `--agents-dir`
+to both commands for a custom profile.
+
+Use [`agent-sync-cli`](templates/standard/skills/agent-sync-cli/SKILL.md) to
+give an agent the CLI operating instructions. The standard template includes
+this skill in place of `agent-config-ops`. For an existing profile, copy the
+`agent-sync-cli` folder into its `skills/` directory and sync with
+`agent-sync sync --only links`, using
+`--agents-dir` for a custom profile. Update references that explicitly name
+`agent-config-ops` in your instructions or workflows. Template initialization
+preserves an existing copy of the old skill.
+
 ## Starter Templates
 
 - **`minimal`**: Lean cross-agent `global/instructions.md`, `tool-guidance.md` rule, empty `skills-exclude.md`, and empty `experience/` structure. Ideal if you want pure engine + your own rules.
-- **`standard`**: Everything in `minimal` plus curated rules (`frontend-ui`, `rust`), 3 read-only subagents (`diff-auditor`, `docs-fact-checker`, `log-triage`), and 14 general engineering skills (`setup-agents`, `update-agents`, `code-review`, `requesting-code-review`, `receiving-code-review`, `test-driven-development`, `verification-before-completion`, `diagnosing-bugs`, `writing-plans`, `executing-plans`, `using-git-worktrees`, `finishing-a-development-branch`, `harness-reflect`, `agent-config-ops`).
+- **`standard`**: Everything in `minimal` plus curated rules (`frontend-ui`, `rust`), 3 read-only subagents (`diff-auditor`, `docs-fact-checker`, `log-triage`), and 14 skills (`setup-agents`, `update-agents`, `code-review`, `requesting-code-review`, `receiving-code-review`, `test-driven-development`, `verification-before-completion`, `diagnosing-bugs`, `writing-plans`, `executing-plans`, `using-git-worktrees`, `finishing-a-development-branch`, `harness-reflect`, `agent-sync-cli`).
 
 ## Optional Private Backup
 

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:agent_sync_core/agent_sync_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +9,7 @@ import '../../../app/theme/app_theme.dart';
 import '../../../shared/widgets/app_button.dart';
 import '../../../shared/widgets/empty_state_view.dart';
 import '../skills_controller.dart';
+import 'skill_actions.dart';
 
 const double _targetColumnWidth = 48;
 
@@ -157,11 +160,22 @@ class SkillsExclusionTab extends ConsumerWidget {
                 itemCount: filtered.length,
                 itemBuilder: (BuildContext ctx, int i) {
                   final rule = filtered[i];
+                  final skill = state.skillsByName[rule.skillName];
                   return _SkillMatrixRow(
                     key: ValueKey<String>(rule.skillName),
                     rule: rule,
-                    skillItem: state.skillsByName[rule.skillName],
+                    skillItem: skill,
                     pendingReason: state.pendingReasons[rule.skillName],
+                    onEditSkill: skill == null
+                        ? null
+                        : () => unawaited(
+                              showSkillConversation(context, ref, skill: skill),
+                            ),
+                    onRemoveSkill: skill == null
+                        ? null
+                        : () => unawaited(
+                              confirmSkillRemoval(context, ref, skill),
+                            ),
                     onToggle: (ExclusionTarget target) =>
                         ctrl.toggleTarget(rule.skillName, target),
                     onUpdateReason: (String value) =>
@@ -492,6 +506,8 @@ class _SkillMatrixRow extends StatefulWidget {
     required this.rule,
     required this.skillItem,
     required this.pendingReason,
+    required this.onEditSkill,
+    required this.onRemoveSkill,
     required this.onToggle,
     required this.onUpdateReason,
     super.key,
@@ -500,6 +516,8 @@ class _SkillMatrixRow extends StatefulWidget {
   final ExclusionRule rule;
   final SkillItem? skillItem;
   final String? pendingReason;
+  final VoidCallback? onEditSkill;
+  final VoidCallback? onRemoveSkill;
   final ValueChanged<ExclusionTarget> onToggle;
   final ValueChanged<String> onUpdateReason;
 
@@ -583,6 +601,23 @@ class _SkillMatrixRowState extends State<_SkillMatrixRow> {
                         style: t.sans(fontSize: 10, color: t.textMuted),
                       ),
                     ],
+                    if (widget.onEditSkill != null)
+                      SizedBox(
+                        width: 30,
+                        height: 28,
+                        child: PopupMenuButton<bool>(
+                          tooltip: '管理技能 ${widget.rule.skillName}',
+                          padding: EdgeInsets.zero,
+                          iconSize: 16,
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(value: true, child: Text('用智能体修改')),
+                            PopupMenuItem(value: false, child: Text('删除技能')),
+                          ],
+                          onSelected: (edit) => edit
+                              ? widget.onEditSkill?.call()
+                              : widget.onRemoveSkill?.call(),
+                        ),
+                      ),
                   ],
                 ),
                 const SizedBox(height: 4),

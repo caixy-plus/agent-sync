@@ -5,6 +5,11 @@ Agent Sync manages agent-sync profiles on macOS, Windows, and Linux. Use the ove
 The desktop file listener owns automatic synchronization. Skills installed
 into an agent’s own directory appear in the diff view for review before sharing.
 
+On the Skills page, **新增技能** and **用智能体修改** open a terminal with
+the chosen agent in the active profile so the user can author the skill in
+conversation. The skill row's **删除技能** action removes the shared copy,
+keeps a recoverable backup, and syncs the profile.
+
 ## Run from source
 
 Use the Flutter SDK selected in the [desktop workflow](../.github/workflows/desktop.yml), with Xcode 26 or later and CocoaPods on macOS Visual Studio with the C++ desktop workload on Windows, or the GTK and AppIndicator development libraries on Linux. Windows sync operations also require Git for Windows.

@@ -158,17 +158,14 @@ MCODE_AGENTS_DIR="$MCODE_DATA_DIR/agents"
 
 # Unified temp workspace + shared lock cleanup (serializes manual and watcher runs).
 TMP_WORK=""
-LOCK_DIR="$AGENTS_DIR/.generated/sync.lock"
-LOCK_HELD=false
+# shellcheck source=sync-lock.sh
+. "$SCRIPT_DIR/sync-lock.sh"
 
 cleanup_all() {
   if [ -n "$TMP_WORK" ] && [ -d "$TMP_WORK" ]; then
     rm -rf "$TMP_WORK" 2>/dev/null || true
   fi
-  if [ "$LOCK_HELD" = true ]; then
-    rmdir "$LOCK_DIR" 2>/dev/null || true
-    LOCK_HELD=false
-  fi
+  release_sync_lock
 }
 trap cleanup_all EXIT
 
@@ -176,34 +173,6 @@ init_tmp_work() {
   if [ -z "$TMP_WORK" ]; then
     TMP_WORK="$(mktemp -d "${TMPDIR:-/tmp}/sync-agent-links.XXXXXX")"
   fi
-}
-
-dir_mtime() {
-  local mtime
-  # GNU stat treats -f as a filesystem query and can emit text before failing.
-  mtime="$(stat -c %Y "$1" 2>/dev/null)" || mtime="$(stat -f %m "$1" 2>/dev/null)" || mtime=0
-  printf '%s\n' "$mtime"
-}
-
-acquire_sync_lock() {
-  mkdir -p "$AGENTS_DIR/.generated" 2>/dev/null || true
-  local attempt=0 now mt age
-  while [ "$attempt" -lt 4 ]; do
-    if mkdir "$LOCK_DIR" 2>/dev/null; then
-      LOCK_HELD=true
-      return 0
-    fi
-    now="$(date +%s)"
-    mt="$(dir_mtime "$LOCK_DIR")"
-    case "$mt" in ''|*[!0-9]*) mt=0 ;; esac
-    age=$((now - mt))
-    if [ "$mt" -gt 0 ] && [ "$age" -gt 300 ] && rmdir "$LOCK_DIR" 2>/dev/null; then
-      continue
-    fi
-    attempt=$((attempt + 1))
-    sleep 1
-  done
-  return 1
 }
 
 log_info() {

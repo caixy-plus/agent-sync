@@ -463,6 +463,26 @@ class CliEngineAdapter implements AgentSyncEngine {
 
   p.Context get _pathCtx => _isWindows ? p.windows : p.posix;
 
+  Future<EngineResult> removeSkill({
+    required String agentsDir,
+    required String name,
+  }) {
+    final profile = _pathCtx.normalize(agentsDir);
+    return _invokeCli(
+      <String>[
+        'skill',
+        'remove',
+        '--agents-dir',
+        profile,
+        '--home',
+        env.homeDir,
+        '--',
+        name,
+      ],
+      agentsDir: profile,
+    );
+  }
+
   Future<EngineResult> _invokeCli(
     List<String> subcommandArgs, {
     required String agentsDir,
