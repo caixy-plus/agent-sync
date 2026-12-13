@@ -66,7 +66,7 @@ agent-sync sync --verbose
 | `agent-sync sync [--only all\|links\|rules\|agents] [--adopt] [-v\|-q]` | 同步指令、Skills、双向规则、子代理 |
 | `agent-sync skill remove <名称>` | 移除一个共享技能并保留可恢复的备份 |
 | `agent-sync watch <install\|uninstall\|status> [--no-load]` | 管理静默 OS 文件监听 |
-| `agent-sync doctor` | 检查各端软链、MCode Skills/Agent 并执行预算与链接校验 |
+| `agent-sync doctor` | 检查各端软链、MCode Skills/Agent 和文档链接。预算检查覆盖源指令和已生成的合并指令 |
 | `agent-sync check / check-skills / check-links / audit-skips` | 独立运行 3D 预算、Skill 格式、相对链接与测试跳过标记检查 |
 | `agent-sync backup [--dry-run] [-m "<msg>"] [-y]` | 可选备份：校验后提交并推送到**你自己配置的**私有 `origin` |
 

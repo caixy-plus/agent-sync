@@ -414,6 +414,35 @@ void main() {
       }
     }, timeout: Platform.isWindows ? const Timeout(Duration(minutes: 3)) : null);
 
+    test('backup reports consolidated budget failures before any push', () async {
+      final init = await adapter.initConfig(
+        targetDir: agentsDir,
+        template: TemplateKind.minimal,
+        initGit: true,
+      );
+      expect(init.isSuccess, isTrue, reason: init.combinedOutput);
+      final remote = await Process.run(
+        'git',
+        ['-C', agentsDir, 'remote', 'add', 'origin', bareRemoteDir],
+      );
+      expect(remote.exitCode, 0, reason: remote.stderr.toString());
+      final body = '${'0123456789' * 8}\n' * 160;
+      File(p.join(agentsDir, 'rules', 'large.md'))
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync('---\ntrigger: always_on\n---\n$body');
+      final sync = await adapter.sync(agentsDir: agentsDir);
+      expect(sync.isSuccess, isTrue, reason: sync.combinedOutput);
+      final preview = await adapter.backupDryRun(agentsDir: agentsDir);
+      expect(preview.status, BackupStatus.checkFailed);
+      expect(preview.errorMessage, contains('AGENTS.consolidated.md'));
+      final push = await adapter.backupPush(
+        agentsDir: agentsDir,
+        message: 'Blocked by budget validation',
+      );
+      expect(push.status, BackupStatus.checkFailed);
+      expect(push.errorMessage, contains('AGENTS.consolidated.md'));
+    });
+
     test('checkAll validates rules/*.md in custom-named profile directories', () async {
       final customProfileDir = p.join(tempRoot.path, 'custom-profile');
       final initRes = await adapter.initConfig(

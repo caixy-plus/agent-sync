@@ -89,7 +89,7 @@ agent-sync sync --verbose
 | `agent-sync skill remove <name>` | Remove one shared skill and keep a recoverable backup |
 | `agent-sync watch <install\|uninstall\|status> [--no-load]` | Manage silent OS file watcher (`launchd` / `systemd`) |
 | `agent-sync doctor` | Verify agent links, MCode skills/agents, exclusions and run validators |
-| `agent-sync check [path...]` | Check 3D instruction budget (`<=200` lines, `<=12 KB`, `<=300` chars/line) & rule YAML |
+| `agent-sync check [path...]` | Check rule YAML and instruction budgets (≤200 lines, ≤12 KB, ≤300 chars/line), including generated consolidated instructions when present |
 | `agent-sync check-skills [path...]` | Validate skill frontmatter (`name`, `description`) and helper scripts |
 | `agent-sync check-links [path...]` | Verify local relative Markdown links |
 | `agent-sync audit-skips [repo]` | Detect newly added `.skip` / `.only` / `#[ignore]` markers in git diffs |

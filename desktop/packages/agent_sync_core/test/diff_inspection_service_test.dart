@@ -48,6 +48,22 @@ void main() {
       }
     });
 
+    test('consolidated rules point to the active custom profile', () async {
+      final custom = p.join(homeDir, 'work profile');
+      final init = await engine.initConfig(
+        targetDir: custom,
+        template: TemplateKind.standard,
+      );
+      expect(init.isSuccess, isTrue, reason: init.combinedOutput);
+      final sync = await engine.sync(agentsDir: custom);
+      expect(sync.isSuccess, isTrue, reason: sync.combinedOutput);
+      final text = File(p.join(custom, '.generated', 'AGENTS.consolidated.md'))
+          .readAsStringSync();
+      expect(text, contains('`~/work profile/rules/`'));
+      final overview = await service.inspect(env: env, agentsDir: custom);
+      expect(overview.isClean, isTrue, reason: overview.driftFiles.toString());
+    });
+
     test('returns isClean == true after initConfig + sync and preserves strict read-only invariant', () async {
       final initRes = await engine.initConfig(
         targetDir: agentsDir,

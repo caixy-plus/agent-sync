@@ -256,9 +256,16 @@ class ConfigDiffInspector {
     // 3. Consolidated instructions (Codex & OpenCode).
     if (globalRaw != null) {
       if (canonicalRules.isNotEmpty) {
+        // Match the physical directories and home abbreviation used by sync.
+        final root = _probe.safeResolve(home);
+        final rules = p.join(_probe.safeResolve(normalizedAgentsDir), 'rules');
+        final rulesPath = p.isWithin(root, rules)
+            ? p.join('~', p.relative(rules, from: root))
+            : rules;
         final expectedConsolidated = targetRenderer.renderConsolidatedAgentsMd(
           globalInstructionsRaw: globalRaw,
           canonicalRules: canonicalRules.map((e) => e.rule).toList(),
+          rulesPath: rulesPath.replaceAll(p.separator, '/'),
         );
         final consolidatedPath = p.join(
           normalizedAgentsDir,

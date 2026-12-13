@@ -90,6 +90,9 @@ is_always_loaded_instruction_file() {
     AGENTS.md|CLAUDE.md|GEMINI.md) return 0 ;;
   esac
   norm_p="$(normalize_path "$1")"
+  case "$norm_p" in
+    */.generated/AGENTS.consolidated.md) return 0 ;;
+  esac
   real_agents="$(realpath_dir "$AGENTS_DIR")"
   case "$norm_p" in
     "$real_agents/global/instructions.md"|"$real_agents/global/claude/instructions.md") return 0 ;;
@@ -499,6 +502,10 @@ run_cmd_check() {
   for t in "${targets[@]}"; do
     if [ -d "$t" ]; then
       collect_dir_targets_cli "$t" >> "$tmp_list"
+      # Budget the rendered document. Relative links are checked at their sources.
+      if [ -f "$t/.generated/AGENTS.consolidated.md" ]; then
+        normalize_path "$t/.generated/AGENTS.consolidated.md" >> "$tmp_list"
+      fi
       collect_skill_dirs "$t" >> "$tmp_skills"
     elif [ -f "$t" ]; then
       norm="$(normalize_path "$t")"

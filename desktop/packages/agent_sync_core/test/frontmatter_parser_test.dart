@@ -303,6 +303,28 @@ Manual checklist.
       expect(consolidated, contains('(manual `@` reference)'));
     });
 
+    test('conditional index fits long glob lists without losing scope', () {
+      final paths = List.generate(9, (i) => '**/schema-${i + 1}/**/*.sql');
+      final rule = parser.parseRule(
+        '---\ntrigger: glob\ndescription: Check migration safety\npaths:\n'
+        '${paths.map((path) => '  - "$path"').join('\n')}\n---\nInspect migrations.\n',
+        path: 'rules/schema-migrations.md',
+      );
+      final result = parser.renderConsolidatedAgentsMd(
+        globalInstructionsRaw: '# Instructions\n',
+        canonicalRules: [rule],
+      );
+      expect(result, contains('schema-migrations.md'));
+      expect(result, contains('Check migration safety'));
+      for (final path in paths) {
+        expect(result, contains(path));
+      }
+      expect(
+        const BudgetCalculator().measureMaxLineChars(result),
+        lessThanOrEqualTo(BudgetCalculator.defaultMaxLineChars),
+      );
+    });
+
     test('renderAgySubagent and renderClaudeSubagent emit expected frontmatter and markers', () {
       const rawSubagent = '''---
 name: reviewer

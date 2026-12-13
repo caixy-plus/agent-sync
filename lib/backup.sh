@@ -84,11 +84,19 @@ if [ "$DRY_RUN" = false ] && [ "$NO_SYNC" = false ]; then
   "${BASH:-bash}" "$TOOL_DIR/lib/sync.sh" --agents-dir "$AGENTS_DIR" --home "$TARGET_HOME" -q
 fi
 
+validate_before_backup() {
+  local report rc
+  report="$("${BASH:-bash}" "$TOOL_DIR/lib/validate.sh" "$@" 2>&1)" || {
+    rc=$?
+    printf 'ERROR: pre-backup validation failed (%s)\n%s\n' "$1" "$report" >&2
+    exit "$rc"
+  }
+}
+
 if [ "$NO_VERIFY" = false ]; then
-  VALIDATOR="$TOOL_DIR/lib/validate.sh"
-  "${BASH:-bash}" "$VALIDATOR" check "$AGENTS_DIR" >/dev/null
+  validate_before_backup check "$AGENTS_DIR"
   if [ -d "$AGENTS_DIR/skills" ]; then
-    "${BASH:-bash}" "$VALIDATOR" check-skills "$AGENTS_DIR/skills" >/dev/null
+    validate_before_backup check-skills "$AGENTS_DIR/skills"
   fi
   link_targets=()
   for p in "$AGENTS_DIR/global/instructions.md" "$AGENTS_DIR/global/claude/instructions.md" \
@@ -96,7 +104,7 @@ if [ "$NO_VERIFY" = false ]; then
     [ -e "$p" ] && link_targets+=("$p")
   done
   if [ "${#link_targets[@]}" -gt 0 ]; then
-    "${BASH:-bash}" "$VALIDATOR" check-links "${link_targets[@]}" >/dev/null
+    validate_before_backup check-links "${link_targets[@]}"
   fi
 fi
 

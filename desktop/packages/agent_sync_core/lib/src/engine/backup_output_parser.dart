@@ -6,6 +6,11 @@ import '../models/enums.dart';
 class BackupOutputParser {
   const BackupOutputParser();
 
+  // Older engines discarded validator output and only returned a failure code.
+  static bool _validationFailed(EngineResult result, String raw) =>
+      !result.isSuccess &&
+      (raw.isEmpty || raw.contains('ERROR: pre-backup validation failed'));
+
   static final RegExp _cleanPattern = RegExp(
     r'OK\s+[—-]\s+(.+?)\s+\(([^)]+)\)\s+is clean and up to date with origin/',
   );
@@ -150,9 +155,7 @@ class BackupOutputParser {
       );
     }
 
-    // `lib/backup.sh:89-100` runs `check`, `check-skills`, `check-links` with
-    // `>/dev/null` under `set -e`, so validation failure exits 1 silently.
-    if (!result.isSuccess && raw.trim().isEmpty) {
+    if (_validationFailed(result, raw)) {
       return BackupPreview(
         status: BackupStatus.checkFailed,
         isGitRepo: true,
@@ -163,8 +166,9 @@ class BackupOutputParser {
         unpushedCommits: const <String>[],
         isClean: false,
         rawOutput: raw,
-        errorMessage:
-            'Pre-backup validation check failed silently; run checkAll() for violation details.',
+        errorMessage: raw.isEmpty
+            ? 'Pre-backup validation check failed silently; run checkAll() for violation details.'
+            : raw,
       );
     }
 
@@ -296,7 +300,7 @@ class BackupOutputParser {
       );
     }
 
-    if (!result.isSuccess && raw.trim().isEmpty) {
+    if (_validationFailed(result, raw)) {
       return BackupResult(
         status: BackupStatus.checkFailed,
         success: false,
@@ -304,8 +308,9 @@ class BackupOutputParser {
         isDiverged: false,
         aheadCount: 0,
         behindCount: 0,
-        errorMessage:
-            'Pre-backup sync or validation check failed silently; run checkAll() for violation details.',
+        errorMessage: raw.isEmpty
+            ? 'Pre-backup sync or validation check failed silently; run checkAll() for violation details.'
+            : raw,
         rawResult: result,
       );
     }

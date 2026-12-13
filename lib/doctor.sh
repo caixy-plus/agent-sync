@@ -167,10 +167,11 @@ fi
 echo "5. Budget, schema & link validators"
 if [ -d "$AGENTS_DIR" ]; then
   VALIDATOR="$TOOL_DIR/lib/validate.sh"
-  if "${BASH:-bash}" "$VALIDATOR" check "$AGENTS_DIR" >/dev/null 2>&1; then
+  if report="$("${BASH:-bash}" "$VALIDATOR" check "$AGENTS_DIR" 2>&1)"; then
     ok "3D instruction budget & rule schema"
   else
     fail "budget/schema check failed (run 'agent-sync check $AGENTS_DIR')"
+    printf '%s\n' "$report" | sed 's/^/         /'
   fi
   if [ -d "$AGENTS_DIR/skills" ]; then
     if "${BASH:-bash}" "$VALIDATOR" check-skills "$AGENTS_DIR/skills" >/dev/null 2>&1; then
