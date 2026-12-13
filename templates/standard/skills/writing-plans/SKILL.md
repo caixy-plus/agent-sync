@@ -56,7 +56,7 @@ its neighbor. Each task ends with an independently testable deliverable.
 ```markdown
 # [Feature Name] Implementation Plan
 
-> **For agentic workers:** Use [`executing-plans`](../executing-plans/SKILL.md) to implement this plan task-by-task after user approval. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** Use the `executing-plans` skill to implement this plan task-by-task after user approval. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** [One sentence describing what this builds]
 
@@ -90,6 +90,10 @@ owns the code, in that task's own step style.]
 ```
 
 ## Task Structure
+
+Use `### Task 1: Title` or `### 任务 1：标题` with a unique ID for each task.
+Keep the ID stable when translating. Refer to skills by name inside the
+saved plan, since it lives outside the skills directory.
 
 ````markdown
 ### Task N: [Component Name]
@@ -174,6 +178,6 @@ Fix issues inline before presenting the plan.
 After saving and self-reviewing the plan, link it for your human partner to
 review and confirm before modifying any business code:
 
-> "Plan complete and saved to `<plan-path>`. Please review the plan. Does it capture what you want, and are you ready to proceed with [`executing-plans`](../executing-plans/SKILL.md)?"
+> "Plan complete and saved to `<plan-path>`. Please review the plan. Does it capture what you want, and are you ready to proceed with `executing-plans`?"
 
 Once confirmed, execute task-by-task using [`executing-plans`](../executing-plans/SKILL.md) (paired with [`test-driven-development`](../test-driven-development/SKILL.md)).

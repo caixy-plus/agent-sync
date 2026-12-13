@@ -31,11 +31,22 @@ Four things stop you, and only these: an irreversible or destructive operation; 
 
 ## Setup
 
-Check that you are in the intended working tree or isolated worktree before editing.
+Check that you are in the intended project before editing. The scripts accept
+`### Task 1: Title` and `### 任务 1：标题`. Use the same task IDs in the ledger.
+
+- In a Git worktree without a first commit, use the normal scripts. Pass
+  `UNBORN` from `task-start` unchanged to `task-done`. Verify and record the
+  task before any authorized initial commit.
+- For a new project without Git, first confirm the intended project root
+  from the request and workspace. Keep a temporary ledger outside the project,
+  read tasks directly, and record each command, exit code and result manually.
+  Apply the same verification and review gates. Never initialize a repository
+  or create a commit just to run these helpers. If a repository was expected,
+  resolve the working directory first.
 
 Conversation memory does not survive compaction. Track progress in a ledger file, not only in chat todos. Harness todos are a live view; the ledger is the record.
 
-- Run this skill's `scripts/sdd-workspace PLAN_FILE` (via `bash` from the working tree you are executing in) — it prints the plan's git-ignored directory (`<repo-root>/.superpowers/sdd/<plan-basename>/`), home to every artifact for THIS plan: ledger, briefs, review packages. Another plan's directory is never yours to read or write.
+- In Git, run this skill's `scripts/sdd-workspace PLAN_FILE` (via `bash` from the working tree you are executing in) — it prints the plan's git-ignored directory (`<repo-root>/.superpowers/sdd/<plan-basename>/`), home to every artifact for THIS plan: ledger, briefs, review packages. Another plan's directory is never yours to read or write.
 - Check for this plan's ledger at `<workspace>/progress.md`. If its first line names your plan file, tasks with a `Task <N>: complete` line are DONE — do not redo them; resume at the first task without one. After compaction, trust the ledger and `git log` / `git diff` over your own recollection.
 - Create the ledger with its identity as the first line: `# SDD ledger — plan: <plan file path>`.
 - `git clean -fdx` will destroy the workspace (it is git-ignored scratch); if that happens, recover from `git log` and `git status`.
@@ -52,7 +63,7 @@ Keep context lean: redirect long test output to a file in the workspace and read
 
 ### 1. Take the task
 
-- Run `bash <this-skill-dir>/scripts/task-start PLAN_FILE N` from the working tree you are executing in. It prints the brief path and `BASE` (`HEAD` SHA) in one call. Read the brief for every task, including ones you remember from setup — the brief has exact values, signatures, and test cases.
+- In Git, run `bash <this-skill-dir>/scripts/task-start PLAN_FILE N` from the working tree you are executing in. It prints the brief path and `BASE` (`HEAD` SHA or `UNBORN`) in one call. Read the brief for every task, including ones you remember from setup — the brief has exact values, signatures, and test cases.
 - Mark the task's todo `in_progress`.
 
 ### 2. Work the steps
@@ -72,7 +83,7 @@ Respect global git discipline: run per-task `git commit` **only** when the user 
 Before recording a task's ledger line, all of the following must be true with observed evidence in this session:
 
 - Every test the brief names exists, ran in this task, and you read its output.
-- The final test run for the task passed — `scripts/task-done` is that run, writing the command and result into the ledger line.
+- The final test run for the task passed and the ledger has its command and result. Use `task-done` in Git and record the same evidence manually outside Git.
 - Every `Expected:` line in the brief was compared against real output.
 - Every deviation from the brief has a `Ruling:` line in the ledger.
 
@@ -80,18 +91,21 @@ If any item is missing, the task is not complete: finish it.
 
 ### 4. Complete the task
 
-Run `bash <this-skill-dir>/scripts/task-done PLAN_FILE N BASE -- <test command>` from the working tree with the test command for the whole task. It runs the tests, stores full output in the workspace, prints the tail, and — only if exit code is 0 — appends:
+In Git, run `bash <this-skill-dir>/scripts/task-done PLAN_FILE N BASE -- <test command>` from the working tree with the test command for the whole task. It runs the tests, stores full output in the workspace, prints the tail, and — only if exit code is 0 — appends:
 
 `Task <N>: complete (commits <base7>..<head7>, tests: <command> → <result>)`
 
-A failing run records nothing. When it records, mark the todo complete and take the next task.
+Before the first commit the ledger identifies the working tree instead of a commit range. A failed run or a HEAD change during verification leaves the task open.
+Review any intervening changes and rerun the affected checks. Mark the todo
+complete only after recording a successful result.
 
 ## Final Review
 
 Perform one whole-change review under [`code-review`](../code-review/SKILL.md) before finishing:
 
-- **If per-task commits were made (`MERGE_BASE..HEAD` has commits):** run `bash <this-skill-dir>/scripts/review-package PLAN_FILE MERGE_BASE HEAD` (`MERGE_BASE` = e.g. `git merge-base main HEAD`) and review from the generated package file.
-- **If edits remain uncommitted in the working tree:** run [`code-review`](../code-review/SKILL.md) directly against the full working-tree `git diff` (never mark unexecuted checks as `PASS`).
+- **If the project started without a commit**, review the full project changes directly, including new files. In Git inspect staged, unstaged and untracked files and any initial commit. Do not invent a base for `review-package`.
+- **If per-task commits were made against an existing base (`MERGE_BASE..HEAD` has commits):** run `bash <this-skill-dir>/scripts/review-package PLAN_FILE MERGE_BASE HEAD` (`MERGE_BASE` = e.g. `git merge-base main HEAD`) and review from the generated package file.
+- **If edits remain uncommitted in the working tree:** run [`code-review`](../code-review/SKILL.md) directly against unstaged and staged diffs plus relevant untracked files from `git status --short` (never mark unexecuted checks as `PASS`).
 
 **With a subagent tool:** dispatch a fresh reviewer per [`requesting-code-review`](../requesting-code-review/SKILL.md) on the most capable available model with the review scope/package, plan and spec paths, the plan's `Review Focus` section verbatim, and the ledger's `Ruling:` lines. Do not skip it or replace it with your own read of the diff.
 

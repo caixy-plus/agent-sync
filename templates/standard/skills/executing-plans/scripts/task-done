@@ -5,7 +5,7 @@
 # A failing command records nothing: the task is not complete.
 #
 # Usage: task-done PLAN_FILE TASK_NUMBER BASE -- TEST_COMMAND [ARGS...]
-#   BASE is the SHA task-start printed; the completion line records BASE..HEAD.
+#   Pass the BASE from task-start unchanged, including UNBORN.
 # Exit: the test command's exit status.
 set -euo pipefail
 
@@ -20,10 +20,23 @@ base=$3
 shift 4
 sdd="$(cd "$(dirname "$0")" && pwd)"
 
-# The repository the workspace and ledger belong to (see sdd-repo); BASE and
-# HEAD are read there, not in the bare cwd.
-repo=$("${BASH:-bash}" "$sdd/sdd-repo" --with-commit)
-git -C "$repo" rev-parse --verify --quiet "$base" >/dev/null || { echo "bad BASE: $base" >&2; exit 2; }
+repo=$("${BASH:-bash}" "$sdd/sdd-repo")
+# A commit ID (or UNBORN) alone cannot distinguish two branches.
+head_ref() {
+  git -C "$repo" symbolic-ref -q HEAD || [ "$?" -eq 1 ]  # Detached HEAD has no ref.
+}
+before_ref=$(head_ref)
+before=$("${BASH:-bash}" "$sdd/sdd-repo" --base)
+if [ "$base" = UNBORN ] || [ "$before" = UNBORN ]; then
+  [ "$base" = "$before" ] || {
+    echo "Task baseline does not match the current history. Check the worktree and run task-start again." >&2
+    exit 2
+  }
+  range="working tree before first commit"
+else
+  git -C "$repo" rev-parse --verify --quiet "$base^{commit}" >/dev/null || { echo "bad BASE: $base" >&2; exit 2; }
+  range="commits $(git -C "$repo" rev-parse --short=7 "$base")..$(git -C "$repo" rev-parse --short=7 "$before")"
+fi
 
 dir=$("${BASH:-bash}" "$sdd/sdd-workspace" "$plan")
 log="$dir/task-${n}-tests.log"
@@ -48,8 +61,15 @@ if [ "$rc" -ne 0 ]; then
   exit "$rc"
 fi
 
+after=$("${BASH:-bash}" "$sdd/sdd-repo" --base)
+after_ref=$(head_ref)
+if [ "$after" != "$before" ] || [ "$after_ref" != "$before_ref" ]; then
+  echo "task-done: HEAD changed during verification. Task $n NOT recorded. Review the changes and rerun." >&2
+  exit 2
+fi
+
 last=$(grep -v '^[[:space:]]*$' "$log" | tail -n 1) || last="(no output)"
 [ -f "$ledger" ] || printf '# SDD ledger — plan: %s\n' "$plan" > "$ledger"
-line="Task $n: complete (commits $(git -C "$repo" rev-parse --short=7 "$base")..$(git -C "$repo" rev-parse --short=7 HEAD), tests: $cmd → $last)"
+line="Task $n: complete ($range, tests: $cmd → $last)"
 printf '%s\n' "$line" >> "$ledger"
 echo "ledger: $line"

@@ -34,7 +34,7 @@ else
   out="$dir/task-${n}-brief.md"
 fi
 
-# A task heading is `Task` followed by an ID: letters and digits, optionally
+# A task heading starts with Task or 任务 and an ID: letters and digits, optionally
 # dot-separated, containing at least one digit (3, 6b, A1, 2.1). The digit
 # keeps headings like "## Task Overview" or "#### Task notes" from becoming
 # task boundaries. The ID is compared to TASK_NUMBER as a whole string, so
@@ -43,11 +43,6 @@ fi
 # whose ID extends the requested one with a letter or dot is a sub-task and
 # stays in its brief (### Task 7 keeps #### Task 7a), as it always has.
 # Depth alone is not enough: plans drift from "## Task 1" to "### Task 2".
-#
-# The word stays the English literal "Task", whatever language the rest of
-# the plan is in. A plan with no Task headings at all usually translated it
-# ("## Tarea 1"), so list the headings shaped like tasks before the
-# not-found error instead of implying the plan has no task 1 (#2496).
 #
 # A fence that never closes hides every Task heading after it (#2436). When
 # it hides one while the requested task is being captured, that task's end
@@ -61,19 +56,22 @@ fi
 rc=0
 TASK_BRIEF_PLAN="$plan" awk -v n="$n" '
   /^```/ { infence = !infence; if (infence) { fence_line = NR; hidden = 0 } }
-  infence && /^#+[ \t]+Task[ \t]/ { hidden = 1 }
-  !infence && /^#+[ \t]+Task[ \t]/ {
-    id = $0
-    sub(/^#+[ \t]+Task[ \t]+/, "", id)
-    if (match(id, /^[A-Za-z0-9]+(\.[A-Za-z0-9]+)*/) && substr(id, 1, RLENGTH) ~ /[0-9]/) {
-      tasks++
-      id = substr(id, 1, RLENGTH)
-      match($0, /^#+/)
-      subtask = intask && RLENGTH > level && substr(id, 1, length(n)) == n \
-        && substr(id, length(n) + 1, 1) ~ /[A-Za-z.]/
-      if (!subtask) {
-        intask = (id == n)
-        level = RLENGTH
+  /^#+[ \t]+(Task[ \t]+|任务[ \t]*)/ {
+    if (infence) {
+      hidden = 1
+    } else {
+      id = $0
+      sub(/^#+[ \t]+(Task[ \t]+|任务[ \t]*)/, "", id)
+      if (match(id, /^[A-Za-z0-9]+(\.[A-Za-z0-9]+)*/) && substr(id, 1, RLENGTH) ~ /[0-9]/) {
+        tasks++
+        id = substr(id, 1, RLENGTH)
+        match($0, /^#+/)
+        subtask = intask && RLENGTH > level && substr(id, 1, length(n)) == n \
+          && substr(id, length(n) + 1, 1) ~ /[A-Za-z.]/
+        if (!subtask) {
+          intask = (id == n)
+          level = RLENGTH
+        }
       }
     }
   }
@@ -88,9 +86,9 @@ TASK_BRIEF_PLAN="$plan" awk -v n="$n" '
       print "task-brief: warning: " where "; it hides no Task heading, so this brief is complete" | "cat >&2"
     }
     # An open fence that hid Task headings already explains why none were
-    # seen; the English-word hint would contradict it.
+    # seen; the heading hint would contradict it.
     if (!tasks && shaped && !(infence && hidden)) {
-      print "task-brief: no task headings found. Task headings must use the English word \"Task\" (\"### Task 1: ...\"), even when the rest of the plan is in another language. Headings shaped like tasks:" | "cat >&2"
+      print "task-brief: no task headings found. Use Task 1 or 任务 1. Headings shaped like tasks:" | "cat >&2"
       for (i = 1; i <= shaped; i++) print "  " shaped_heading[i] | "cat >&2"
     }
   }

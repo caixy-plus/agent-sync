@@ -12,43 +12,31 @@
 # in an installed plugin, is in the wrong place: guessing a repository from
 # the plan would silently act on whichever checkout the path points into.
 #
-# Outside any working tree, stop. --with-commit also stops on a repository
-# with no commit yet, for callers that need HEAD as a BASE or a review
-# range. The message covers both ways to get here: running from the wrong
-# directory (where 'git init' would be the wrong fix) and a new project
-# that has no repository or commit yet.
-#
-# Single source of truth for which repository the SDD and executing-plans
-# scripts work in, so no two of them can disagree.
-#
-# Usage: sdd-repo [--with-commit]
+# --base prints the task baseline, including a branch with no first commit.
+# Review packages still require a real commit.
 set -euo pipefail
 
-with_commit=false
-if [ "${1:-}" = "--with-commit" ]; then
-  with_commit=true
-  shift
-fi
+case "$#:${1:-}" in
+  0:|1:--base|1:--with-commit) ;;
+  *) echo "usage: sdd-repo [--base|--with-commit]" >&2; exit 2 ;;
+esac
 
-if [ $# -ne 0 ]; then
-  echo "usage: sdd-repo [--with-commit]" >&2
+if ! root=$(git rev-parse --show-toplevel); then
+  echo "Run SDD scripts inside the intended git working tree (current directory: $PWD)." >&2
   exit 2
 fi
 
-if root=$(git rev-parse --show-toplevel 2>/dev/null); then
-  if [ "$with_commit" = false ] || git -C "$root" rev-parse --verify --quiet HEAD >/dev/null; then
-    printf '%s\n' "$root"
-    exit 0
-  fi
-  said=$(git -C "$root" rev-parse --verify HEAD 2>&1 >/dev/null) || true
+if [ "$#" -eq 0 ]; then
+  printf '%s\n' "$root"
+elif head=$(git rev-parse --verify --quiet 'HEAD^{commit}'); then
+  if [ "$1" = --base ]; then printf '%s\n' "$head"; else printf '%s\n' "$root"; fi
+elif [ "$1" = --base ] && ref=$(git symbolic-ref -q HEAD) && [[ "$ref" = refs/heads/* ]]; then
+  # Only a missing local branch qualifies. Do not hide unreadable refs.
+  rc=0
+  git show-ref --verify --quiet "$ref" || rc=$?
+  [ "$rc" = 1 ] || { echo "Cannot resolve HEAD in $root" >&2; exit 2; }
+  echo UNBORN
 else
-  said=$(git rev-parse --show-toplevel 2>&1 >/dev/null) || true
+  echo "No valid HEAD in $root. Review uncommitted changes directly before the first commit." >&2
+  exit 2
 fi
-
-# git's own first line always follows the shared message: where git refuses
-# a working tree the caller is inside (dubious ownership, git missing from
-# PATH, the cwd inside .git), the shared message alone would be wrong, and
-# git's line names the real fix.
-echo "SDD scripts must run from inside the git working tree you're executing in, with at least one commit (current directory: $PWD). If this is a new project, run 'git init' and make a first commit, then rerun." >&2
-echo "git said: ${said%%$'\n'*}" >&2
-exit 2
