@@ -1,54 +1,58 @@
-# agent-sync
+<div align="center">
 
-[English](README.md) · [简体中文](README.zh-CN.md)
+<h1>Agent Sync</h1>
 
-Single-source-of-truth CLI and guardrail engine for syncing global instructions,
-modular rules, skills and custom subagents across
-**Antigravity (AGY)**, **Claude Code**, **Codex**, **Cursor**, **OpenCode**, and
-**MiniMax Code (MCode)** on **macOS**, **Linux**, **WSL2**, and **Windows** — with
-**zero Python, Node.js, or `jq` dependencies** for core shell sync.
+<p><strong>Single-Source-of-Truth CLI, Guardrails &amp; Desktop App for AI Coding Agents</strong></p>
 
-A native macOS, Windows, and Linux app provides a dashboard, profile switching, and backups. [Desktop setup and verification](desktop/README.md)
+<p>Sync global instructions, modular rules, skills, and custom subagents across Antigravity, Claude Code, Codex, Cursor, OpenCode, and MiniMax Code — with zero runtime dependencies.</p>
 
-## Architecture: Engine vs. Personal Config
+<p>
+  <a href="https://github.com/caixy-plus/agent-sync/releases/latest"><img src="https://img.shields.io/github/v/release/caixy-plus/agent-sync?style=flat-square&label=Release&color=blue" alt="Latest Release" /></a>
+  <img src="https://img.shields.io/badge/Platforms-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20WSL2-555555?style=flat-square" alt="Platforms" />
+  <img src="https://img.shields.io/badge/Core-Zero--Dep_Shell_%2B_Flutter_Desktop-7c3aed?style=flat-square" alt="Zero-Dep Shell + Flutter Desktop" />
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/caixy-plus/agent-sync?style=flat-square&label=License" alt="MIT License" /></a>
+</p>
 
-`agent-sync` cleanly separates the **tool engine** from **your personal config data**:
+<p>
+  <strong>English</strong> ·
+  <a href="README.zh-CN.md">简体中文</a>
+</p>
 
-```text
-agent-sync (installed to ~/.local/share/agent-sync)
-  ├── bin/agent-sync       Unified CLI (init / sync / watch / check / doctor / backup)
-  ├── lib/                 Cross-platform sync, init, doctor, backup
-  └── templates/           Starter kits: minimal | standard
-          │
-          ▼  (init copies starter once; sync links & renders)
-~/.agent-config/ (your private data — optional private git repo)
-  ├── global/instructions.md
-  ├── rules/*.md
-  ├── skills/<name>/SKILL.md  (+ skills-exclude.md)
-  ├── agents/*.md
-  └── experience/
-```
+<p>
+  <a href="#highlights">Highlights</a> ·
+  <a href="#download--install">Download</a> ·
+  <a href="#quick-start">Quick Start</a> ·
+  <a href="#safety--guardrails">Safety &amp; Guardrails</a> ·
+  <a href="#for-developers">For Developers</a>
+</p>
 
-- **Zero lock-in & safe upgrades**: Upgrading `agent-sync` never conflicts with your personal rules or skills.
-- **Keep your backup private**: `agent-sync` never binds any remote repository URL. Bind `~/.agent-config/` to your own private git repo if you want cloud backup.
+</div>
 
-## Cross-Agent Mapping
+---
 
-| Agent | Global Instructions | Modular Rules | Global Skills | Custom Subagents |
-|---|---|---|---|---|---|
-| **AGY** | `~/.gemini/config/AGENTS.md` & `~/.gemini/GEMINI.md` | `~/.gemini/config/rules/*.md` | `~/.gemini/config/skills/<name>` + `~/.agents/skills/` (`## agy` hidden via `skills.json`) | `~/.gemini/config/plugins/agent-config-subagents/agents/*.md` |
-| **Claude Code** | `~/.claude/CLAUDE.md` (thin `@` import) | `~/.claude/rules/*.md` | `~/.claude/skills/<name>` | `~/.claude/agents/*.md` |
-| **Codex** | `~/.codex/AGENTS.md` (consolidated) | Inlined / indexed | Native `~/.agents/skills/` (`## codex` via `config.toml`) | — |
-| **Cursor** | `~/.cursor/AGENTS.md` | `~/.cursor/rules/*.mdc` | Native `~/.agents/skills/` | — |
-| **OpenCode** | `~/.config/opencode/AGENTS.md` (consolidated) | Inlined / indexed | Native `~/.agents/skills/` | — |
-| **MiniMax Code (MCode)** | `~/.minimax/AGENTS.md` | — | `~/.minimax/skills/<name>` | `~/.minimax/agents/<name>/agent.md` (create-only) |
+## Highlights
 
-> **MiniMax Code (MCode)** reads global instructions from `AGENTS.md` in its
-> data directory. Agent Sync links the shared instructions, preserves an
-> existing standalone file, and reports differences in `doctor`. Existing
-> MCode custom agent directories and their metadata stay under MCode's control.
+- **Six-Agent Single Source of Truth** — Write your rules, skills, and subagents once in `~/.agent-config/` and sync seamlessly to **Antigravity (AGY)**, **Claude Code**, **Codex**, **Cursor**, **OpenCode**, and **MiniMax Code (MCode)**.
+- **Zero-Dependency Core Engine** — Core sync, link management, OS file watching, and guardrail validators run in pure POSIX Shell / PowerShell with **no Python, Node.js, or `jq` dependencies**.
+- **Engine vs. Personal Config Separation** — Keeps the tool engine (`~/.local/share/agent-sync`) strictly separate from your personal `~/.agent-config/` data so upgrading `agent-sync` never conflicts with your customizations.
+- **Native Desktop Companion App** — Cross-platform Flutter app for **macOS, Windows, and Linux** offering a status dashboard, profile switching, backup controls, and skill authoring via installed CLI agents (see [desktop guide](desktop/README.md)).
+- **Built-in Guardrails & Diagnostics** — Includes `doctor`, `check` (≤200 lines, ≤12 KB, ≤300 chars/line instruction budgets), `check-skills`, `check-links`, and `audit-skips` to prevent instruction bloat or silenced tests.
+- **Curated Starter Templates & Recoverable Skill Ops** — Start lean with `minimal` or adopt `standard` (14 engineering skills, 3 read-only subagents, and language rules), with automatic recoverable backups when removing shared skills.
 
-See [docs/architecture.md](docs/architecture.md) and [validator documentation](docs/validation.md) for details.
+---
+
+## Download & Install
+
+Prebuilt desktop installers for **macOS, Windows, and Linux** are published on [GitHub Releases](https://github.com/caixy-plus/agent-sync/releases):
+
+| Platform | Package | Download |
+| :--- | :--- | :--- |
+| **macOS** (Apple Silicon) | `.dmg` (`Agent-Sync-macOS-arm64.dmg`) | [Latest Release](https://github.com/caixy-plus/agent-sync/releases/latest) |
+| **Windows** (x64) | `.exe` (`Agent-Sync-Windows-x64.exe`) | [Latest Release](https://github.com/caixy-plus/agent-sync/releases/latest) |
+| **Linux** (x64) | `.tar.gz` (`Agent-Sync-Linux-x64.tar.gz`) | [Latest Release](https://github.com/caixy-plus/agent-sync/releases/latest) |
+| **CLI Only** | `install.sh` / `install.ps1` | [Quick Start](#quick-start) |
+
+---
 
 ## Quick Start
 
@@ -70,7 +74,7 @@ agent-sync doctor
 agent-sync watch install
 ```
 
-### Windows (PowerShell 5.1+ / Git for Windows)
+### Windows (`PowerShell 5.1+` / Git for Windows)
 
 ```powershell
 git clone https://github.com/caixy-plus/agent-sync.git "$env:LOCALAPPDATA\agent-sync"
@@ -80,53 +84,84 @@ agent-sync init --template standard
 agent-sync sync --verbose
 ```
 
-## CLI Reference
+> [!TIP]
+> On the desktop **Skills** page, open **管理技能** and choose **新增技能** or **用智能体修改** to author skills directly inside an interactive terminal with your preferred agent.
+
+---
+
+## Safety & Guardrails
+
+- **Private-First Backup Model** — `agent-sync` never binds any third-party remote URL or runs background pushes. Bind `~/.agent-config/` to **your own** private repository when ready (see [docs/backup-guide.md](docs/backup-guide.md)).
+- **Non-Destructive Sync & MCode Isolation** — Existing standalone `AGENTS.md` files or MCode custom agent metadata are preserved and surfaced in `doctor` diagnostics rather than overwritten silently.
+- **Recoverable Skill Removal** — `agent-sync skill remove <name>` (and desktop **删除技能**) retains a recoverable backup folder before updating managed symlinks.
+- **Instruction & Test Integrity Checks** — Enforces rule YAML validity, `≤200` lines / `≤12 KB` / `≤300` chars-per-line budgets, valid relative links, and git-diff checks against newly added `.skip` / `.only` / `#[ignore]` markers.
+
+---
+
+## For Developers
+
+Detailed specifications live in [docs/architecture.md](docs/architecture.md), [docs/validation.md](docs/validation.md), and [desktop/README.md](desktop/README.md).
+
+<details>
+<summary><b>Architecture: Engine vs. Personal Config</b></summary>
+
+```text
+agent-sync (installed to ~/.local/share/agent-sync)
+  ├── bin/agent-sync       Unified CLI (init / sync / watch / check / doctor / backup)
+  ├── lib/                 Cross-platform sync, init, doctor, backup
+  └── templates/           Starter kits: minimal | standard
+          │
+          ▼  (init copies starter once; sync links & renders)
+~/.agent-config/ (your private data — optional private git repo)
+  ├── global/instructions.md
+  ├── rules/*.md
+  ├── skills/<name>/SKILL.md  (+ skills-exclude.md)
+  ├── agents/*.md
+  └── experience/
+```
+
+</details>
+
+<details>
+<summary><b>Cross-Agent Mapping Matrix</b></summary>
+
+| Agent | Global Instructions | Modular Rules | Global Skills | Custom Subagents |
+| :--- | :--- | :--- | :--- | :--- |
+| **AGY** | `~/.gemini/config/AGENTS.md` & `~/.gemini/GEMINI.md` | `~/.gemini/config/rules/*.md` | `~/.gemini/config/skills/<name>` + `~/.agents/skills/` (`## agy` hidden via `skills.json`) | `~/.gemini/config/plugins/agent-config-subagents/agents/*.md` |
+| **Claude Code** | `~/.claude/CLAUDE.md` (thin `@` import) | `~/.claude/rules/*.md` | `~/.claude/skills/<name>` | `~/.claude/agents/*.md` |
+| **Codex** | `~/.codex/AGENTS.md` (consolidated) | Inlined / indexed | Native `~/.agents/skills/` (`## codex` via `config.toml`) | — |
+| **Cursor** | `~/.cursor/AGENTS.md` | `~/.cursor/rules/*.mdc` | Native `~/.agents/skills/` | — |
+| **OpenCode** | `~/.config/opencode/AGENTS.md` (consolidated) | Inlined / indexed | Native `~/.agents/skills/` | — |
+| **MiniMax Code (MCode)** | `~/.minimax/AGENTS.md` | — | `~/.minimax/skills/<name>` | `~/.minimax/agents/<name>/agent.md` (create-only) |
+
+</details>
+
+<details>
+<summary><b>CLI Reference &amp; Starter Templates</b></summary>
 
 | Command | Description |
-|---|---|
+| :--- | :--- |
 | `agent-sync init [--template minimal\|standard] [--git] [--force]` | Scaffold `~/.agent-config/` non-destructively |
 | `agent-sync sync [--only all\|links\|rules\|agents] [--adopt] [-v\|-q]` | Sync links, skills, bidirectional rules, and subagents |
 | `agent-sync skill remove <name>` | Remove one shared skill and keep a recoverable backup |
 | `agent-sync watch <install\|uninstall\|status> [--no-load]` | Manage silent OS file watcher (`launchd` / `systemd`) |
 | `agent-sync doctor` | Verify agent links, MCode skills/agents, exclusions and run validators |
-| `agent-sync check [path...]` | Check rule YAML and instruction budgets (≤200 lines, ≤12 KB, ≤300 chars/line), including generated consolidated instructions when present |
+| `agent-sync check [path...]` | Check rule YAML and instruction budgets (≤200 lines, ≤12 KB, ≤300 chars/line) |
 | `agent-sync check-skills [path...]` | Validate skill frontmatter (`name`, `description`) and helper scripts |
 | `agent-sync check-links [path...]` | Verify local relative Markdown links |
 | `agent-sync audit-skips [repo]` | Detect newly added `.skip` / `.only` / `#[ignore]` markers in git diffs |
-| `agent-sync backup [--dry-run] [-m "<msg>"] [-y]` | Optional commit & push of `~/.agent-config/` to **your own** git `origin` |
+| `agent-sync backup [--dry-run] [-m "<msg>"] [-y]` | Optional commit & push of `~/.agent-config/` to your own git `origin` |
 
-## Agent Skill
+- **`minimal`**: Lean cross-agent `global/instructions.md`, `tool-guidance.md` rule, empty `skills-exclude.md`, and `experience/` skeleton.
+- **`standard`**: Everything in `minimal` plus `frontend-ui` / `rust` rules, 3 read-only subagents (`diff-auditor`, `docs-fact-checker`, `log-triage`), and 14 skills (including [`agent-sync-cli`](templates/standard/skills/agent-sync-cli/SKILL.md)).
 
-On the desktop Skills page, open **管理技能**. Select **新增技能** or
-**用智能体修改**, choose an installed agent, and work with it in the terminal
-opened by Agent Sync. To remove a shared skill, choose **删除技能** for that
-skill and confirm. The desktop app keeps a recoverable backup and syncs the
-profile.
+</details>
 
-`agent-sync skill remove <name>` prints the backup directory. To restore the
-skill when its name is free, move that directory back into the profile's
-`skills/` directory. Run `agent-sync sync` after removing or
-restoring a skill to reconcile managed links. Pass the same `--agents-dir`
-to both commands for a custom profile.
+---
 
-Use [`agent-sync-cli`](templates/standard/skills/agent-sync-cli/SKILL.md) to
-give an agent the CLI operating instructions. The standard template includes
-this skill in place of `agent-config-ops`. For an existing profile, copy the
-`agent-sync-cli` folder into its `skills/` directory and sync with
-`agent-sync sync --only links`, using
-`--agents-dir` for a custom profile. Update references that explicitly name
-`agent-config-ops` in your instructions or workflows. Template initialization
-preserves an existing copy of the old skill.
+## Community & License
 
-## Starter Templates
+- Feedback, bug reports, and ideas: [GitHub Issues](https://github.com/caixy-plus/agent-sync/issues) · [Releases](https://github.com/caixy-plus/agent-sync/releases)
+- Pull requests are welcome! Please run `agent-sync check`, `agent-sync check-links`, and the test suite in `tests/` before submitting.
 
-- **`minimal`**: Lean cross-agent `global/instructions.md`, `tool-guidance.md` rule, empty `skills-exclude.md`, and empty `experience/` structure. Ideal if you want pure engine + your own rules.
-- **`standard`**: Everything in `minimal` plus curated rules (`frontend-ui`, `rust`), 3 read-only subagents (`diff-auditor`, `docs-fact-checker`, `log-triage`), and 14 skills (`setup-agents`, `update-agents`, `code-review`, `requesting-code-review`, `receiving-code-review`, `test-driven-development`, `verification-before-completion`, `diagnosing-bugs`, `writing-plans`, `executing-plans`, `using-git-worktrees`, `finishing-a-development-branch`, `harness-reflect`, `agent-sync-cli`).
-
-## Optional Private Backup
-
-`agent-sync` never stores personal remotes or runs background pushes. To back up your `~/.agent-config/` to a private repository of your own, see [docs/backup-guide.md](docs/backup-guide.md).
-
-## License
-
-[MIT](LICENSE) · Third-party skill attributions in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Licensed under the [MIT License](LICENSE) · Third-party skill attributions in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
