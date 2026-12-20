@@ -15,7 +15,7 @@ packages:
       path: "packages/agent_sync_core"
       relative: true
     source: path
-    version: "0.1.3"
+    version: "0.1.4"
   analyzer:
     dependency: transitive
     description:
