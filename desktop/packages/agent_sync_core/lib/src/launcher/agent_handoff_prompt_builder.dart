@@ -1,9 +1,11 @@
 import '../models/agent_target_models.dart';
+import '../models/backup_schedule_models.dart';
 import '../models/budget_models.dart';
 import '../models/diff_models.dart';
 import '../models/engine_models.dart';
 import '../models/enums.dart';
 import '../models/launcher_models.dart';
+import '../models/profile_models.dart';
 
 /// Builds concise, high-signal-to-noise delegation prompts for AI CLI handoff
 /// from `04-Consistency-Diff` and `01-Overview`.
@@ -14,6 +16,8 @@ class AgentHandoffPromptBuilder {
     required String activeProfilePath,
     String? activeProfileName,
     String? gitBranch,
+    ProfileGitStatus? gitStatus,
+    BackupScheduleState? backupSchedule,
     DiffOverview? diffOverview,
     BudgetMetrics? budgetMetrics,
     DoctorReport? doctorReport,
@@ -35,12 +39,24 @@ class AgentHandoffPromptBuilder {
           for (final issue in st.issues) '${st.displayName}: $issue',
     ];
 
+    final hasGitConflict = gitStatus?.hasGitConflictOrDivergence ?? false;
+    final scheduleDiverged = backupSchedule?.isActive == true &&
+        backupSchedule?.lastStatus == BackupStatus.behindOrDiverged;
+    final scheduleFailed = backupSchedule?.isActive == true &&
+        !scheduleDiverged &&
+        (backupSchedule?.lastStatus == BackupStatus.error ||
+            backupSchedule?.lastStatus == BackupStatus.syncFailed ||
+            backupSchedule?.lastStatus == BackupStatus.checkFailed);
+
     final hasFindings = unmanaged.isNotEmpty ||
         drifts.isNotEmpty ||
         agentErrors.isNotEmpty ||
         budgetViolations.isNotEmpty ||
         doctorFails.isNotEmpty ||
-        targetIssues.isNotEmpty;
+        targetIssues.isNotEmpty ||
+        hasGitConflict ||
+        scheduleDiverged ||
+        scheduleFailed;
 
     final trimmedNote = customNote?.trim() ?? '';
     final isCleanDiagnosticFocus =
@@ -78,6 +94,7 @@ class AgentHandoffPromptBuilder {
       );
     }
 
+    final effectiveBranch = gitStatus?.effectiveBranch ?? gitBranch;
     final buf = StringBuffer()
       ..writeln(_focusDirective(focus))
       ..writeln()
@@ -86,8 +103,67 @@ class AgentHandoffPromptBuilder {
     if (activeProfileName != null && activeProfileName.trim().isNotEmpty) {
       buf.writeln('- Profile: ${activeProfileName.trim()}');
     }
-    if (gitBranch != null && gitBranch.trim().isNotEmpty) {
-      buf.writeln('- Git Branch: ${gitBranch.trim()}');
+    if (effectiveBranch != null && effectiveBranch.trim().isNotEmpty) {
+      buf.writeln('- Git Branch: ${effectiveBranch.trim()}');
+    }
+
+    if (hasGitConflict ||
+        scheduleDiverged ||
+        focus == HandoffTaskFocus.resolveGitConflict) {
+      final branch = effectiveBranch?.trim().isNotEmpty == true
+          ? effectiveBranch!.trim()
+          : 'main';
+      buf
+        ..writeln()
+        ..writeln('Git Branch Divergence & Conflict:')
+        ..writeln(
+          '- Branch: $branch (ahead=${gitStatus?.aheadCount ?? 0}, behind=${gitStatus?.behindCount ?? 0})',
+        );
+      if (gitStatus?.originUrl != null &&
+          gitStatus!.originUrl!.trim().isNotEmpty) {
+        buf.writeln('- Remote origin: ${gitStatus.originUrl!.trim()}');
+      }
+      if (gitStatus?.rebaseInProgress == true) {
+        buf.writeln('- State: rebase in progress');
+      }
+      if (gitStatus?.mergeInProgress == true) {
+        buf.writeln('- State: merge in progress');
+      }
+      if (gitStatus != null && gitStatus.conflictedFiles.isNotEmpty) {
+        buf.writeln('Conflicted Files (${gitStatus.conflictedFiles.length}):');
+        for (final file in gitStatus.conflictedFiles) {
+          buf.writeln('  - $file');
+        }
+      }
+      if (gitStatus != null && gitStatus.aheadCommits.isNotEmpty) {
+        buf.writeln('Local Ahead Commits (${gitStatus.aheadCommits.length}):');
+        for (final c in gitStatus.aheadCommits) {
+          buf.writeln('  - $c');
+        }
+      }
+      if (gitStatus != null && gitStatus.behindCommits.isNotEmpty) {
+        buf.writeln(
+          'Remote Incoming Commits (${gitStatus.behindCommits.length}):',
+        );
+        for (final c in gitStatus.behindCommits) {
+          buf.writeln('  - $c');
+        }
+      }
+      final rebaseCmd =
+          gitStatus?.pullRebaseCommand ?? backupSchedule?.lastPullRebaseHint;
+      if (rebaseCmd != null && rebaseCmd.trim().isNotEmpty) {
+        buf.writeln('- Suggested command: ${rebaseCmd.trim()}');
+      }
+      if (backupSchedule?.lastError != null &&
+          backupSchedule!.lastError!.trim().isNotEmpty &&
+          scheduleDiverged) {
+        buf.writeln(
+          '- Scheduled backup note: ${backupSchedule.lastError!.trim()}',
+        );
+      }
+      buf.writeln(
+        '- Instructions: fetch origin, rebase/merge without losing intentional rules/skills/instructions from either side, keep the 3D instruction budget (<= 200 lines, <= 12 KB, <= 300 chars/line), never run git push --force, and ask the user before running git push.',
+      );
     }
 
     if (unmanaged.isNotEmpty) {
@@ -127,10 +203,16 @@ class AgentHandoffPromptBuilder {
 
     if (doctorFails.isNotEmpty ||
         agentErrors.isNotEmpty ||
-        targetIssues.isNotEmpty) {
+        targetIssues.isNotEmpty ||
+        scheduleFailed) {
       buf
         ..writeln()
         ..writeln('Errors & Warnings:');
+      if (scheduleFailed) {
+        buf.writeln(
+          '- [scheduled-backup] ${backupSchedule!.lastStatus!.name}: ${backupSchedule.lastError ?? 'Scheduled Git backup failed.'}',
+        );
+      }
       for (final f in doctorFails) {
         buf.writeln('- [doctor] ${f.section}: ${f.message}');
       }
@@ -151,6 +233,7 @@ class AgentHandoffPromptBuilder {
     buf
       ..writeln()
       ..writeln('After making changes, verify with:')
+      ..writeln('agent-sync check "$activeProfilePath"')
       ..writeln('agent-sync sync --agents-dir "$activeProfilePath"')
       ..writeln('agent-sync doctor --agents-dir "$activeProfilePath"');
 
@@ -168,6 +251,8 @@ class AgentHandoffPromptBuilder {
     return switch (focus) {
       HandoffTaskFocus.reconcileDiffAndSkills =>
         'Task: Inspect configuration drift against the active profile. Preserve local files and independent skills. Confirm ownership before changing a conflicting target.',
+      HandoffTaskFocus.resolveGitConflict =>
+        'Task: Resolve Git branch divergence or rebase/merge conflicts in this canonical agent-config repository while preserving intentional instructions, rules, skills, and subagents from both local HEAD and origin. Never run git push --force.',
       HandoffTaskFocus.trim3DBudget =>
         'Task: Trim always-loaded instructions and modular rules to satisfy the 3D instruction budget (<= 200 lines, <= 12 KB, <= 300 chars/line, <= 24 KB rules).',
       HandoffTaskFocus.troubleshootSync =>

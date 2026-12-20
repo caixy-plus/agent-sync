@@ -7,6 +7,8 @@ import 'package:agent_sync_desktop/app/navigation.dart';
 import 'package:agent_sync_desktop/app/providers/skill_change_providers.dart';
 import 'package:agent_sync_desktop/core/watcher/directory_watcher_service.dart';
 import 'package:agent_sync_desktop/features/diff/diff_screen.dart';
+import 'package:agent_sync_desktop/features/diff/widgets/git_divergence_card.dart';
+import 'package:agent_sync_desktop/features/overview/overview_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -249,5 +251,166 @@ void main() {
         expect(find.text('frontend'), findsNothing);
       },
     );
+
+    for (final ThemeMode themeMode in const <ThemeMode>[
+      ThemeMode.light,
+      ThemeMode.dark,
+    ]) {
+      testWidgets(
+        'surfaces Git divergence from Overview to Diff Center with auto-selected resolveGitConflict prompt without overflow ($themeMode, 840x560, 1.5x)',
+        (WidgetTester tester) async {
+          final sandbox = IsolatedWidgetSandbox.create(seedWorkspace: false);
+          addTearDown(sandbox.dispose);
+
+          await tester.runAsync(() async {
+            final realEngine = CliEngineAdapter(env: sandbox.env);
+            await realEngine.initConfig(
+              targetDir: sandbox.defaultAgentsDir,
+              template: TemplateKind.minimal,
+            );
+            await realEngine.sync(agentsDir: sandbox.defaultAgentsDir);
+
+            final bareRemote =
+                Directory(p.join(sandbox.tempRoot.path, 'origin.git'))
+                  ..createSync(recursive: true);
+            final cloneDir = p.join(sandbox.tempRoot.path, 'clone');
+            Process.runSync('git', <String>['init', '--bare', bareRemote.path]);
+            Process.runSync(
+              'git',
+              <String>['-C', sandbox.defaultAgentsDir, 'init', '-b', 'main'],
+            );
+            Process.runSync(
+              'git',
+              <String>['-C', sandbox.defaultAgentsDir, 'config', 'user.email', 'test@example.com'],
+            );
+            Process.runSync(
+              'git',
+              <String>['-C', sandbox.defaultAgentsDir, 'config', 'user.name', 'Test'],
+            );
+            Process.runSync(
+              'git',
+              <String>['-C', sandbox.defaultAgentsDir, 'remote', 'add', 'origin', bareRemote.path],
+            );
+            Process.runSync(
+              'git',
+              <String>['-C', sandbox.defaultAgentsDir, 'add', '-A'],
+            );
+            Process.runSync(
+              'git',
+              <String>['-C', sandbox.defaultAgentsDir, 'commit', '-m', 'base'],
+            );
+            Process.runSync(
+              'git',
+              <String>['-C', sandbox.defaultAgentsDir, 'push', '-u', 'origin', 'main'],
+            );
+
+            Process.runSync(
+              'git',
+              <String>['clone', '--branch', 'main', bareRemote.path, cloneDir],
+            );
+            Process.runSync(
+              'git',
+              <String>['-C', cloneDir, 'config', 'user.email', 'other@example.com'],
+            );
+            Process.runSync(
+              'git',
+              <String>['-C', cloneDir, 'config', 'user.name', 'Other'],
+            );
+            File(p.join(cloneDir, 'README.md'))
+                .writeAsStringSync('# Remote divergence\n');
+            Process.runSync('git', <String>['-C', cloneDir, 'add', '-A']);
+            Process.runSync(
+              'git',
+              <String>['-C', cloneDir, 'commit', '-m', 'remote commit'],
+            );
+            Process.runSync(
+              'git',
+              <String>['-C', cloneDir, 'push', 'origin', 'main'],
+            );
+
+            File(p.join(sandbox.defaultAgentsDir, 'README.md'))
+                .writeAsStringSync('# Local divergence\n');
+            Process.runSync(
+              'git',
+              <String>['-C', sandbox.defaultAgentsDir, 'add', '-A'],
+            );
+            Process.runSync(
+              'git',
+              <String>['-C', sandbox.defaultAgentsDir, 'commit', '-m', 'local commit'],
+            );
+            Process.runSync(
+              'git',
+              <String>['-C', sandbox.defaultAgentsDir, 'fetch', 'origin', 'main'],
+            );
+          });
+
+          const viewport = Size(840, 560);
+          await setViewportSize(tester, viewport);
+          await tester.pumpWidget(
+            MediaQuery(
+              data: const MediaQueryData(
+                size: viewport,
+                textScaler: TextScaler.linear(1.5),
+              ),
+              child: sandbox.buildApp(
+                themeMode: themeMode,
+                initialTab: AppTab.overview,
+                processRunnerOverride: _SyncGitRunner(),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(tester.takeException(), isNull);
+          expect(find.byType(OverviewScreen), findsOneWidget);
+          expect(find.text('远端已分叉'), findsOneWidget);
+          expect(find.textContaining('转交智能体合并冲突'), findsWidgets);
+          expect(find.text('定时备份: 远端已分叉 (待合并)'), findsOneWidget);
+
+          final handoffBtn = find.text('转交智能体合并冲突').first;
+          await tester.ensureVisible(handoffBtn);
+          await tester.tap(handoffBtn);
+          await tester.pumpAndSettle();
+
+          expect(tester.takeException(), isNull);
+          expect(find.byType(DiffScreen), findsOneWidget);
+          expect(find.byType(GitDivergenceCard), findsOneWidget);
+          expect(find.text('配置套 Git 远端分支已分叉（云端版本差异）'), findsOneWidget);
+          expect(find.text('领先 1 · 落后 1'), findsOneWidget);
+          expect(find.textContaining('local commit'), findsWidgets);
+          expect(find.textContaining('remote commit'), findsWidgets);
+          expect(find.text('解决 Git 分叉与冲突'), findsOneWidget);
+          expect(find.textContaining('Git Branch Divergence & Conflict:'), findsOneWidget);
+          expect(find.textContaining('Status: Healthy'), findsNothing);
+        },
+      );
+    }
   });
+}
+
+class _SyncGitRunner implements ProcessRunner {
+  @override
+  Future<EngineResult> run({
+    required String executable,
+    required List<String> arguments,
+    Map<String, String>? environment,
+    String? workingDirectory,
+    Duration timeout = const Duration(seconds: 60),
+    CancellationToken? cancelToken,
+  }) async {
+    final res = Process.runSync(
+      executable,
+      arguments,
+      environment: environment,
+      workingDirectory: workingDirectory,
+    );
+    return EngineResult(
+      exitCode: res.exitCode,
+      stdout: res.stdout.toString(),
+      stderr: res.stderr.toString(),
+      duration: Duration.zero,
+      executable: executable,
+      arguments: arguments,
+    );
+  }
 }

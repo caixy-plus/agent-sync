@@ -154,6 +154,34 @@ class _ScheduledBackupCardState extends State<ScheduledBackupCard> {
                 style: t.sans(fontSize: 11, color: t.statusWarning),
               ),
             ),
+          ] else if (st != null &&
+              st.isActive &&
+              st.lastStatus != null &&
+              st.lastStatus != BackupStatus.pushed &&
+              st.lastStatus != BackupStatus.clean &&
+              st.lastError != null &&
+              st.lastError!.trim().isNotEmpty) ...<Widget>[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: BoxDecoration(
+                color: st.lastStatus == BackupStatus.behindOrDiverged ||
+                        st.lastStatus == BackupStatus.checkFailed
+                    ? t.statusWarningTint
+                    : t.statusErrorTint,
+                borderRadius: BorderRadius.circular(AppMetrics.controlRadius),
+              ),
+              child: Text(
+                '上次定时执行未完成：${st.lastError!.trim()}',
+                style: t.sans(
+                  fontSize: 11,
+                  color: st.lastStatus == BackupStatus.behindOrDiverged ||
+                          st.lastStatus == BackupStatus.checkFailed
+                      ? t.statusWarning
+                      : t.statusError,
+                ),
+              ),
+            ),
           ],
           const SizedBox(height: 10),
           Wrap(

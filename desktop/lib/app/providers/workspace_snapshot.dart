@@ -166,6 +166,33 @@ class WorkspaceSnapshot {
 
   int get diffBadgeCount => diffOverview?.totalIssueCount ?? 0;
 
+  bool get isScheduleDiverged =>
+      backupSchedule?.isActive == true &&
+      backupSchedule?.lastStatus == BackupStatus.behindOrDiverged;
+
+  bool get hasGitConflictOrDivergence =>
+      (activeGitStatus?.hasGitConflictOrDivergence ?? false) ||
+      isScheduleDiverged;
+
+  bool get hasScheduledBackupFailure =>
+      backupSchedule?.isActive == true &&
+      !isScheduleDiverged &&
+      (backupSchedule?.lastStatus == BackupStatus.checkFailed ||
+          backupSchedule?.lastStatus == BackupStatus.error ||
+          backupSchedule?.lastStatus == BackupStatus.syncFailed);
+
+  bool get hasBackupAttention =>
+      hasGitConflictOrDivergence || hasScheduledBackupFailure;
+
+  int get gitConflictBadgeCount => hasGitConflictOrDivergence ? 1 : 0;
+
+  int get totalDiffCenterBadgeCount => diffBadgeCount + gitConflictBadgeCount;
+
+  bool get areLocalAgentsHealthy =>
+      agentStatuses.every((a) => a.health == HealthSeverity.healthy) &&
+      diffBadgeCount == 0 &&
+      (diffOverview?.agentErrors.isEmpty ?? true);
+
   HealthSeverity get overallHealth {
     if (isSyncing) return HealthSeverity.syncing;
     if (registryCorrupt ||
@@ -186,6 +213,7 @@ class WorkspaceSnapshot {
       hasError = true;
     }
     if (diffBadgeCount > 0) hasWarning = true;
+    if (activeGitStatus?.hasGitConflictOrDivergence == true) hasWarning = true;
     if (backupSchedule?.isActive == true) {
       switch (backupSchedule!.lastStatus) {
         case BackupStatus.behindOrDiverged:
@@ -210,6 +238,50 @@ class WorkspaceSnapshot {
         HealthSeverity.warning => '待处理',
         HealthSeverity.error => '异常',
       };
+
+  String get statusTooltip {
+    if (isSyncing) return '正在同步配置…';
+    final reasons = <String>[];
+    if (registryCorrupt) {
+      reasons.add('配置套注册表损坏 (profiles.json)');
+    }
+    if (registry.profiles.isNotEmpty && needsOnboarding) {
+      reasons.add('当前配置目录不可用 — 点击前往配置与模板');
+    }
+    if (runtimeStatus != null && !runtimeStatus!.isAvailable) {
+      reasons.add('CLI 运行环境不可用');
+    }
+    if (errorMessage != null) {
+      reasons.add(errorTitle ?? '最近操作失败');
+    }
+    if (agentStatuses.any((a) => a.health != HealthSeverity.healthy)) {
+      reasons.add('部分本机智能体配置待同步 — 点击前往差异中心');
+    }
+    if (diffOverview != null && diffOverview!.agentErrors.isNotEmpty) {
+      reasons.add('部分目录或文件只读探测异常 — 点击前往差异中心');
+    }
+    if (diffBadgeCount > 0) {
+      reasons.add('检测到 $diffBadgeCount 项跨智能体配置差异 — 点击前往差异中心');
+    }
+    if (activeGitStatus?.hasUnmergedConflicts == true) {
+      reasons.add('配置套存在未解决 Git 合并冲突 — 点击前往差异中心交由智能体合并');
+    } else if (hasGitConflictOrDivergence) {
+      final suffix = areLocalAgentsHealthy ? '（本机智能体配置一致）' : '';
+      reasons.add('Git 远端分支已分叉$suffix — 点击前往差异中心交由智能体合并');
+    }
+    if (hasScheduledBackupFailure) {
+      reasons.add('上次定时 Git 备份未完成 — 点击前往备份与导出查看');
+    }
+    if (budgetMetrics?.overallStatus == BudgetStatus.error) {
+      reasons.add('3D 指令预算超限 — 点击查看规则预算');
+    } else if (budgetMetrics?.overallStatus == BudgetStatus.warning) {
+      reasons.add('3D 指令预算接近上限 — 点击查看规则预算');
+    }
+    if (reasons.isEmpty) {
+      return '本机智能体配置、3D 预算与备份状态均正常';
+    }
+    return reasons.join('\n');
+  }
 
   WorkspaceSnapshot withError(WorkspaceError error) {
     return copyWith(

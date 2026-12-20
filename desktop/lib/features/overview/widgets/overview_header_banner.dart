@@ -1,3 +1,4 @@
+import 'package:agent_sync_core/agent_sync_core.dart';
 import 'package:flutter/material.dart';
 
 import '../../../app/providers/workspace_providers.dart';
@@ -12,12 +13,14 @@ class OverviewHeaderBanner extends StatelessWidget {
     required this.snapshot,
     required this.onRunDoctor,
     required this.onSyncNow,
+    this.onTapStatus,
     super.key,
   });
 
   final WorkspaceSnapshot snapshot;
   final VoidCallback onRunDoctor;
   final VoidCallback onSyncNow;
+  final VoidCallback? onTapStatus;
 
   @override
   Widget build(BuildContext context) {
@@ -65,10 +68,21 @@ class OverviewHeaderBanner extends StatelessWidget {
       runSpacing: 8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: <Widget>[
-        StatusPill(
-          severity: snapshot.overallHealth,
-          label: snapshot.statusLabel,
-          compact: true,
+        Tooltip(
+          message: snapshot.statusTooltip,
+          child: InkWell(
+            onTap: onTapStatus != null &&
+                    snapshot.overallHealth != HealthSeverity.healthy &&
+                    snapshot.overallHealth != HealthSeverity.syncing
+                ? onTapStatus
+                : null,
+            borderRadius: BorderRadius.circular(AppMetrics.pillRadius),
+            child: StatusPill(
+              severity: snapshot.overallHealth,
+              label: snapshot.statusLabel,
+              compact: true,
+            ),
+          ),
         ),
         AppButton.secondary(
           label: '健康检查',

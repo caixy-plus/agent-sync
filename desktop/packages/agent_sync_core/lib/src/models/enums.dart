@@ -224,6 +224,7 @@ enum DiffCategory {
 /// Preset task focus options for `AgentHandoffPromptBuilder`.
 enum HandoffTaskFocus {
   reconcileDiffAndSkills,
+  resolveGitConflict,
   trim3DBudget,
   troubleshootSync,
   createSkillOrRule,

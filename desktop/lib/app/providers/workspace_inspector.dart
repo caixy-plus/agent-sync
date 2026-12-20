@@ -159,6 +159,24 @@ class WorkspaceInspector {
       }
     }
 
+    final activeGit = gitStatusByProfileId[active.id];
+    if (scheduler.currentState?.lastStatus == BackupStatus.behindOrDiverged &&
+        activeGit != null &&
+        activeGit.isGitRepo &&
+        activeGit.hasOriginRemote &&
+        !activeGit.detachedHead &&
+        !activeGit.hasGitConflictOrDivergence) {
+      try {
+        await scheduler.refreshSchedule();
+      } on BackupScheduleException catch (err) {
+        _ref.read(appLogServiceProvider).log(
+              LogLevel.warn,
+              LogCategory.schedule,
+              'Backup schedule: ${err.message}',
+            );
+      }
+    }
+
     return WorkspaceInspectionData(
       runtimeStatus: runtimeStatus,
       registry: registry,
@@ -168,7 +186,7 @@ class WorkspaceInspector {
       gitStatusByProfileId: Map<String, ProfileGitStatus>.unmodifiable(
         gitStatusByProfileId,
       ),
-      activeGitStatus: gitStatusByProfileId[active.id],
+      activeGitStatus: activeGit,
       agentStatuses: agentStatuses,
       budgetMetrics: budgetMetrics,
       diffOverview: diffOverview,

@@ -286,8 +286,23 @@ class _AppSidebar extends ConsumerWidget {
                       isActive: tab == activeTab,
                       compact: compact,
                       badgeCount: tab == AppTab.diff
-                          ? snapshot.diffBadgeCount + pendingSkills
+                          ? snapshot.totalDiffCenterBadgeCount + pendingSkills
                           : 0,
+                      statusDot: switch (tab) {
+                        AppTab.backup when snapshot.hasBackupAttention =>
+                          snapshot.hasScheduledBackupFailure &&
+                                  (snapshot.backupSchedule?.lastStatus ==
+                                          BackupStatus.error ||
+                                      snapshot.backupSchedule?.lastStatus ==
+                                          BackupStatus.syncFailed)
+                              ? HealthSeverity.error
+                              : HealthSeverity.warning,
+                        AppTab.skills
+                            when snapshot.budgetMetrics?.overallStatus ==
+                                BudgetStatus.error =>
+                          HealthSeverity.error,
+                        _ => null,
+                      },
                       onTap: () =>
                           unawaited(navigateWithGuard(context, ref, tab)),
                     ),
@@ -499,12 +514,14 @@ class _SidebarNavItem extends StatefulWidget {
     required this.compact,
     required this.badgeCount,
     required this.onTap,
+    this.statusDot,
   });
 
   final AppTab tab;
   final bool isActive;
   final bool compact;
   final int badgeCount;
+  final HealthSeverity? statusDot;
   final VoidCallback onTap;
 
   @override
@@ -607,6 +624,18 @@ class _SidebarNavItemState extends State<_SidebarNavItem> {
                           fontWeight: FontWeight.w600,
                           color: t.statusWarning,
                         ),
+                      ),
+                    ),
+                  ] else if (widget.statusDot != null) ...<Widget>[
+                    const SizedBox(width: 6),
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: widget.statusDot == HealthSeverity.error
+                            ? t.statusError
+                            : t.statusWarning,
+                        shape: BoxShape.circle,
                       ),
                     ),
                   ],
@@ -779,7 +808,7 @@ class _SidebarFooter extends ConsumerWidget {
         : (snapshot.isWatcherRunning ? '实时监听已开启' : '实时监听已暂停');
 
     final lastSyncText = _formatLastSync(snapshot.lastSyncedAt);
-    final nextBackupText = _formatNextBackup(snapshot.backupSchedule);
+    final nextBackupText = _formatNextBackup(snapshot);
 
     final scaler = MediaQuery.textScalerOf(context);
     final statusHeight = 30 + scaler.scale(33) * 1.5;
@@ -946,7 +975,11 @@ class _SidebarFooter extends ConsumerWidget {
     return '上次同步: ${diff.inDays} 天前';
   }
 
-  static String _formatNextBackup(BackupScheduleState? schedule) {
+  static String _formatNextBackup(WorkspaceSnapshot snapshot) {
+    if (snapshot.hasGitConflictOrDivergence) {
+      return '定时备份: 远端已分叉 (待合并)';
+    }
+    final schedule = snapshot.backupSchedule;
     if (schedule == null || !schedule.isActive || schedule.nextRunAt == null) {
       return '定时备份: 未启用';
     }
@@ -959,6 +992,9 @@ class _SidebarFooter extends ConsumerWidget {
         local.month == now.month &&
         local.day == now.day;
     final prefix = isToday ? '今日' : '${local.month}/${local.day}';
+    if (snapshot.hasScheduledBackupFailure) {
+      return '定时备份: 上次失败 · $prefix $hh:$mm';
+    }
     return '下次定时备份: $prefix $hh:$mm';
   }
 }

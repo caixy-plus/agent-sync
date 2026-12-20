@@ -343,6 +343,79 @@ void main() {
       );
       await extLock.release();
     });
+
+    test('ProfileGitService.inspectGit detects diverged commits, unmerged conflicts, and mid-rebase state', () async {
+      await engine.initConfig(
+        targetDir: defaultAgentsDir,
+        template: TemplateKind.minimal,
+        initGit: true,
+      );
+      final bareRemote = p.join(tempRoot.path, 'origin.git');
+      final cloneDir = p.join(tempRoot.path, 'remote-clone');
+      final initBare = Process.runSync('git', <String>['init', '--bare', bareRemote]);
+      expect(initBare.exitCode, 0);
+
+      _git(defaultAgentsDir, const <String>['config', 'user.email', 'test@example.com']);
+      _git(defaultAgentsDir, const <String>['config', 'user.name', 'Test User']);
+      _git(defaultAgentsDir, <String>['remote', 'add', 'origin', bareRemote]);
+      _git(defaultAgentsDir, const <String>['add', '-A']);
+      _git(defaultAgentsDir, const <String>['commit', '-m', 'base commit']);
+      final branchRes = Process.runSync(
+        'git',
+        <String>['-C', defaultAgentsDir, 'symbolic-ref', '--short', 'HEAD'],
+      );
+      final branch = branchRes.stdout.toString().trim();
+      _git(defaultAgentsDir, <String>['push', '-u', 'origin', branch]);
+
+      // Clone and push a conflicting remote commit.
+      final cloneRes = Process.runSync(
+        'git',
+        <String>['clone', '--branch', branch, bareRemote, cloneDir],
+      );
+      expect(cloneRes.exitCode, 0);
+      _git(cloneDir, const <String>['config', 'user.email', 'other@example.com']);
+      _git(cloneDir, const <String>['config', 'user.name', 'Other User']);
+      final readmeFile = File(p.join(defaultAgentsDir, 'README.md'));
+      final baseReadme = readmeFile.existsSync() ? readmeFile.readAsStringSync() : '';
+      File(p.join(cloneDir, 'README.md')).writeAsStringSync('$baseReadme\n# Remote line\n');
+      _git(cloneDir, const <String>['add', '-A']);
+      _git(cloneDir, const <String>['commit', '-m', 'remote edit']);
+      _git(cloneDir, <String>['push', 'origin', branch]);
+
+      // Create a conflicting local commit and fetch origin.
+      readmeFile.writeAsStringSync('$baseReadme\n# Local line\n');
+      _git(defaultAgentsDir, const <String>['add', '-A']);
+      _git(defaultAgentsDir, const <String>['commit', '-m', 'local edit']);
+      _git(defaultAgentsDir, <String>['fetch', 'origin', branch]);
+
+      final gitService = ProfileGitService(env: env);
+      final diverged = await gitService.inspectGit(defaultAgentsDir);
+      expect(diverged.isGitRepo, isTrue);
+      expect(diverged.aheadCount, 1);
+      expect(diverged.behindCount, 1);
+      expect(diverged.isDiverged, isTrue);
+      expect(diverged.hasGitConflictOrDivergence, isTrue);
+      expect(diverged.aheadCommits.single, contains('local edit'));
+      expect(diverged.behindCommits.single, contains('remote edit'));
+      expect(diverged.pullRebaseCommand, contains('pull --rebase origin "$branch"'));
+
+      // Start a conflicting rebase and inspect mid-rebase conflict state.
+      final rebaseRes = Process.runSync(
+        'git',
+        <String>['-C', defaultAgentsDir, 'rebase', 'origin/$branch'],
+      );
+      expect(rebaseRes.exitCode, isNot(0));
+
+      final rebasing = await gitService.inspectGit(defaultAgentsDir);
+      expect(rebasing.rebaseInProgress, isTrue);
+      expect(rebasing.rebaseBranch, branch);
+      expect(rebasing.effectiveBranch, branch);
+      expect(rebasing.hasUnmergedConflicts, isTrue);
+      expect(rebasing.conflictedFiles, contains('README.md'));
+      expect(rebasing.hasGitConflictOrDivergence, isTrue);
+
+      _git(defaultAgentsDir, const <String>['rebase', '--abort']);
+    });
   });
 }
 

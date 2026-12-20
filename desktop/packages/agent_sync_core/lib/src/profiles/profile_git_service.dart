@@ -126,23 +126,110 @@ class ProfileGitService {
             .toList()
         : <String>[];
 
-    final dirtyFiles = await _readDirtyFiles(
+    final statusSummary = await _readStatusSummary(
       normalized,
       childEnv,
       cancelToken: cancelToken,
     );
+    final dirtyFiles = statusSummary.dirtyFiles;
+    final conflictedFiles = statusSummary.conflictedFiles;
+
+    final operationState = _inspectGitOperationState(normalized);
+    final targetBranch = currentBranch ?? operationState.rebaseBranch;
+
+    var aheadCount = 0;
+    var behindCount = 0;
+    final aheadCommits = <String>[];
+    final behindCommits = <String>[];
+    String? pullRebaseCommand;
+
+    if (originUrl != null && !unbornHead && targetBranch != null) {
+      pullRebaseCommand =
+          'git -C "$normalized" pull --rebase origin "$targetBranch"';
+      final remoteRefRes = await _runGit(
+        normalized,
+        <String>['rev-parse', '--verify', 'refs/remotes/origin/$targetBranch'],
+        childEnv,
+        cancelToken: cancelToken,
+      );
+      if (remoteRefRes.isSuccess && remoteRefRes.stdout.trim().isNotEmpty) {
+        final lrRes = await _runGit(
+          normalized,
+          <String>[
+            'rev-list',
+            '--left-right',
+            '--count',
+            'HEAD...origin/$targetBranch',
+          ],
+          childEnv,
+          cancelToken: cancelToken,
+        );
+        if (lrRes.isSuccess) {
+          final parts = lrRes.stdout.trim().split(RegExp(r'\s+'));
+          if (parts.length >= 2) {
+            aheadCount = int.tryParse(parts[0]) ?? 0;
+            behindCount = int.tryParse(parts[1]) ?? 0;
+          }
+        }
+
+        if (aheadCount > 0) {
+          final aheadLogRes = await _runGit(
+            normalized,
+            <String>['log', '--oneline', '-n', '10', 'origin/$targetBranch..HEAD'],
+            childEnv,
+            cancelToken: cancelToken,
+          );
+          if (aheadLogRes.isSuccess) {
+            aheadCommits.addAll(
+              aheadLogRes.stdout
+                  .replaceAll('\r', '')
+                  .split('\n')
+                  .map((e) => e.trim())
+                  .where((e) => e.isNotEmpty),
+            );
+          }
+        }
+
+        if (behindCount > 0) {
+          final behindLogRes = await _runGit(
+            normalized,
+            <String>['log', '--oneline', '-n', '10', 'HEAD..origin/$targetBranch'],
+            childEnv,
+            cancelToken: cancelToken,
+          );
+          if (behindLogRes.isSuccess) {
+            behindCommits.addAll(
+              behindLogRes.stdout
+                  .replaceAll('\r', '')
+                  .split('\n')
+                  .map((e) => e.trim())
+                  .where((e) => e.isNotEmpty),
+            );
+          }
+        }
+      }
+    }
 
     return ProfileGitStatus(
       isGitRepo: true,
       hasOriginRemote: originUrl != null,
       originUrl: originUrl,
       currentBranch: currentBranch,
+      rebaseBranch: operationState.rebaseBranch,
       detachedHead: detachedHead,
       unbornHead: unbornHead,
       headSha: headSha,
       localBranches: List<String>.unmodifiable(branches),
       isDirty: dirtyFiles.isNotEmpty,
       dirtyFiles: List<String>.unmodifiable(dirtyFiles),
+      conflictedFiles: List<String>.unmodifiable(conflictedFiles),
+      rebaseInProgress: operationState.rebaseInProgress,
+      mergeInProgress: operationState.mergeInProgress,
+      aheadCount: aheadCount,
+      behindCount: behindCount,
+      aheadCommits: List<String>.unmodifiable(aheadCommits),
+      behindCommits: List<String>.unmodifiable(behindCommits),
+      pullRebaseCommand: pullRebaseCommand,
     );
   }
 
@@ -235,22 +322,119 @@ class ProfileGitService {
     Map<String, String> childEnv, {
     CancellationToken? cancelToken,
   }) async {
+    final summary = await _readStatusSummary(
+      profileDir,
+      childEnv,
+      cancelToken: cancelToken,
+    );
+    return summary.dirtyFiles;
+  }
+
+  Future<({List<String> dirtyFiles, List<String> conflictedFiles})>
+      _readStatusSummary(
+    String profileDir,
+    Map<String, String> childEnv, {
+    CancellationToken? cancelToken,
+  }) async {
     final statusRes = await _runGit(
       profileDir,
       const <String>['status', '--porcelain'],
       childEnv,
       cancelToken: cancelToken,
     );
-    if (!statusRes.isSuccess) return const <String>[];
+    if (!statusRes.isSuccess) {
+      return (
+        dirtyFiles: const <String>[],
+        conflictedFiles: const <String>[],
+      );
+    }
     final dirty = <String>[];
+    final conflicted = <String>[];
     for (final rawLine in statusRes.stdout.replaceAll('\r', '').split('\n')) {
       if (rawLine.trim().isEmpty) continue;
       // Porcelain v1 format: `XY <path>`
       final pathPart =
           rawLine.length > 3 ? rawLine.substring(3).trim() : rawLine.trim();
-      dirty.add(pathPart.isNotEmpty ? pathPart : rawLine.trim());
+      final entry = pathPart.isNotEmpty ? pathPart : rawLine.trim();
+      dirty.add(entry);
+      if (rawLine.length >= 2) {
+        final x = rawLine[0];
+        final y = rawLine[1];
+        if (x == 'U' || y == 'U' || (x == 'A' && y == 'A') || (x == 'D' && y == 'D')) {
+          conflicted.add(entry);
+        }
+      }
     }
-    return dirty;
+    return (dirtyFiles: dirty, conflictedFiles: conflicted);
+  }
+
+  ({bool rebaseInProgress, bool mergeInProgress, String? rebaseBranch})
+      _inspectGitOperationState(String profileDir) {
+    final resolvedGitDir = _resolveGitDir(profileDir);
+    if (resolvedGitDir == null) {
+      return (
+        rebaseInProgress: false,
+        mergeInProgress: false,
+        rebaseBranch: null,
+      );
+    }
+    final rebaseMergeDir = Directory(_pathCtx.join(resolvedGitDir, 'rebase-merge'));
+    final rebaseApplyDir = Directory(_pathCtx.join(resolvedGitDir, 'rebase-apply'));
+    final hasRebaseMerge = rebaseMergeDir.existsSync();
+    final hasRebaseApply = rebaseApplyDir.existsSync();
+    final rebaseInProgress = hasRebaseMerge || hasRebaseApply;
+    final mergeInProgress =
+        File(_pathCtx.join(resolvedGitDir, 'MERGE_HEAD')).existsSync();
+
+    String? rebaseBranch;
+    if (rebaseInProgress) {
+      for (final dirPath in <String>[
+        if (hasRebaseMerge) rebaseMergeDir.path,
+        if (hasRebaseApply) rebaseApplyDir.path,
+      ]) {
+        final headNameFile = File(_pathCtx.join(dirPath, 'head-name'));
+        if (headNameFile.existsSync()) {
+          final raw = headNameFile.readAsStringSync().trim();
+          if (raw.isNotEmpty) {
+            rebaseBranch = raw.startsWith('refs/heads/')
+                ? raw.substring('refs/heads/'.length)
+                : raw;
+            break;
+          }
+        }
+      }
+    }
+    return (
+      rebaseInProgress: rebaseInProgress,
+      mergeInProgress: mergeInProgress,
+      rebaseBranch: rebaseBranch,
+    );
+  }
+
+  String? _resolveGitDir(String profileDir) {
+    final gitEntryPath = _pathCtx.join(profileDir, '.git');
+    final type = FileSystemEntity.typeSync(gitEntryPath, followLinks: false);
+    if (type == FileSystemEntityType.directory) {
+      return gitEntryPath;
+    }
+    if (type == FileSystemEntityType.file) {
+      try {
+        final content = File(gitEntryPath).readAsStringSync();
+        for (final line in content.split('\n')) {
+          final trimmed = line.trim();
+          if (trimmed.startsWith('gitdir:')) {
+            final target = trimmed.substring('gitdir:'.length).trim();
+            if (target.isEmpty) return null;
+            return _pathCtx.isAbsolute(target)
+                ? _pathCtx.normalize(target)
+                : _pathCtx.normalize(_pathCtx.join(profileDir, target));
+          }
+        }
+      } on FileSystemException {
+        return null;
+      }
+    }
+    return null;
   }
 
   Future<EngineResult> _runGit(

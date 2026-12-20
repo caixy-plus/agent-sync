@@ -605,7 +605,133 @@ void main() {
       await runFuture2;
       expect(schedFile.existsSync(), isFalse);
     }, timeout: Platform.isWindows ? const Timeout(Duration(minutes: 3)) : null);
+
+    test('preserves behindOrDiverged without 15-minute retry when recovery snapshot push fails, and clears failure on manual success', () async {
+      await engine.initConfig(
+        targetDir: agentsDir,
+        template: TemplateKind.minimal,
+      );
+      _run('git', <String>['init', '--bare', bareRemoteDir]);
+      await gitHelper.initGitAndBindRemote(
+        agentsDir: agentsDir,
+        defaultBranch: 'main',
+        remoteUrl: bareRemoteDir,
+      );
+      _run('git', <String>['-C', agentsDir, 'config', 'user.email', 'test@example.com']);
+      _run('git', <String>['-C', agentsDir, 'config', 'user.name', 'Test User']);
+      _run('git', <String>['-C', agentsDir, 'add', '-A']);
+      _run('git', <String>['-C', agentsDir, 'commit', '-m', 'init']);
+
+      final fakeNow = DateTime.utc(2026, 12, 20, 13, 0);
+      final fakeEngine = _DivergedBackupEngine(delegate: engine);
+      final failingSnapshotHelper = _FailingSnapshotGitBackupHelper(
+        env: env,
+        engine: fakeEngine,
+      );
+      final scheduler = BackupScheduler(
+        env: env,
+        engine: fakeEngine,
+        gitHelper: failingSnapshotHelper,
+        activeAgentsDirProvider: () async => agentsDir,
+        lockFactory: (dir) => SyncLock(
+          agentsDir: dir,
+          maxAttempts: 1,
+          retryDelay: Duration.zero,
+        ),
+        now: () => fakeNow,
+      );
+      addTearDown(scheduler.dispose);
+
+      await scheduler.updateConfig(
+        const BackupScheduleConfig(
+          enabled: true,
+          frequency: BackupFrequency.weekly,
+          weekday: DateTime.sunday,
+          timeOfDay: '21:00',
+          skipIfClean: false,
+        ),
+      );
+      final expectedRegularNext = BackupScheduler.computeNextRun(
+        scheduler.currentState!.config,
+        fakeNow.toLocal(),
+      ).toUtc();
+
+      final runRes = await scheduler.triggerNow(ignoreSkipIfClean: true);
+      expect(runRes.status, BackupStatus.behindOrDiverged);
+      expect(scheduler.currentState?.lastStatus, BackupStatus.behindOrDiverged);
+      expect(scheduler.currentState?.lastError, contains('远端分支 origin/main 已分叉'));
+      expect(
+        scheduler.currentState?.lastPullRebaseHint,
+        contains('pull --rebase origin "main"'),
+      );
+      // Must NOT fall back to 15-minute error retry deadline.
+      expect(scheduler.currentState?.nextRunAt, expectedRegularNext);
+
+      final cleared = await scheduler.clearFailureAfterManualSuccess(
+        commitSha: 'abc1234',
+      );
+      expect(cleared?.lastStatus, BackupStatus.pushed);
+      expect(cleared?.lastError, isNull);
+      expect(cleared?.lastPullRebaseHint, isNull);
+      expect(cleared?.lastCommitSha, 'abc1234');
+    });
   });
+}
+
+class _DivergedBackupEngine implements AgentSyncEngine {
+  _DivergedBackupEngine({required this.delegate});
+
+  final AgentSyncEngine delegate;
+
+  @override
+  Future<CheckReport> checkAll({
+    required String agentsDir,
+    CancellationToken? cancelToken,
+  }) =>
+      delegate.checkAll(agentsDir: agentsDir, cancelToken: cancelToken);
+
+  @override
+  Future<BackupResult> backupPush({
+    required String agentsDir,
+    required String message,
+    bool syncBefore = true,
+    bool verifyBefore = true,
+    bool acquireLock = true,
+    CancellationToken? cancelToken,
+  }) async =>
+      const BackupResult(
+        status: BackupStatus.behindOrDiverged,
+        success: false,
+        branch: 'main',
+        wasNoOp: false,
+        isDiverged: true,
+        aheadCount: 1,
+        behindCount: 1,
+        pullRebaseHint: 'git -C "/tmp" pull --rebase origin "main"',
+        rawResult: EngineResult(
+          exitCode: 1,
+          stdout: '',
+          stderr: 'diverged',
+          duration: Duration.zero,
+          executable: '/bin/bash',
+          arguments: <String>['backup'],
+        ),
+      );
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FailingSnapshotGitBackupHelper extends GitBackupHelper {
+  _FailingSnapshotGitBackupHelper({
+    required super.env,
+    required super.engine,
+  });
+
+  @override
+  Future<String> pushRecoverySnapshot(String agentsDir) async {
+    throw const BackupScheduleException('fatal: authentication failed');
+  }
 }
 
 class _BlockingPushEngine implements AgentSyncEngine {

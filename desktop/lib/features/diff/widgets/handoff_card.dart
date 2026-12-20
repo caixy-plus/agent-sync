@@ -287,6 +287,7 @@ class _AiHandoffCardState extends State<AiHandoffCard> {
 
   static String _focusLabel(HandoffTaskFocus focus) => switch (focus) {
     HandoffTaskFocus.reconcileDiffAndSkills => '归并新技能与 Diff',
+    HandoffTaskFocus.resolveGitConflict => '解决 Git 分叉与冲突',
     HandoffTaskFocus.trim3DBudget => '精简 3D 预算',
     HandoffTaskFocus.troubleshootSync => '排查同步异常',
     HandoffTaskFocus.createSkillOrRule => '新增 Skill / Rule',

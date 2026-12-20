@@ -204,6 +204,11 @@ class BackupController extends Notifier<BackupPageState> {
         errorTitle: scheduleErrorTitle,
         errorMessage: scheduleErrorMessage,
       );
+      if (fetchRemote && !_disposed) {
+        await ref
+            .read(workspaceControllerProvider.notifier)
+            .refreshSnapshotOnly();
+      }
     } catch (err) {
       if (_disposed || gen != _inspectGen) return;
       state = state.copyWith(
@@ -253,6 +258,10 @@ class BackupController extends Notifier<BackupPageState> {
           await scheduler.refreshSchedule();
           if (_disposed) return result;
         }
+        await scheduler.clearFailureAfterManualSuccess(
+          commitSha: result.commitSha,
+        );
+        if (_disposed) return result;
         await refreshPreview();
         if (_disposed) return result;
         await ref
@@ -265,6 +274,11 @@ class BackupController extends Notifier<BackupPageState> {
           'Git backup aborted: remote diverged',
         );
         await refreshPreview();
+        if (!_disposed) {
+          await ref
+              .read(workspaceControllerProvider.notifier)
+              .refreshSnapshotOnly();
+        }
       } else if (result.status == BackupStatus.checkFailed) {
         state = state.copyWith(
           errorTitle: '备份前配置校验未通过',
@@ -379,6 +393,11 @@ class BackupController extends Notifier<BackupPageState> {
       await refreshPreview(
         preserveError: errTitle != null || errMsg != null || res.skippedLocked,
       );
+      if (!_disposed) {
+        await ref
+            .read(workspaceControllerProvider.notifier)
+            .refreshSnapshotOnly();
+      }
       return res;
     } catch (err) {
       if (_disposed) return null;

@@ -441,15 +441,23 @@ class BackupScheduler {
                 pushRes.branch ?? lockedInspect.branch ?? 'main';
             final rebaseHint = pushRes.pullRebaseHint ??
                 'git -C "$agentsDir" pull --rebase origin "$branchName"';
-            final snapshot = await gitHelper.pushRecoverySnapshot(agentsDir);
+            String? snapshot;
+            try {
+              snapshot = await gitHelper.pushRecoverySnapshot(agentsDir);
+            } on Exception {
+              snapshot = null;
+            }
             if (_disposed) return _disposedRunResult;
             final current = _latestBase(baseState);
+            final divergedError = snapshot != null
+                ? '已将本地提交备份到 origin/$snapshot，$branchName 需要合并。'
+                : '远端分支 origin/$branchName 已分叉，已安全中止推送。请先变基或转交智能体合并冲突。';
             final divergedState = current.copyWith(
               isActive: current.config.enabled,
               clearInactiveReason: current.config.enabled,
               lastRunAt: finishedAt,
               lastStatus: BackupStatus.behindOrDiverged,
-              lastError: '已将本地提交备份到 origin/$snapshot，$branchName 需要合并。',
+              lastError: divergedError,
               lastPullRebaseHint: rebaseHint,
               nextRunAt: current.config.enabled
                   ? _computeNextRunForPersisted(current.config, finishedAt)
@@ -562,6 +570,27 @@ class BackupScheduler {
     } finally {
       _isExecuting = false;
     }
+  }
+
+  Future<BackupScheduleState?> clearFailureAfterManualSuccess({
+    String? commitSha,
+  }) async {
+    if (_disposed || _currentState == null) return _currentState;
+    final current = _currentState!;
+    if (current.lastStatus != null &&
+        current.lastStatus != BackupStatus.pushed &&
+        current.lastStatus != BackupStatus.clean) {
+      final updated = current.copyWith(
+        lastSuccessAt: _now().toUtc(),
+        lastCommitSha: commitSha ?? current.lastCommitSha,
+        lastStatus: BackupStatus.pushed,
+        clearLastError: true,
+        clearLastPullRebaseHint: true,
+      );
+      _updateState(updated, persist: true);
+      return updated;
+    }
+    return current;
   }
 
   Future<void> dispose() async {

@@ -13,6 +13,7 @@ import '../../../shared/widgets/app_button.dart';
 import '../../../shared/widgets/confirm_dialog.dart';
 import '../../../shared/widgets/error_banner.dart';
 import '../../../shared/widgets/status_pill.dart';
+import '../diff/diff_controller.dart';
 import 'backup_controller.dart';
 import 'widgets/git_backup_card.dart';
 import 'widgets/local_export_card.dart';
@@ -148,6 +149,14 @@ class BackupScreen extends ConsumerWidget {
               message:
                   '本地领先 ${backupState.inspection?.aheadCount ?? 0} 个提交、落后远端 ${backupState.inspection?.behindCount ?? 0} 个提交。桌面端绝不执行 force push，请先变基同步后重试：',
               commandSnippet: backupState.divergedCommand,
+              primaryActionLabel: '转交智能体合并冲突',
+              primaryActionIcon: Icons.auto_awesome,
+              onPrimaryAction: () {
+                ref
+                    .read(diffControllerProvider.notifier)
+                    .setFocus(HandoffTaskFocus.resolveGitConflict);
+                unawaited(navigateWithGuard(context, ref, AppTab.diff));
+              },
               retryLabel: '重新检查',
               onRetry: () => unawaited(ctrl.refreshPreview(fetchRemote: true)),
             ),

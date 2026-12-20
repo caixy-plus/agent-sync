@@ -270,19 +270,48 @@ class ProfileGitStatus {
     required this.dirtyFiles,
     this.originUrl,
     this.currentBranch,
+    this.rebaseBranch,
     this.headSha,
+    this.conflictedFiles = const <String>[],
+    this.rebaseInProgress = false,
+    this.mergeInProgress = false,
+    this.aheadCount = 0,
+    this.behindCount = 0,
+    this.aheadCommits = const <String>[],
+    this.behindCommits = const <String>[],
+    this.pullRebaseCommand,
   });
 
   final bool isGitRepo;
   final bool hasOriginRemote;
   final String? originUrl;
   final String? currentBranch;
+  final String? rebaseBranch;
   final bool detachedHead;
   final bool unbornHead;
   final String? headSha;
   final List<String> localBranches;
   final bool isDirty;
   final List<String> dirtyFiles;
+  final List<String> conflictedFiles;
+  final bool rebaseInProgress;
+  final bool mergeInProgress;
+  final int aheadCount;
+  final int behindCount;
+  final List<String> aheadCommits;
+  final List<String> behindCommits;
+  final String? pullRebaseCommand;
+
+  String? get effectiveBranch => currentBranch ?? rebaseBranch;
+
+  bool get hasUnmergedConflicts =>
+      conflictedFiles.isNotEmpty || rebaseInProgress || mergeInProgress;
+
+  bool get isBehindRemote => behindCount > 0;
+
+  bool get isDiverged => aheadCount > 0 && behindCount > 0;
+
+  bool get hasGitConflictOrDivergence => hasUnmergedConflicts || behindCount > 0;
 }
 
 /// Outcome of `ProfileManager.switchProfile`.

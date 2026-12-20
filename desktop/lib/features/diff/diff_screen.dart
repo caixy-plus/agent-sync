@@ -14,6 +14,7 @@ import '../../../app/theme/app_theme.dart';
 import '../../../shared/widgets/app_button.dart';
 import '../../../shared/widgets/error_banner.dart';
 import 'diff_controller.dart';
+import 'widgets/git_divergence_card.dart';
 import 'widgets/handoff_card.dart';
 import 'widgets/skill_changes_card.dart';
 import 'widgets/unmanaged_skills_card.dart';
@@ -62,7 +63,17 @@ class _DiffScreenState extends ConsumerState<DiffScreen> {
     final filteredDrifts = ctrl.filterDrifts(allDrifts);
     final selectedDrift = ctrl.resolveSelectedDrift(filteredDrifts);
     final agentErrors = overview?.agentErrors ?? const <DiffAgentError>[];
+    final effectiveFocus = ctrl.effectiveFocus(snapshot);
     final effectivePrompt = ctrl.effectivePrompt(snapshot);
+    final hasLocalIssues =
+        (overview != null && overview.hasDiffs) || agentErrors.isNotEmpty;
+    final showCleanBackupNotice = !snapshot.hasGitConflictOrDivergence &&
+        !hasLocalIssues &&
+        snapshot.hasScheduledBackupFailure;
+    final showCleanBudgetNotice = !snapshot.hasGitConflictOrDivergence &&
+        !hasLocalIssues &&
+        !showCleanBackupNotice &&
+        snapshot.budgetMetrics?.overallStatus == BudgetStatus.error;
 
     return SingleChildScrollView(
       controller: _scroll,
@@ -71,7 +82,8 @@ class _DiffScreenState extends ConsumerState<DiffScreen> {
         children: <Widget>[
           _DiffHeader(
             isRescanning: diffState.isRescanning || snapshot.isRefreshing,
-            hasIssues: overview != null && overview.hasDiffs,
+            hasIssues: (overview != null && overview.hasDiffs) ||
+                snapshot.hasGitConflictOrDivergence,
             onRescan: () => unawaited(ctrl.rescan()),
             onCopyPrompt: () {
               Clipboard.setData(ClipboardData(text: effectivePrompt));
@@ -86,6 +98,64 @@ class _DiffScreenState extends ConsumerState<DiffScreen> {
             },
           ),
           const SizedBox(height: 14),
+          if (snapshot.hasGitConflictOrDivergence) ...<Widget>[
+            GitDivergenceCard(
+              gitStatus: snapshot.activeGitStatus,
+              backupSchedule: snapshot.backupSchedule,
+              isConflictFocusActive:
+                  effectiveFocus == HandoffTaskFocus.resolveGitConflict,
+              onFocusConflictHandoff: () {
+                ctrl.setFocus(HandoffTaskFocus.resolveGitConflict);
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted && _scroll.hasClients) {
+                    _scroll.animateTo(
+                      _scroll.position.maxScrollExtent,
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOutCubic,
+                    );
+                  }
+                });
+              },
+              onOpenBackup: () =>
+                  unawaited(navigateWithGuard(context, ref, AppTab.backup)),
+            ),
+            const SizedBox(height: 12),
+          ] else if (showCleanBackupNotice) ...<Widget>[
+            ErrorBanner(
+              title: snapshot.backupSchedule?.lastStatus ==
+                      BackupStatus.checkFailed
+                  ? '本机配置一致，但上次定时备份校验未通过'
+                  : '本机配置一致，但上次定时 Git 备份未完成',
+              message: snapshot.backupSchedule?.lastError ??
+                  '当前全局状态提示来自定时备份任务，请前往「备份与导出」查看详情。',
+              isWarning: true,
+              retryLabel: '前往备份与导出',
+              retryIcon: Icons.arrow_forward,
+              onRetry: () =>
+                  unawaited(navigateWithGuard(context, ref, AppTab.backup)),
+            ),
+            const SizedBox(height: 12),
+          ] else if (showCleanBudgetNotice) ...<Widget>[
+            ErrorBanner(
+              title: '本机配置一致，但 3D 指令预算超限',
+              message: '当前全局状态提示来自指令或规则预算超限，可在下方切换到「精简 3D 预算」交由智能体优化。',
+              isWarning: true,
+              primaryActionLabel: '切换至精简 3D 预算',
+              primaryActionIcon: Icons.auto_awesome,
+              onPrimaryAction: () => ctrl.setFocus(HandoffTaskFocus.trim3DBudget),
+              retryLabel: '查看规则预算',
+              retryIcon: Icons.arrow_forward,
+              onRetry: () => unawaited(
+                navigateWithGuard(
+                  context,
+                  ref,
+                  AppTab.skills,
+                  skillsSubTabIndex: 1,
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           if (inbox.changes.isNotEmpty) ...<Widget>[
             SkillChangesCard(
               inbox: inbox,
@@ -148,7 +218,7 @@ class _DiffScreenState extends ConsumerState<DiffScreen> {
           ),
           const SizedBox(height: 12),
           AiHandoffCard(
-            selectedFocus: diffState.selectedFocus,
+            selectedFocus: effectiveFocus,
             customNote: diffState.customNote,
             promptText: effectivePrompt,
             isPromptEdited: diffState.editedPrompt != null,

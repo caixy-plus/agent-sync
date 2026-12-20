@@ -303,9 +303,8 @@ class _TraySyncHostState extends ConsumerState<TraySyncHost> {
 
     final active = snapshot.activeProfile;
     final branch = snapshot.activeGitStatus?.currentBranch;
-    final isScheduleDiverged = snapshot.backupSchedule?.isActive == true &&
-        snapshot.backupSchedule?.lastStatus == BackupStatus.behindOrDiverged;
-    final statusSummaryText = isScheduleDiverged
+    final isDiverged = snapshot.hasGitConflictOrDivergence;
+    final statusSummaryText = isDiverged
         ? 'origin 分叉 · 请先 pull --rebase'
         : snapshot.statusLabel;
     final summary = active == null
@@ -344,7 +343,7 @@ class _TraySyncHostState extends ConsumerState<TraySyncHost> {
       summary: summary,
       activeProfilePath: active?.path,
       profiles: List<TrayProfileItem>.unmodifiable(profileItems),
-      diffCount: snapshot.diffBadgeCount,
+      diffCount: snapshot.totalDiffCenterBadgeCount,
       hasGitRemote: hasGitRemote,
       isWatcherRunning: snapshot.isWatcherRunning,
       isLaunchAtStartup: settings.launchAtStartup,

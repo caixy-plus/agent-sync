@@ -5,6 +5,7 @@ import 'package:agent_sync_desktop/app/app.dart';
 import 'package:agent_sync_desktop/app/navigation.dart';
 import 'package:agent_sync_desktop/app/theme/app_theme.dart';
 import 'package:agent_sync_desktop/features/backup/widgets/git_backup_card.dart';
+import 'package:agent_sync_desktop/features/diff/diff_screen.dart';
 import 'package:agent_sync_desktop/shared/widgets/app_toggle.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -227,7 +228,17 @@ void main() {
         await tester.tap(find.text('立即安全备份'));
         await tester.pumpAndSettle();
         expect(find.text('Git 远端分支已分叉 — 已安全中止推送'), findsOneWidget);
+        expect(find.text('转交智能体合并冲突'), findsOneWidget);
         expect(find.textContaining('pull --rebase'), findsWidgets);
+
+        await tester.ensureVisible(find.text('转交智能体合并冲突'));
+        await tester.tap(find.text('转交智能体合并冲突'));
+        await tester.pumpAndSettle();
+        expect(find.byType(DiffScreen), findsOneWidget);
+        expect(find.textContaining('Git Branch Divergence & Conflict:'), findsOneWidget);
+
+        await tester.tap(find.text(AppTab.backup.label));
+        await tester.pumpAndSettle();
 
         // Switch schedule to customCron and enter invalid expression
         await tester.ensureVisible(find.text('自定义 Cron'));

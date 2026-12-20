@@ -6,6 +6,7 @@ import '../../../app/navigation.dart';
 import '../../../app/providers/core_providers.dart';
 import '../../../app/providers/workspace_providers.dart';
 import '../../../shared/widgets/error_banner.dart';
+import '../diff/diff_controller.dart';
 import 'widgets/agent_status_grid.dart';
 import 'widgets/budget_health_card.dart';
 import 'widgets/cli_quick_launcher_bar.dart';
@@ -56,6 +57,92 @@ class OverviewScreen extends ConsumerWidget {
     }
   }
 
+  Future<void> _openGitConflictInDiffCenter(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    ref
+        .read(diffControllerProvider.notifier)
+        .setFocus(HandoffTaskFocus.resolveGitConflict);
+    await navigateWithGuard(context, ref, AppTab.diff);
+  }
+
+  Future<void> _handleTapStatus(
+    BuildContext context,
+    WidgetRef ref,
+    WorkspaceSnapshot snapshot,
+  ) async {
+    if (snapshot.registry.profiles.isNotEmpty && snapshot.needsOnboarding) {
+      await navigateWithGuard(context, ref, AppTab.profiles);
+      return;
+    }
+    if (snapshot.diffBadgeCount > 0 ||
+        (snapshot.diffOverview?.agentErrors.isNotEmpty ?? false) ||
+        snapshot.agentStatuses.any((a) => a.health != HealthSeverity.healthy)) {
+      await navigateWithGuard(context, ref, AppTab.diff);
+      return;
+    }
+    if (snapshot.hasGitConflictOrDivergence) {
+      await _openGitConflictInDiffCenter(context, ref);
+      return;
+    }
+    if (snapshot.hasScheduledBackupFailure) {
+      await navigateWithGuard(context, ref, AppTab.backup);
+      return;
+    }
+    if (snapshot.budgetMetrics?.overallStatus == BudgetStatus.error ||
+        snapshot.budgetMetrics?.overallStatus == BudgetStatus.warning) {
+      await navigateWithGuard(
+        context,
+        ref,
+        AppTab.skills,
+        skillsSubTabIndex: 1,
+      );
+    }
+  }
+
+  Widget _buildBackupAttentionBanner(
+    BuildContext context,
+    WidgetRef ref,
+    WorkspaceSnapshot snapshot,
+  ) {
+    if (snapshot.hasGitConflictOrDivergence) {
+      final git = snapshot.activeGitStatus;
+      final hasUnmerged = git?.hasUnmergedConflicts ?? false;
+      final branch = git?.effectiveBranch ?? 'main';
+      final localNote = snapshot.areLocalAgentsHealthy
+          ? '本机 ${AgentKind.values.length} 个智能体配置一致，'
+          : '';
+      final detail = hasUnmerged
+          ? '$localNote当前配置套分支 $branch 存在 ${git?.conflictedFiles.length ?? 0} 个未解决合并冲突文件。可一键转交智能体安全解决冲突，绝不执行强推。'
+          : '$localNote但本地分支 $branch 与远端 origin/$branch 已分叉（领先 ${git?.aheadCount ?? 0} · 落后 ${git?.behindCount ?? 0}）。可一键转交智能体合并冲突或前往备份与导出查看详情。';
+      return ErrorBanner(
+        title: hasUnmerged
+            ? '配置套存在 Git 合并冲突（本机智能体同步正常）'
+            : 'Git 远端分支已分叉（本机 ${AgentKind.values.length} 个智能体同步一致）',
+        message: detail,
+        isWarning: true,
+        primaryActionLabel: '转交智能体合并冲突',
+        primaryActionIcon: Icons.auto_awesome,
+        onPrimaryAction: () => _openGitConflictInDiffCenter(context, ref),
+        retryLabel: '前往备份与导出',
+        retryIcon: Icons.arrow_forward,
+        onRetry: () => navigateWithGuard(context, ref, AppTab.backup),
+      );
+    }
+    final isCheckFailed =
+        snapshot.backupSchedule?.lastStatus == BackupStatus.checkFailed;
+    return ErrorBanner(
+      title: isCheckFailed ? '上次定时备份前配置校验未通过' : '上次定时 Git 备份未完成',
+      message:
+          snapshot.backupSchedule?.lastError ?? '请前往「备份与导出」检查远端连接或错误详情。',
+      isWarning: isCheckFailed,
+      retryLabel: '前往备份与导出',
+      retryIcon: Icons.arrow_forward,
+      onRetry: () => navigateWithGuard(context, ref, AppTab.backup),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final snapshot = ref.watch(workspaceControllerProvider);
@@ -84,6 +171,9 @@ class OverviewScreen extends ConsumerWidget {
                   ref.read(workspaceControllerProvider.notifier).dismissError(),
             ),
             const SizedBox(height: 16),
+          ] else if (snapshot.hasBackupAttention) ...<Widget>[
+            _buildBackupAttentionBanner(context, ref, snapshot),
+            const SizedBox(height: 16),
           ],
 
           OverviewHeaderBanner(
@@ -91,6 +181,7 @@ class OverviewScreen extends ConsumerWidget {
             onRunDoctor: () => _handleDoctor(context, ref),
             onSyncNow: () =>
                 ref.read(workspaceControllerProvider.notifier).syncNow(),
+            onTapStatus: () => _handleTapStatus(context, ref, snapshot),
           ),
           const SizedBox(height: 16),
 
@@ -120,6 +211,13 @@ class OverviewScreen extends ConsumerWidget {
             },
             onTapTemplateQuickCard: () =>
                 navigateWithGuard(context, ref, AppTab.profiles),
+            onTapBackupIssue: () {
+              if (snapshot.hasGitConflictOrDivergence) {
+                _openGitConflictInDiffCenter(context, ref);
+              } else {
+                navigateWithGuard(context, ref, AppTab.backup);
+              }
+            },
           ),
           const SizedBox(height: 16),
 

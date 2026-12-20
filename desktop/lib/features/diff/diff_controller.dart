@@ -12,6 +12,7 @@ class DiffPageState {
     this.selectedDriftId,
     this.searchQuery = '',
     this.selectedFocus = HandoffTaskFocus.reconcileDiffAndSkills,
+    this.hasUserSelectedFocus = false,
     this.customNote = '',
     this.editedPrompt,
     this.isRescanning = false,
@@ -23,6 +24,7 @@ class DiffPageState {
   final String? selectedDriftId;
   final String searchQuery;
   final HandoffTaskFocus selectedFocus;
+  final bool hasUserSelectedFocus;
   final String customNote;
   final String? editedPrompt;
   final bool isRescanning;
@@ -36,6 +38,7 @@ class DiffPageState {
     bool clearSelectedDriftId = false,
     String? searchQuery,
     HandoffTaskFocus? selectedFocus,
+    bool? hasUserSelectedFocus,
     String? customNote,
     String? editedPrompt,
     bool clearEditedPrompt = false,
@@ -54,6 +57,7 @@ class DiffPageState {
           : (selectedDriftId ?? this.selectedDriftId),
       searchQuery: searchQuery ?? this.searchQuery,
       selectedFocus: selectedFocus ?? this.selectedFocus,
+      hasUserSelectedFocus: hasUserSelectedFocus ?? this.hasUserSelectedFocus,
       customNote: customNote ?? this.customNote,
       editedPrompt: clearEditedPrompt
           ? null
@@ -107,6 +111,14 @@ class DiffController extends Notifier<DiffPageState> {
     final profile = ref.read(workspaceControllerProvider).activeProfile?.path;
     state = state.copyWith(isRescanning: true, clearLastError: true);
     try {
+      final scheduler = ref.read(backupSchedulerProvider);
+      if (scheduler.currentState != null) {
+        try {
+          await scheduler.refreshSchedule();
+        } on BackupScheduleException {
+          // Ignore invalid schedule JSON during diff rescan.
+        }
+      }
       await ref
           .read(workspaceControllerProvider.notifier)
           .refreshSnapshotOnly();
@@ -136,8 +148,23 @@ class DiffController extends Notifier<DiffPageState> {
   }
 
   void setFocus(HandoffTaskFocus focus) {
-    if (state.selectedFocus == focus) return;
-    state = state.copyWith(selectedFocus: focus, clearEditedPrompt: true);
+    if (state.hasUserSelectedFocus && state.selectedFocus == focus) return;
+    state = state.copyWith(
+      selectedFocus: focus,
+      hasUserSelectedFocus: true,
+      clearEditedPrompt: true,
+    );
+  }
+
+  HandoffTaskFocus effectiveFocus(WorkspaceSnapshot snapshot) {
+    if (state.hasUserSelectedFocus) return state.selectedFocus;
+    final overview = state.localInventory ?? snapshot.diffOverview;
+    final hasLocalIssues =
+        overview != null && (overview.hasDiffs || overview.agentErrors.isNotEmpty);
+    if (!hasLocalIssues && snapshot.hasGitConflictOrDivergence) {
+      return HandoffTaskFocus.resolveGitConflict;
+    }
+    return state.selectedFocus;
   }
 
   void setCustomNote(String note) {
@@ -164,12 +191,14 @@ class DiffController extends Notifier<DiffPageState> {
     return builder.build(
       activeProfilePath: active?.path ?? env.defaultAgentsDir,
       activeProfileName: active?.name,
-      gitBranch: snapshot.activeGitStatus?.currentBranch,
+      gitBranch: snapshot.activeGitStatus?.effectiveBranch,
+      gitStatus: snapshot.activeGitStatus,
+      backupSchedule: snapshot.backupSchedule,
       diffOverview: state.localInventory ?? snapshot.diffOverview,
       budgetMetrics: snapshot.budgetMetrics,
       doctorReport: snapshot.lastDoctorReport,
       agentStatuses: snapshot.agentStatuses,
-      focus: state.selectedFocus,
+      focus: effectiveFocus(snapshot),
       customNote: state.customNote,
     );
   }

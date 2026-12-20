@@ -15,6 +15,7 @@ class AgentStatusGrid extends StatelessWidget {
     required this.homeDir,
     required this.onTapAgent,
     required this.onTapTemplateQuickCard,
+    this.onTapBackupIssue,
     super.key,
   });
 
@@ -22,6 +23,7 @@ class AgentStatusGrid extends StatelessWidget {
   final String homeDir;
   final ValueChanged<AgentTargetStatus> onTapAgent;
   final VoidCallback onTapTemplateQuickCard;
+  final VoidCallback? onTapBackupIssue;
 
   @override
   Widget build(BuildContext context) {
@@ -50,6 +52,7 @@ class AgentStatusGrid extends StatelessWidget {
             child: _TemplateQuickCard(
               snapshot: snapshot,
               onTap: onTapTemplateQuickCard,
+              onTapBackupIssue: onTapBackupIssue,
             ),
           ),
           for (final status in agents)
@@ -245,51 +248,124 @@ class _TemplateQuickCard extends StatelessWidget {
   const _TemplateQuickCard({
     required this.snapshot,
     required this.onTap,
+    this.onTapBackupIssue,
   });
 
   final WorkspaceSnapshot snapshot;
   final VoidCallback onTap;
+  final VoidCallback? onTapBackupIssue;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final active = snapshot.activeProfile;
     final templateName = active?.templateSource ?? 'custom';
-    final gitSummary = snapshot.activeGitStatus?.isGitRepo == true
-        ? (snapshot.activeGitStatus!.hasOriginRemote
-            ? 'Git origin 已连接'
-            : '本地 Git 仓库')
-        : '本地模式（可导出 .zip）';
+    final gitStatus = snapshot.activeGitStatus;
+    final hasConflict = snapshot.hasGitConflictOrDivergence;
+    final hasScheduleFailure = snapshot.hasScheduledBackupFailure;
+    final hasUnmerged = gitStatus?.hasUnmergedConflicts ?? false;
+
+    final String summaryText;
+    final String ctaLabel;
+    final VoidCallback effectiveTap;
+    final Widget? statusPill;
+    final Color cardBg;
+    final Color borderColor;
+    final Color ctaColor;
+
+    if (hasConflict) {
+      statusPill = StatusPill(
+        severity: HealthSeverity.warning,
+        label: hasUnmerged ? 'Git 冲突' : '远端已分叉',
+        compact: true,
+      );
+      summaryText = hasUnmerged
+          ? '模板: $templateName · 存在未解决合并冲突'
+          : '模板: $templateName · 领先 ${gitStatus?.aheadCount ?? 0} / 落后 ${gitStatus?.behindCount ?? 0}';
+      ctaLabel = '转交智能体合并冲突 →';
+      effectiveTap = onTapBackupIssue ?? onTap;
+      cardBg = t.statusWarningTint;
+      borderColor = t.statusWarning.withValues(alpha: 0.45);
+      ctaColor = t.statusWarning;
+    } else if (hasScheduleFailure) {
+      final isCheckFailed =
+          snapshot.backupSchedule?.lastStatus == BackupStatus.checkFailed;
+      statusPill = StatusPill(
+        severity: isCheckFailed ? HealthSeverity.warning : HealthSeverity.error,
+        label: '备份未完成',
+        compact: true,
+      );
+      summaryText = '模板: $templateName · 上次定时备份失败';
+      ctaLabel = '查看备份详情 →';
+      effectiveTap = onTapBackupIssue ?? onTap;
+      cardBg = isCheckFailed ? t.statusWarningTint : t.statusErrorTint;
+      borderColor = (isCheckFailed ? t.statusWarning : t.statusError)
+          .withValues(alpha: 0.45);
+      ctaColor = isCheckFailed ? t.statusWarning : t.statusError;
+    } else {
+      final gitSummary = gitStatus?.isGitRepo == true
+          ? (gitStatus!.hasOriginRemote
+              ? 'Git origin 已连接'
+              : '本地 Git 仓库')
+          : '本地模式（可导出 .zip）';
+      statusPill = null;
+      summaryText = '模板: $templateName · $gitSummary';
+      ctaLabel = '切换配置套 / 分支 →';
+      effectiveTap = onTap;
+      cardBg = t.accentTint;
+      borderColor = t.borderSubtle;
+      ctaColor = t.accentPrimary;
+    }
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: InkWell(
-        onTap: onTap,
+        onTap: effectiveTap,
         borderRadius: BorderRadius.circular(AppMetrics.cardRadius),
         child: Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: t.accentTint,
+            color: cardBg,
             borderRadius: BorderRadius.circular(AppMetrics.cardRadius),
-            border: Border.all(color: t.borderSubtle),
+            border: Border.all(color: borderColor),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: <Widget>[
-              Text(
-                '模板与备份概览',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: t.sans(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: t.textPrimary,
+              if (statusPill != null)
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Text(
+                        '模板与备份概览',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.sans(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: t.textPrimary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    statusPill,
+                  ],
+                )
+              else
+                Text(
+                  '模板与备份概览',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.sans(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: t.textPrimary,
+                  ),
                 ),
-              ),
               const SizedBox(height: 6),
               Text(
-                '模板: $templateName · $gitSummary',
+                summaryText,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: t.sans(
@@ -300,11 +376,11 @@ class _TemplateQuickCard extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Text(
-                '切换配置套 / 分支 →',
+                ctaLabel,
                 style: t.sans(
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
-                  color: t.accentPrimary,
+                  color: ctaColor,
                 ),
               ),
             ],

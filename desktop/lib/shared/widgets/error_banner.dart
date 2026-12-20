@@ -11,7 +11,11 @@ class ErrorBanner extends StatelessWidget {
     required this.message,
     this.isWarning = false,
     this.commandSnippet,
+    this.primaryActionLabel,
+    this.primaryActionIcon,
+    this.onPrimaryAction,
     this.retryLabel,
+    this.retryIcon = Icons.refresh,
     this.onRetry,
     this.onDismiss,
     super.key,
@@ -21,7 +25,11 @@ class ErrorBanner extends StatelessWidget {
   final String message;
   final bool isWarning;
   final String? commandSnippet;
+  final String? primaryActionLabel;
+  final IconData? primaryActionIcon;
+  final VoidCallback? onPrimaryAction;
   final String? retryLabel;
+  final IconData retryIcon;
   final VoidCallback? onRetry;
   final VoidCallback? onDismiss;
 
@@ -95,12 +103,20 @@ class ErrorBanner extends StatelessWidget {
             ),
           ],
           if ((commandSnippet != null && commandSnippet!.trim().isNotEmpty) ||
+              (onPrimaryAction != null && primaryActionLabel != null) ||
               onRetry != null) ...<Widget>[
             const SizedBox(height: 10),
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: <Widget>[
+                if (onPrimaryAction != null && primaryActionLabel != null)
+                  AppButton.primary(
+                    label: primaryActionLabel!,
+                    icon: primaryActionIcon,
+                    compact: true,
+                    onPressed: onPrimaryAction,
+                  ),
                 if (commandSnippet != null && commandSnippet!.trim().isNotEmpty)
                   AppButton.secondary(
                     label: '复制命令',
@@ -121,7 +137,7 @@ class ErrorBanner extends StatelessWidget {
                 if (onRetry != null)
                   AppButton.secondary(
                     label: retryLabel ?? '重试',
-                    icon: Icons.refresh,
+                    icon: retryIcon,
                     compact: true,
                     onPressed: onRetry,
                   ),

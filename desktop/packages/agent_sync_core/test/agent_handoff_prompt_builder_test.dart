@@ -109,5 +109,77 @@ void main() {
         );
       }
     });
+
+    test('resolveGitConflict and diverged/failed backup states never emit Healthy and include git details', () {
+      const divergedGit = ProfileGitStatus(
+        isGitRepo: true,
+        hasOriginRemote: true,
+        originUrl: 'https://example.com/team/agent-config.git',
+        currentBranch: 'main',
+        detachedHead: false,
+        unbornHead: false,
+        localBranches: <String>['main'],
+        isDirty: true,
+        dirtyFiles: <String>['global/instructions.md'],
+        conflictedFiles: <String>['global/instructions.md'],
+        rebaseInProgress: true,
+        aheadCount: 1,
+        behindCount: 2,
+        aheadCommits: <String>['3dcb166 chore: local backup'],
+        behindCommits: <String>['a1b2c3d feat: remote update'],
+        pullRebaseCommand: 'git -C "/sandbox/.agent-config" pull --rebase origin "main"',
+      );
+      const divergedSchedule = BackupScheduleState(
+        config: BackupScheduleConfig(enabled: true),
+        isActive: true,
+        lastStatus: BackupStatus.behindOrDiverged,
+        lastError: '已将本地提交备份到 origin/backup/3dcb166，main 需要合并。',
+        lastPullRebaseHint: 'git -C "/sandbox/.agent-config" pull --rebase origin "main"',
+      );
+
+      final res = builder.build(
+        activeProfilePath: '/sandbox/.agent-config',
+        activeProfileName: 'default',
+        gitStatus: divergedGit,
+        backupSchedule: divergedSchedule,
+        focus: HandoffTaskFocus.troubleshootSync,
+      );
+
+      expect(res.isZeroDiff, isFalse);
+      expect(res.prompt, isNot(contains('Status: Healthy')));
+      expect(res.prompt, contains('Git Branch Divergence & Conflict:'));
+      expect(res.prompt, contains('ahead=1, behind=2'));
+      expect(res.prompt, contains('rebase in progress'));
+      expect(res.prompt, contains('global/instructions.md'));
+      expect(res.prompt, contains('3dcb166 chore: local backup'));
+      expect(res.prompt, contains('a1b2c3d feat: remote update'));
+      expect(res.prompt, contains('git push --force'));
+      expect(res.prompt, contains('origin/backup/3dcb166'));
+      expect(res.prompt, contains('agent-sync check "/sandbox/.agent-config"'));
+      expect(res.prompt, contains('agent-sync sync --agents-dir "/sandbox/.agent-config"'));
+      expect(res.prompt, contains('agent-sync doctor --agents-dir "/sandbox/.agent-config"'));
+
+      final explicitFocus = builder.build(
+        activeProfilePath: '/sandbox/.agent-config',
+        focus: HandoffTaskFocus.resolveGitConflict,
+      );
+      expect(explicitFocus.prompt, isNot(contains('Status: Healthy')));
+      expect(explicitFocus.prompt, contains('Git Branch Divergence & Conflict:'));
+
+      const failedSchedule = BackupScheduleState(
+        config: BackupScheduleConfig(enabled: true),
+        isActive: true,
+        lastStatus: BackupStatus.error,
+        lastError: 'HTTPS auth required',
+      );
+      final failedRes = builder.build(
+        activeProfilePath: '/sandbox/.agent-config',
+        backupSchedule: failedSchedule,
+        focus: HandoffTaskFocus.troubleshootSync,
+      );
+      expect(failedRes.isZeroDiff, isFalse);
+      expect(failedRes.prompt, isNot(contains('Status: Healthy')));
+      expect(failedRes.prompt, contains('[scheduled-backup] error: HTTPS auth required'));
+    });
   });
 }
