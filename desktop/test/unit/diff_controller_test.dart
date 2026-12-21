@@ -127,6 +127,61 @@ void main() {
       expect(container.read(diffControllerProvider).lastError, isNotNull);
     });
 
+    test('launchHandoff passes --prompt-interactive for AGY and --prompt for OpenCode', () async {
+      final sandbox = IsolatedWidgetSandbox.create(seedWorkspace: true);
+      addTearDown(sandbox.dispose);
+
+      final binDir = Directory(p.join(sandbox.tempRoot.path, 'bin'))
+        ..createSync(recursive: true);
+      final fakeAgy = File(p.join(binDir.path, Platform.isWindows ? 'agy.cmd' : 'agy'))
+        ..writeAsStringSync('#!/bin/sh\nexit 0\n');
+      final fakeOpencode = File(
+        p.join(binDir.path, Platform.isWindows ? 'opencode.cmd' : 'opencode'),
+      )..writeAsStringSync('#!/bin/sh\nexit 0\n');
+      if (!Platform.isWindows) {
+        Process.runSync('chmod', <String>['+x', fakeAgy.path, fakeOpencode.path]);
+      }
+
+      final launcher = AgentCliLauncher(
+        env: sandbox.env,
+        processRunner: sandbox.processRunner,
+        probeStandardLocations: true,
+        standardSearchDirsOverride: <String>[binDir.path],
+        hostEnvOverride: <String, String>{'PATH': binDir.path},
+        isExecutableOverride: (String path) =>
+            path == fakeAgy.path || path == fakeOpencode.path,
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          envContextProvider.overrideWithValue(sandbox.env),
+          agentSyncEngineProvider.overrideWithValue(sandbox.engine),
+          nativeFilePickerProvider.overrideWithValue(sandbox.picker),
+          desktopOpenerProvider.overrideWithValue(sandbox.opener),
+          processRunnerProvider.overrideWithValue(sandbox.processRunner),
+          agentCliLauncherProvider.overrideWithValue(launcher),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(workspaceControllerProvider.notifier).bootstrap();
+      final ctrl = container.read(diffControllerProvider.notifier);
+
+      final agyRes = await ctrl.launchHandoff(AgentKind.agy);
+      expect(agyRes?.launched, isTrue);
+      expect(
+        sandbox.processRunner.calls.last.args.join(' '),
+        contains('--prompt-interactive'),
+      );
+
+      final opencodeRes = await ctrl.launchHandoff(AgentKind.opencode);
+      expect(opencodeRes?.launched, isTrue);
+      expect(
+        sandbox.processRunner.calls.last.args.join(' '),
+        contains('--prompt'),
+      );
+    });
+
     test('resets editedPrompt, selectedDriftId, customNote, searchQuery, and lastError when active profile switches', () async {
       final sandbox = IsolatedWidgetSandbox.create(seedWorkspace: true);
       addTearDown(sandbox.dispose);

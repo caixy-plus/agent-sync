@@ -489,11 +489,6 @@ class SkillsController extends Notifier<SkillsPageState> {
           activeProfilePath: profile,
           inTerminal: true,
           separateConsole: true,
-          extraArgs: switch (agent) {
-            AgentKind.agy => const <String>['--prompt-interactive'],
-            AgentKind.opencode => const <String>['--prompt'],
-            _ => const <String>[],
-          },
           prompt: '这是 Agent Sync 当前配置目录。$scope '
               '等用户在本次终端对话中确认需求后再写入文件，并校验改动的技能。'
               '保留其他技能及各智能体的本地配置。',

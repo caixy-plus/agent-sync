@@ -1,7 +1,9 @@
 import 'package:agent_sync_core/agent_sync_core.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers/core_providers.dart';
+import '../../app/providers/settings_providers.dart';
 import '../../app/providers/workspace_providers.dart';
 
 export '../../shared/services/home_path_display.dart';
@@ -246,6 +248,15 @@ class DiffController extends Notifier<DiffPageState> {
     }
 
     final prompt = effectivePrompt(snapshot);
+    final settings = ref.read(settingsControllerProvider);
+    if (settings.defaultTerminal == TerminalKind.warp &&
+        prompt.trim().isNotEmpty) {
+      try {
+        await Clipboard.setData(ClipboardData(text: prompt));
+      } catch (_) {
+        // Ignore when ServicesBinding is uninitialized in pure unit tests.
+      }
+    }
     state = state.copyWith(launchingAgent: agent, clearLastError: true);
     try {
       final launcher = ref.read(agentCliLauncherProvider);

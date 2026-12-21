@@ -697,7 +697,172 @@ void main() {
         ],
       );
     });
+
+    test('resolves interactive prompt flags per agent without duplicating explicit flags', () async {
+      final captured = <String, List<String>>{};
+      final runner = _FakeProcessRunner((exe, args, _, _) {
+        captured[p.basename(exe)] = args;
+        return EngineResult(
+          exitCode: 0,
+          stdout: '',
+          stderr: '',
+          duration: Duration.zero,
+          executable: exe,
+          arguments: args,
+        );
+      });
+
+      final bins = <AgentKind, String>{
+        for (final agent in <AgentKind>[
+          AgentKind.agy,
+          AgentKind.opencode,
+          AgentKind.claude,
+          AgentKind.codex,
+          AgentKind.mcode,
+        ])
+          agent: p.join(fakeBinDir, agent.cliCommand),
+      };
+
+      final launcher = AgentCliLauncher(
+        env: env,
+        processRunner: runner,
+        isMacOSOverride: true,
+        isWindowsOverride: false,
+        probeStandardLocations: false,
+        isExecutableOverride: (candidate) => bins.values.contains(candidate),
+      );
+
+      final overrides = <String, String>{
+        for (final entry in bins.entries) entry.key.cliCommand: entry.value,
+      };
+      const prompt = 'Resolve git divergence carefully';
+
+      for (final agent in bins.keys) {
+        final res = await launcher.launch(
+          CliLaunchRequest(
+            agent: agent,
+            activeProfilePath: agentsDir,
+            prompt: prompt,
+            inTerminal: false,
+          ),
+          settings: DesktopSettings(cliOverrides: overrides),
+        );
+        expect(res.launched, isTrue, reason: res.errorMessage);
+      }
+
+      expect(captured['agy'], <String>['--prompt-interactive', prompt]);
+      expect(captured['opencode'], <String>['--prompt', prompt]);
+      expect(captured['claude'], <String>[prompt]);
+      expect(captured['codex'], <String>[prompt]);
+      expect(captured['mcode'], <String>[prompt]);
+
+      // Explicit caller prompt flag must not be duplicated.
+      final explicitRes = await launcher.launch(
+        CliLaunchRequest(
+          agent: AgentKind.agy,
+          activeProfilePath: agentsDir,
+          extraArgs: const <String>['--prompt-interactive'],
+          prompt: prompt,
+          inTerminal: false,
+        ),
+        settings: DesktopSettings(cliOverrides: overrides),
+      );
+      expect(explicitRes.launched, isTrue, reason: explicitRes.errorMessage);
+      expect(captured['agy'], <String>['--prompt-interactive', prompt]);
+    });
+
+    test('launches multiline >1500-byte macOS Terminal and iTerm2 handoffs via self-cleaning scripts', () async {
+      final traceFile = File(p.join(appDataDir, 'agy_trace.txt'));
+      final fakeAgy = File(p.join(fakeBinDir, 'agy-multiline'))
+        ..writeAsStringSync(
+          '#!/bin/sh\n'
+          'printf "%s\\n" "\$1" > ${_traceQuote(traceFile.path)}\n'
+          'printf "%s" "\$2" >> ${_traceQuote(traceFile.path)}\n',
+        );
+      if (!Platform.isWindows) {
+        Process.runSync('chmod', <String>['+x', fakeAgy.path]);
+      }
+
+      final macLauncher = AgentCliLauncher(
+        env: env,
+        processRunner: _FakeProcessRunner((exe, args, _, _) => EngineResult(
+              exitCode: 0,
+              stdout: '',
+              stderr: '',
+              duration: Duration.zero,
+              executable: exe,
+              arguments: args,
+            )),
+        isMacOSOverride: true,
+        isWindowsOverride: false,
+        probeStandardLocations: false,
+        isExecutableOverride: (candidate) => candidate == fakeAgy.path,
+      );
+
+      final longPrompt = [
+        'Task: Resolve Git branch divergence with "quotes", \'single\', \$HOME, and `id`.',
+        '说明：保留双边规则与技能配置，绝不执行 force push。',
+        for (var i = 0; i < 30; i++)
+          "- Drift item $i: ${p.join(agentsDir, 'rules', 'rule-$i.md')}",
+      ].join('\n');
+      expect(utf8.encode(longPrompt).length, greaterThan(1500));
+
+      for (final terminal in <TerminalKind>[
+        TerminalKind.terminalApp,
+        TerminalKind.iterm2,
+      ]) {
+        if (traceFile.existsSync()) traceFile.deleteSync();
+        final res = await macLauncher.launch(
+          CliLaunchRequest(
+            agent: AgentKind.agy,
+            activeProfilePath: agentsDir,
+            prompt: longPrompt,
+            inTerminal: true,
+            terminalOverride: terminal,
+          ),
+          settings: DesktopSettings(cliOverrides: <String, String>{'agy': fakeAgy.path}),
+        );
+        expect(res.launched, isTrue);
+        expect(res.executable, 'osascript');
+        expect(res.arguments[0], '-e');
+        expect(res.arguments, hasLength(4));
+        expect(
+          res.arguments[1],
+          contains(terminal == TerminalKind.iterm2 ? 'iTerm' : 'Terminal'),
+        );
+
+        final runnerCmd = res.arguments[2];
+        expect(runnerCmd, isNot(contains('\n')));
+        expect(runnerCmd, isNot(contains('\r')));
+        expect(utf8.encode(runnerCmd).length, lessThan(512));
+        expect(res.arguments[3], contains('--prompt-interactive'));
+
+        if (!Platform.isWindows) {
+          final match = RegExp(r'/bin/sh (\x27[^\x27]+\x27|\S+)')
+              .firstMatch(runnerCmd);
+          expect(match, isNotNull, reason: runnerCmd);
+          final rawPath = match!.group(1)!;
+          final scriptPath = rawPath.startsWith("'")
+              ? rawPath.substring(1, rawPath.length - 1).replaceAll("'\\''", "'")
+              : rawPath;
+          expect(File(scriptPath).existsSync(), isTrue);
+
+          final run = Process.runSync('/bin/sh', <String>[scriptPath]);
+          expect(run.exitCode, 0, reason: run.stderr.toString());
+          expect(File(scriptPath).existsSync(), isFalse);
+          expect(traceFile.existsSync(), isTrue);
+          expect(
+            traceFile.readAsStringSync(),
+            '--prompt-interactive\n$longPrompt',
+          );
+        }
+      }
+    });
   });
+}
+
+String _traceQuote(String value) {
+  return "'${value.replaceAll("'", "'\\''")}'";
 }
 
 class _FakeProcessRunner implements ProcessRunner {

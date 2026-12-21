@@ -43,6 +43,40 @@ class AgentCliLauncher {
   final bool _isWindows;
   final bool _isMacOS;
   final Map<String, String> _hostEnv;
+
+  static int _launchSeq = 0;
+
+  static const Set<String> _explicitPromptFlags = <String>{
+    '--prompt-interactive',
+    '-i',
+    '--prompt',
+    '-p',
+    '--print',
+  };
+
+  static List<String> _buildPromptArgs({
+    required AgentKind agent,
+    required String prompt,
+    required PromptArgMode mode,
+    required List<String> extraArgs,
+  }) {
+    if (extraArgs.isNotEmpty &&
+        _explicitPromptFlags.contains(extraArgs.last)) {
+      return <String>[prompt];
+    }
+    if (mode == PromptArgMode.printFlag) {
+      return <String>['--print', prompt];
+    }
+    return switch (agent) {
+      AgentKind.agy => <String>['--prompt-interactive', prompt],
+      AgentKind.opencode => <String>['--prompt', prompt],
+      AgentKind.claude ||
+      AgentKind.codex ||
+      AgentKind.mcode ||
+      AgentKind.cursor =>
+        <String>[prompt],
+    };
+  }
   final bool probeStandardLocations;
   final List<String>? standardSearchDirsOverride;
   final bool Function(String path)? _isExecutableOverride;
@@ -186,10 +220,12 @@ class AgentCliLauncher {
     final cliArgs = <String>[
       ...request.extraArgs,
       if (request.prompt != null && request.prompt!.trim().isNotEmpty)
-        ...switch (request.promptArgMode) {
-          PromptArgMode.positional => <String>[request.prompt!],
-          PromptArgMode.printFlag => <String>['--print', request.prompt!],
-        },
+        ..._buildPromptArgs(
+          agent: request.agent,
+          prompt: request.prompt!,
+          mode: request.promptArgMode,
+          extraArgs: request.extraArgs,
+        ),
     ];
 
     final configuredTerminal =
@@ -628,8 +664,32 @@ class AgentCliLauncher {
     }
 
     if (_isMacOS) {
+      final needsScriptFile = script.contains('\n') ||
+          script.contains('\r') ||
+          utf8.encode(script).length > 512;
       switch (terminal) {
         case TerminalKind.iterm2:
+          if (needsScriptFile) {
+            final scriptPath = _tryWriteMacLaunchScript(
+              cwd: cwd,
+              fullCmd: fullCmd,
+              nodeBin: nodeBin,
+            );
+            if (scriptPath != null) {
+              final runnerCmd = '/bin/sh ${_shellQuotePosix(scriptPath)}';
+              return (
+                'osascript',
+                <String>[
+                  '-e',
+                  'on run argv\n'
+                      '  tell application "iTerm" to create window with default profile command (item 1 of argv)\n'
+                      'end run',
+                  runnerCmd,
+                  script,
+                ],
+              );
+            }
+          }
           final command =
               separateConsole ? '/bin/sh -c ${_shellQuotePosix(script)}' : script;
           return (
@@ -665,6 +725,31 @@ class AgentCliLauncher {
         case TerminalKind.terminalApp:
         case TerminalKind.system:
         default:
+          if (needsScriptFile) {
+            final scriptPath = _tryWriteMacLaunchScript(
+              cwd: cwd,
+              fullCmd: fullCmd,
+              nodeBin: nodeBin,
+            );
+            if (scriptPath != null) {
+              final runnerCmd =
+                  'cd ${_shellQuotePosix(cwd)} && /bin/sh ${_shellQuotePosix(scriptPath)}';
+              return (
+                'osascript',
+                <String>[
+                  '-e',
+                  'on run argv\n'
+                      '  tell application "Terminal"\n'
+                      '    activate\n'
+                      '    do script (item 1 of argv)\n'
+                      '  end tell\n'
+                      'end run',
+                  runnerCmd,
+                  script,
+                ],
+              );
+            }
+          }
           return (
             'osascript',
             <String>[
@@ -765,6 +850,49 @@ fi
         ? normalized
         : '$normalized${trailingBackslashes.group(1)}';
     return '"$escaped"';
+  }
+
+  String? _tryWriteMacLaunchScript({
+    required String cwd,
+    required String fullCmd,
+    String? nodeBin,
+  }) {
+    try {
+      final launchDir = Directory(p.join(env.appDataDir, 'launch'))
+        ..createSync(recursive: true);
+      final now = DateTime.now();
+      for (final entity in launchDir.listSync(followLinks: false)) {
+        if (entity is! File) continue;
+        final name = p.basename(entity.path);
+        if (!name.startsWith('handoff-') || !name.endsWith('.sh')) continue;
+        try {
+          final stat = entity.statSync();
+          if (now.difference(stat.modified) > const Duration(minutes: 15)) {
+            entity.deleteSync();
+          }
+        } catch (_) {
+          // Best-effort cleanup of stale launch scripts.
+        }
+      }
+      final scriptPath = p.join(
+        launchDir.path,
+        'handoff-${now.microsecondsSinceEpoch}-${_launchSeq++}.sh',
+      );
+      final buffer = StringBuffer()
+        ..writeln('#!/bin/sh')
+        ..writeln('rm -f "\$0"')
+        ..writeln('cd ${_shellQuotePosix(cwd)} || exit 1');
+      if (nodeBin != null) {
+        buffer
+          ..writeln('PATH=${_shellQuotePosix(nodeBin)}:"\$PATH"')
+          ..writeln('export PATH');
+      }
+      buffer.writeln('exec $fullCmd');
+      File(scriptPath).writeAsStringSync(buffer.toString());
+      return scriptPath;
+    } catch (_) {
+      return null;
+    }
   }
 
   static String _appleScriptEscape(String value) {
