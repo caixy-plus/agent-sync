@@ -4,6 +4,7 @@ import 'package:path/path.dart' as p;
 
 import '../engine/process_runner.dart';
 import '../env/env_context.dart';
+import '../models/diff_resolution_models.dart';
 import '../models/engine_models.dart';
 import '../models/profile_models.dart';
 
@@ -435,6 +436,142 @@ class ProfileGitService {
       }
     }
     return null;
+  }
+
+  /// Reads recent Git commits with per-file unified diffs without taking
+  /// optional repository locks.
+  Future<List<ProfileGitCommitRecord>> readRecentCommitHistory(
+    String profileDir, {
+    int limit = 5,
+    CancellationToken? cancelToken,
+  }) async {
+    final normalized = _pathCtx.normalize(profileDir);
+    if (limit <= 0 ||
+        !Directory(normalized).existsSync() ||
+        !hasLocalGitDir(normalized)) {
+      return const <ProfileGitCommitRecord>[];
+    }
+
+    final childEnv = env.childEnv(
+      agentsDir: normalized,
+      isWindowsOverride: _isWindows,
+    );
+    final res = await _runner.run(
+      executable: 'git',
+      arguments: <String>[
+        '--no-optional-locks',
+        '-C',
+        normalized,
+        'log',
+        '-n',
+        '$limit',
+        '--format=%x1e%h%x1f%an%x1f%aI%x1f%s%x1f%b%x1d',
+        '-p',
+        '--unified=3',
+      ],
+      environment: childEnv,
+      timeout: const Duration(seconds: 15),
+      cancelToken: cancelToken,
+    );
+    if (!res.isSuccess) return const <ProfileGitCommitRecord>[];
+
+    final raw = res.stdout.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+    final records = <ProfileGitCommitRecord>[];
+    for (final chunk in raw.split('\x1e')) {
+      if (chunk.trim().isEmpty) continue;
+      final endMeta = chunk.indexOf('\x1d');
+      if (endMeta < 0) continue;
+      final metaParts = chunk.substring(0, endMeta).split('\x1f');
+      if (metaParts.length < 5) continue;
+
+      final sha = metaParts[0].trim();
+      final author = metaParts[1].trim();
+      final committedAt = DateTime.tryParse(metaParts[2].trim())?.toUtc();
+      final subject = metaParts[3].trim();
+      final body = metaParts[4].trim();
+      if (sha.isEmpty) continue;
+
+      final patchText = chunk.substring(endMeta + 1).trim();
+      final fileChanges = _parseGitPatchFiles(patchText);
+      records.add(
+        ProfileGitCommitRecord(
+          sha: sha,
+          subject: subject,
+          body: body,
+          author: author,
+          committedAt: committedAt,
+          fileChanges: List<DiffResolvedFileChange>.unmodifiable(fileChanges),
+        ),
+      );
+    }
+    return List<ProfileGitCommitRecord>.unmodifiable(records);
+  }
+
+  List<DiffResolvedFileChange> _parseGitPatchFiles(String patchText) {
+    if (patchText.isEmpty) return const <DiffResolvedFileChange>[];
+    final lines = patchText.split('\n');
+    final fileSections = <List<String>>[];
+    List<String>? current;
+
+    for (final line in lines) {
+      if (line.startsWith('diff --git ')) {
+        if (current != null) fileSections.add(current);
+        current = <String>[line];
+      } else if (current != null) {
+        current.add(line);
+      }
+    }
+    if (current != null) fileSections.add(current);
+
+    final changes = <DiffResolvedFileChange>[];
+    for (final section in fileSections) {
+      final header = section.first;
+      final match = RegExp(r'^diff --git a/(.+) b/(.+)$').firstMatch(header);
+      var relativePath = match?.group(2) ?? header;
+      var changeKind = 'modified';
+      var added = 0;
+      var removed = 0;
+      final diffLines = <String>[];
+      var inHunk = false;
+
+      for (var i = 1; i < section.length; i++) {
+        final line = section[i];
+        if (line.startsWith('new file mode')) {
+          changeKind = 'added';
+        } else if (line.startsWith('deleted file mode')) {
+          changeKind = 'deleted';
+          if (match != null) relativePath = match.group(1)!;
+        } else if (line.startsWith('--- ')) {
+          diffLines.add(line);
+        } else if (line.startsWith('+++ ')) {
+          diffLines.add(line);
+        } else if (line.startsWith('@@ ')) {
+          inHunk = true;
+          diffLines.add(line);
+        } else if (inHunk) {
+          diffLines.add(line);
+          if (line.startsWith('+')) {
+            added++;
+          } else if (line.startsWith('-')) {
+            removed++;
+          }
+        }
+      }
+
+      if (diffLines.isEmpty && section.length > 1) {
+        diffLines.addAll(section.skip(1));
+      }
+      changes.add(
+        DiffResolvedFileChange(
+          relativePath: relativePath,
+          changeKind: changeKind,
+          addedLines: added,
+          removedLines: removed,
+          unifiedDiff: diffLines.join('\n').trimRight(),
+        ),
+      );
+    }
+    return changes;
   }
 
   Future<EngineResult> _runGit(

@@ -110,6 +110,17 @@ final diffInspectionServiceProvider = Provider<DiffInspectionService>(
   (Ref ref) => const DiffInspectionService(),
 );
 
+final profileGitServiceProvider = Provider<ProfileGitService>((Ref ref) {
+  return ProfileGitService(
+    env: ref.watch(envContextProvider),
+    processRunner: ref.watch(processRunnerProvider),
+  );
+});
+
+final diffResolutionStoreProvider = Provider<DiffResolutionStore>((Ref ref) {
+  return DiffResolutionStore(env: ref.watch(envContextProvider));
+});
+
 final gitBackupHelperProvider = Provider<GitBackupHelper>((Ref ref) {
   return GitBackupHelper(
     env: ref.watch(envContextProvider),

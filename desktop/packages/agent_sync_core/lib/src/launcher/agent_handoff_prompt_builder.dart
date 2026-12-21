@@ -24,6 +24,7 @@ class AgentHandoffPromptBuilder {
     List<AgentTargetStatus>? agentStatuses,
     HandoffTaskFocus focus = HandoffTaskFocus.reconcileDiffAndSkills,
     String? customNote,
+    String? resolutionReportPath,
   }) {
     final unmanaged = diffOverview?.unmanagedSkills ?? const <UnmanagedSkill>[];
     final drifts = diffOverview?.driftFiles ?? const <DiffFile>[];
@@ -237,14 +238,38 @@ class AgentHandoffPromptBuilder {
       ..writeln('agent-sync sync --agents-dir "$activeProfilePath"')
       ..writeln('agent-sync doctor --agents-dir "$activeProfilePath"');
 
+    final promptText = (resolutionReportPath != null &&
+            resolutionReportPath.trim().isNotEmpty)
+        ? appendResolutionReportDirective(
+            buf.toString().trimRight(),
+            resolutionReportPath.trim(),
+          )
+        : buf.toString().trimRight();
+
     return HandoffPromptResult(
-      prompt: buf.toString().trimRight(),
+      prompt: promptText,
       focus: focus,
       isZeroDiff: !hasFindings,
       unmanagedSkillCount: unmanaged.length,
       driftFileCount: drifts.length,
       budgetViolationCount: budgetViolations.length,
     );
+  }
+
+  /// Appends a compact instruction asking the AI agent to write a structured
+  /// Chinese resolution record JSON file explaining what changed and why.
+  static String appendResolutionReportDirective(
+    String prompt,
+    String reportPath,
+  ) {
+    final trimmedPath = reportPath.trim();
+    if (trimmedPath.isEmpty) return prompt;
+    final trimmedPrompt = prompt.trimRight();
+    if (trimmedPrompt.contains(trimmedPath)) return trimmedPrompt;
+    return '$trimmedPrompt\n\n'
+        'After verifying, write a concise Chinese resolution record (UTF-8 JSON) to:\n'
+        '$trimmedPath\n'
+        'Schema: {"summary": "一句话概述改了什么", "why": "为什么这样处理及取舍依据", "changes": ["文件或操作：具体改动与原因"]}';
   }
 
   static String _focusDirective(HandoffTaskFocus focus) {

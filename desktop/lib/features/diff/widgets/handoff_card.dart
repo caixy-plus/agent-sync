@@ -24,6 +24,7 @@ class AiHandoffCard extends StatefulWidget {
     required this.onResetPrompt,
     required this.onLaunchCli,
     required this.onConfigureMissingCli,
+    this.onCopyPrompt,
     super.key,
   });
 
@@ -40,6 +41,7 @@ class AiHandoffCard extends StatefulWidget {
   final VoidCallback onResetPrompt;
   final ValueChanged<AgentKind> onLaunchCli;
   final VoidCallback onConfigureMissingCli;
+  final VoidCallback? onCopyPrompt;
 
   static const List<AgentKind> _handoffAgents = <AgentKind>[
     AgentKind.agy,
@@ -263,6 +265,10 @@ class _AiHandoffCardState extends State<AiHandoffCard> {
                     icon: Icons.copy,
                     compact: true,
                     onPressed: () {
+                      if (widget.onCopyPrompt != null) {
+                        widget.onCopyPrompt!();
+                        return;
+                      }
                       Clipboard.setData(
                         ClipboardData(text: _promptController.text),
                       );

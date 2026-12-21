@@ -4,9 +4,11 @@ import 'package:agent_sync_core/agent_sync_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
 
 import '../../../app/navigation.dart';
 import '../../../app/providers/core_providers.dart';
+import '../../../app/providers/diff_resolution_providers.dart';
 import '../../../app/providers/settings_providers.dart';
 import '../../../app/providers/skill_change_providers.dart';
 import '../../../app/providers/workspace_providers.dart';
@@ -14,6 +16,7 @@ import '../../../app/theme/app_theme.dart';
 import '../../../shared/widgets/app_button.dart';
 import '../../../shared/widgets/error_banner.dart';
 import 'diff_controller.dart';
+import 'widgets/diff_resolution_history_card.dart';
 import 'widgets/git_divergence_card.dart';
 import 'widgets/handoff_card.dart';
 import 'widgets/skill_changes_card.dart';
@@ -28,13 +31,61 @@ class DiffScreen extends ConsumerStatefulWidget {
   ConsumerState<DiffScreen> createState() => _DiffScreenState();
 }
 
-class _DiffScreenState extends ConsumerState<DiffScreen> {
+class _DiffScreenState extends ConsumerState<DiffScreen>
+    with WidgetsBindingObserver {
   final _scroll = ScrollController();
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _scroll.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed || !mounted) return;
+    final env = ref.read(envContextProvider);
+    final snapshot = ref.read(workspaceControllerProvider);
+    final activePath = snapshot.activeProfile?.path;
+    ref
+        .read(diffResolutionControllerProvider.notifier)
+        .ingestPendingReportsSync(activePath);
+    if (!env.isIsolatedTestMode && activePath != null) {
+      final normalized = p.normalize(activePath);
+      final hasExplicitPending = ref
+          .read(diffResolutionControllerProvider)
+          .any(
+            (r) =>
+                p.normalize(r.profilePath) == normalized &&
+                r.status == DiffResolutionStatus.pending &&
+                r.source != DiffResolutionSource.autoDetected,
+          );
+      if (hasExplicitPending) {
+        unawaited(ref.read(diffControllerProvider.notifier).rescan());
+      }
+    }
+  }
+
+  void _copyPrompt(WorkspaceSnapshot snapshot) {
+    final text = ref
+        .read(diffControllerProvider.notifier)
+        .preparePromptForCopy(snapshot);
+    Clipboard.setData(ClipboardData(text: text));
+    ScaffoldMessenger.maybeOf(context)
+      ?..clearSnackBars()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('已复制转交提示词到剪贴板'),
+          duration: Duration(seconds: 2),
+        ),
+      );
   }
 
   @override
@@ -45,6 +96,19 @@ class _DiffScreenState extends ConsumerState<DiffScreen> {
     final settings = ref.watch(settingsControllerProvider);
     final diffState = ref.watch(diffControllerProvider);
     final ctrl = ref.read(diffControllerProvider.notifier);
+    final allResolutions = ref.watch(diffResolutionControllerProvider);
+    final activeProfilePath = snapshot.activeProfile?.path;
+    final normalizedActive =
+        activeProfilePath == null ? null : p.normalize(activeProfilePath);
+    final visibleRecords = normalizedActive == null
+        ? const <DiffResolutionRecord>[]
+        : allResolutions
+            .where(
+              (r) =>
+                  p.normalize(r.profilePath) == normalizedActive &&
+                  r.isVisibleInHistory,
+            )
+            .toList();
     final inbox = ref.watch(skillChangeInboxProvider);
     ref.listen(skillChangeInboxProvider, (previous, next) {
       if (next.focusedPath == null ||
@@ -85,17 +149,7 @@ class _DiffScreenState extends ConsumerState<DiffScreen> {
             hasIssues: (overview != null && overview.hasDiffs) ||
                 snapshot.hasGitConflictOrDivergence,
             onRescan: () => unawaited(ctrl.rescan()),
-            onCopyPrompt: () {
-              Clipboard.setData(ClipboardData(text: effectivePrompt));
-              ScaffoldMessenger.maybeOf(context)
-                ?..clearSnackBars()
-                ..showSnackBar(
-                  const SnackBar(
-                    content: Text('已复制转交提示词到剪贴板'),
-                    duration: Duration(seconds: 2),
-                  ),
-                );
-            },
+            onCopyPrompt: () => _copyPrompt(snapshot),
           ),
           const SizedBox(height: 14),
           if (snapshot.hasGitConflictOrDivergence) ...<Widget>[
@@ -187,14 +241,24 @@ class _DiffScreenState extends ConsumerState<DiffScreen> {
             ),
             const SizedBox(height: 12),
           ],
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: ctrl.toggleLocalInventory,
-              child: Text(
-                diffState.localInventory == null ? '查看本机技能与规则' : '仅看同步范围',
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: <Widget>[
+              TextButton(
+                onPressed: ctrl.toggleLocalInventory,
+                child: Text(
+                  diffState.localInventory == null ? '查看本机技能与规则' : '仅看同步范围',
+                ),
               ),
-            ),
+              TextButton(
+                onPressed: () => unawaited(ctrl.toggleRecentGitHistory()),
+                child: Text(
+                  diffState.showRecentGitHistory ? '隐藏提交记录' : '查看修复与提交记录',
+                ),
+              ),
+            ],
           ),
           if (unmanagedSkills.isNotEmpty || diffState.localInventory != null)
             UnmanagedSkillsCard(
@@ -216,6 +280,28 @@ class _DiffScreenState extends ConsumerState<DiffScreen> {
             onSelectDrift: ctrl.selectDrift,
             onSearchChanged: ctrl.setSearchQuery,
           ),
+          if (visibleRecords.isNotEmpty ||
+              diffState.showRecentGitHistory) ...<Widget>[
+            const SizedBox(height: 12),
+            DiffResolutionHistoryCard(
+              records: visibleRecords,
+              showRecentGitHistory: diffState.showRecentGitHistory,
+              isLoadingGitHistory: diffState.isLoadingGitHistory,
+              recentGitCommits: diffState.recentGitCommits,
+              onRefreshGitHistory: () =>
+                  unawaited(ctrl.reloadRecentGitHistory()),
+              onRemoveRecord: (String id) => ref
+                  .read(diffResolutionControllerProvider.notifier)
+                  .removeRecord(id),
+              onClearRecords: () {
+                if (activeProfilePath != null) {
+                  ref
+                      .read(diffResolutionControllerProvider.notifier)
+                      .clearForProfile(activeProfilePath);
+                }
+              },
+            ),
+          ],
           const SizedBox(height: 12),
           AiHandoffCard(
             selectedFocus: effectiveFocus,
@@ -229,6 +315,7 @@ class _DiffScreenState extends ConsumerState<DiffScreen> {
             onCustomNoteChanged: ctrl.setCustomNote,
             onPromptChanged: ctrl.setEditedPrompt,
             onResetPrompt: ctrl.resetPrompt,
+            onCopyPrompt: () => _copyPrompt(snapshot),
             onLaunchCli: (AgentKind agent) =>
                 unawaited(ctrl.launchHandoff(agent)),
             onConfigureMissingCli: () =>

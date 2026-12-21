@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 
 import '../../core/watcher/directory_watcher_service.dart';
 import 'core_providers.dart';
+import 'diff_resolution_providers.dart';
 import 'skill_change_providers.dart';
 import 'workspace_inspector.dart';
 import 'workspace_onboarding.dart';
@@ -127,6 +128,9 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
       state.copyWith(clearError: true, lockBusy: false),
       keepCliStatuses: cliRevision != _cliStatusesRevision,
     ).copyWith(isWatcherRunning: ref.read(directoryWatcherServiceProvider).isRunning);
+    if (!state.needsOnboarding && state.activeProfile != null) {
+      ref.read(diffResolutionControllerProvider.notifier).reconcile(state);
+    }
   }
 
   void _bindSubscriptions() {
@@ -246,6 +250,9 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
         updateRuntimeError: !inspection.runtimeStatus.isAvailable,
         keepCliStatuses: cliRevision != _cliStatusesRevision,
       );
+      if (!state.needsOnboarding && state.activeProfile != null) {
+        ref.read(diffResolutionControllerProvider.notifier).reconcile(state);
+      }
     } on ProfileRegistryException {
       // Preserve existing registryCorrupt state without overwriting files.
     } finally {
@@ -268,6 +275,9 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
       return;
     }
     state = state.copyWith(diffOverview: diffOverview);
+    if (!state.needsOnboarding && state.activeProfile != null) {
+      ref.read(diffResolutionControllerProvider.notifier).reconcile(state);
+    }
   }
 
   Future<bool> syncNow({SyncScope scope = SyncScope.all}) async {

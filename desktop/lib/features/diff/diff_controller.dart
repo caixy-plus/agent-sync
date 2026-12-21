@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers/core_providers.dart';
+import '../../app/providers/diff_resolution_providers.dart';
 import '../../app/providers/settings_providers.dart';
 import '../../app/providers/workspace_providers.dart';
 
@@ -20,6 +21,9 @@ class DiffPageState {
     this.isRescanning = false,
     this.launchingAgent,
     this.lastError,
+    this.showRecentGitHistory = false,
+    this.isLoadingGitHistory = false,
+    this.recentGitCommits = const <ProfileGitCommitRecord>[],
   });
 
   final DiffOverview? localInventory;
@@ -32,6 +36,9 @@ class DiffPageState {
   final bool isRescanning;
   final AgentKind? launchingAgent;
   final String? lastError;
+  final bool showRecentGitHistory;
+  final bool isLoadingGitHistory;
+  final List<ProfileGitCommitRecord> recentGitCommits;
 
   DiffPageState copyWith({
     DiffOverview? localInventory,
@@ -49,6 +56,9 @@ class DiffPageState {
     bool clearLaunchingAgent = false,
     String? lastError,
     bool clearLastError = false,
+    bool? showRecentGitHistory,
+    bool? isLoadingGitHistory,
+    List<ProfileGitCommitRecord>? recentGitCommits,
   }) {
     return DiffPageState(
       localInventory: clearInventory
@@ -69,6 +79,9 @@ class DiffPageState {
           ? null
           : (launchingAgent ?? this.launchingAgent),
       lastError: clearLastError ? null : (lastError ?? this.lastError),
+      showRecentGitHistory: showRecentGitHistory ?? this.showRecentGitHistory,
+      isLoadingGitHistory: isLoadingGitHistory ?? this.isLoadingGitHistory,
+      recentGitCommits: recentGitCommits ?? this.recentGitCommits,
     );
   }
 }
@@ -107,12 +120,58 @@ class DiffController extends Notifier<DiffPageState> {
     state = state.copyWith(localInventory: inventory, clearEditedPrompt: true);
   }
 
+  Future<void> toggleRecentGitHistory() async {
+    if (_disposed) return;
+    if (state.showRecentGitHistory) {
+      state = state.copyWith(showRecentGitHistory: false);
+      return;
+    }
+    state = state.copyWith(showRecentGitHistory: true);
+    await reloadRecentGitHistory();
+  }
+
+  Future<void> reloadRecentGitHistory() async {
+    if (_disposed || state.isLoadingGitHistory) return;
+    final active = ref.read(workspaceControllerProvider).activeProfile;
+    if (active == null) {
+      state = state.copyWith(
+        recentGitCommits: const <ProfileGitCommitRecord>[],
+      );
+      return;
+    }
+    state = state.copyWith(isLoadingGitHistory: true);
+    try {
+      final commits = await ref
+          .read(profileGitServiceProvider)
+          .readRecentCommitHistory(active.path, limit: 5);
+      if (_disposed) return;
+      if (ref.read(workspaceControllerProvider).activeProfile?.path !=
+          active.path) {
+        return;
+      }
+      state = state.copyWith(recentGitCommits: commits);
+    } catch (_) {
+      if (_disposed) return;
+      state = state.copyWith(
+        recentGitCommits: const <ProfileGitCommitRecord>[],
+      );
+    } finally {
+      if (!_disposed) {
+        state = state.copyWith(isLoadingGitHistory: false);
+      }
+    }
+  }
+
   Future<void> rescan() async {
     if (_disposed || state.isRescanning) return;
     final includeLocal = state.localInventory != null;
+    final includeHistory = state.showRecentGitHistory;
     final profile = ref.read(workspaceControllerProvider).activeProfile?.path;
     state = state.copyWith(isRescanning: true, clearLastError: true);
     try {
+      ref
+          .read(diffResolutionControllerProvider.notifier)
+          .ingestPendingReportsSync(profile);
       final scheduler = ref.read(backupSchedulerProvider);
       if (scheduler.currentState != null) {
         try {
@@ -130,6 +189,9 @@ class DiffController extends Notifier<DiffPageState> {
           profile ==
               ref.read(workspaceControllerProvider).activeProfile?.path) {
         _loadLocalInventory();
+      }
+      if (!_disposed && includeHistory) {
+        await reloadRecentGitHistory();
       }
     } catch (err) {
       if (_disposed) return;
@@ -209,6 +271,32 @@ class DiffController extends Notifier<DiffPageState> {
     return state.editedPrompt ?? buildPrompt(snapshot).prompt;
   }
 
+  /// Prepares the prompt for clipboard copy and registers a pending resolution
+  /// baseline when there are active findings so post-fix changes are tracked.
+  String preparePromptForCopy(WorkspaceSnapshot snapshot) {
+    final basePrompt = effectivePrompt(snapshot);
+    final active = snapshot.activeProfile;
+    if (active == null) return basePrompt;
+    final built = buildPrompt(snapshot);
+    if (built.isZeroDiff) return basePrompt;
+
+    final record = ref
+        .read(diffResolutionControllerProvider.notifier)
+        .startHandoff(
+          snapshot: snapshot,
+          source: DiffResolutionSource.copiedPrompt,
+          focus: effectiveFocus(snapshot),
+          userNote: state.customNote,
+          diffOverviewOverride: state.localInventory ?? snapshot.diffOverview,
+        );
+    final reportPath = record.reportFilePath;
+    if (reportPath == null || reportPath.isEmpty) return basePrompt;
+    return AgentHandoffPromptBuilder.appendResolutionReportDirective(
+      basePrompt,
+      reportPath,
+    );
+  }
+
   List<DiffFile> filterDrifts(List<DiffFile> drifts) {
     final q = state.searchQuery.trim().toLowerCase();
     if (q.isEmpty) return drifts;
@@ -247,12 +335,39 @@ class DiffController extends Notifier<DiffPageState> {
       return null;
     }
 
-    final prompt = effectivePrompt(snapshot);
+    final basePrompt = effectivePrompt(snapshot);
+    final built = buildPrompt(snapshot);
+    final focus = effectiveFocus(snapshot);
+    final shouldTrack =
+        !built.isZeroDiff || focus == HandoffTaskFocus.createSkillOrRule;
+
+    DiffResolutionRecord? pendingRecord;
+    var promptToSend = basePrompt;
+    if (shouldTrack) {
+      pendingRecord = ref
+          .read(diffResolutionControllerProvider.notifier)
+          .startHandoff(
+            snapshot: snapshot,
+            source: DiffResolutionSource.aiHandoff,
+            focus: focus,
+            agent: agent,
+            userNote: state.customNote,
+            diffOverviewOverride: state.localInventory ?? snapshot.diffOverview,
+          );
+      final reportPath = pendingRecord.reportFilePath;
+      if (reportPath != null && reportPath.isNotEmpty) {
+        promptToSend = AgentHandoffPromptBuilder.appendResolutionReportDirective(
+          basePrompt,
+          reportPath,
+        );
+      }
+    }
+
     final settings = ref.read(settingsControllerProvider);
     if (settings.defaultTerminal == TerminalKind.warp &&
-        prompt.trim().isNotEmpty) {
+        promptToSend.trim().isNotEmpty) {
       try {
-        await Clipboard.setData(ClipboardData(text: prompt));
+        await Clipboard.setData(ClipboardData(text: promptToSend));
       } catch (_) {
         // Ignore when ServicesBinding is uninitialized in pure unit tests.
       }
@@ -264,10 +379,15 @@ class DiffController extends Notifier<DiffPageState> {
         CliLaunchRequest(
           agent: agent,
           activeProfilePath: active.path,
-          prompt: prompt,
+          prompt: promptToSend,
           inTerminal: true,
         ),
       );
+      if (!result.launched && pendingRecord != null) {
+        ref
+            .read(diffResolutionControllerProvider.notifier)
+            .discardRecord(pendingRecord.id);
+      }
       if (_disposed) return result;
       if (!result.launched) {
         state = state.copyWith(
@@ -276,6 +396,11 @@ class DiffController extends Notifier<DiffPageState> {
       }
       return result;
     } catch (err) {
+      if (pendingRecord != null) {
+        ref
+            .read(diffResolutionControllerProvider.notifier)
+            .discardRecord(pendingRecord.id);
+      }
       if (!_disposed) {
         state = state.copyWith(lastError: '启动 ${agent.displayName} 异常：$err');
       }
