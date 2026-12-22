@@ -6,7 +6,7 @@ CLI="${1:-$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/bin/agent-sync}"
 trial="$(mktemp -d "${TMPDIR:-/tmp}/agent-sync-skills.XXXXXX")"
 trap 'rm -rf "$trial"' EXIT
 export HOME="$trial/home" AGENTS_NO_NOTIFY=1 AGENTS_NO_SCHEDULE_LOAD=1
-unset MINIMAX_DATA_DIR MAVIS_DATA_DIR
+unset AGENTS_DIR MINIMAX_DATA_DIR MAVIS_DATA_DIR
 mkdir -p "$HOME"
 profile="$trial/custom profile"
 # Older profiles can contain names that a newer skill creator would reject.

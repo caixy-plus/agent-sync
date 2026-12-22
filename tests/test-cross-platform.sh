@@ -13,7 +13,7 @@ export AGENTS_NO_NOTIFY=1
 export AGENTS_NO_SCHEDULE_LOAD=1
 
 # MiniMax Code (MCode) data-dir overrides must not leak into the isolated profiles.
-unset MINIMAX_DATA_DIR MAVIS_DATA_DIR
+unset AGENTS_DIR MINIMAX_DATA_DIR MAVIS_DATA_DIR
 
 IS_WINDOWS=false
 case "$(uname -s 2>/dev/null || true)" in
@@ -165,6 +165,61 @@ HOME="$STD_HOME" bash "$CLI" check-links \
 HOME="$STD_HOME" bash "$CLI" doctor --home "$STD_HOME" >/dev/null
 HOME="$STD_HOME" bash "$CLI" doctor --home "$STD_HOME" > "$TMP_ROOT/doctor.out" 2>&1
 grep -Fq 'MiniMax Code' "$TMP_ROOT/doctor.out"
+HOME="$STD_HOME" bash "$CLI" check-links "$REPO_SRC/templates/minimal/experience/INDEX.md" "$REPO_SRC/templates/standard/experience/INDEX.md" >/dev/null
+HOME="$STD_HOME" bash "$CLI" audit-skips --help >/dev/null
+
+# Unsafe subagent frontmatter names must be rejected across all targets.
+unsafe_profile="$TMP_ROOT/unsafe agent profile"
+HOME="$STD_HOME" bash "$CLI" init --template minimal --agents-dir "$unsafe_profile" >/dev/null
+mkdir -p "$unsafe_profile/agents" "$unsafe_profile/rules"
+cat > "$unsafe_profile/agents/escape.md" <<'EOF'
+---
+name: ../rules/injected
+description: Should never escape target directory
+tools: [read]
+---
+Unsafe body.
+EOF
+cat > "$unsafe_profile/rules/folded-desc.md" <<'EOF'
+---
+trigger: model_decision
+description: >-
+  Use when verifying folded
+  YAML scalar parity.
+---
+Folded body.
+EOF
+HOME="$STD_HOME" bash "$CLI" check "$unsafe_profile" >/dev/null
+HOME="$STD_HOME" bash "$CLI" sync --agents-dir "$unsafe_profile" > "$TMP_ROOT/unsafe-sync.out" 2>&1
+[ ! -e "$STD_HOME/.claude/rules/injected.md" ]
+[ ! -e "$STD_HOME/.gemini/config/plugins/agent-config-subagents/rules/injected.md" ]
+grep -Fq 'unsafe name' "$TMP_ROOT/unsafe-sync.out"
+grep -Fq 'description: "Use when verifying folded YAML scalar parity."' "$STD_HOME/.cursor/rules/folded-desc.mdc"
+if HOME="$STD_HOME" bash "$CLI" doctor --agents-dir "$unsafe_profile" > "$TMP_ROOT/unsafe-doctor.out" 2>&1; then
+  echo "FAIL: doctor accepted an unsafe subagent name" >&2
+  exit 1
+fi
+grep -Fq 'unsafe subagent name' "$TMP_ROOT/unsafe-doctor.out"
+
+# CLI sync and backup must respect the shared sync.lock.
+lock_profile="$TMP_ROOT/lock profile"
+HOME="$STD_HOME" bash "$CLI" init --template minimal --agents-dir "$lock_profile" --git >/dev/null
+mkdir -p "$lock_profile/.generated/sync.lock"
+if HOME="$STD_HOME" bash "$CLI" sync --agents-dir "$lock_profile" > "$TMP_ROOT/lock-sync.out" 2>&1; then
+  echo "FAIL: CLI sync bypassed active sync.lock" >&2
+  exit 1
+fi
+grep -Fq 'sync lock' "$TMP_ROOT/lock-sync.out"
+git -C "$lock_profile" remote add origin "$TMP_ROOT/lock-remote.git"
+if HOME="$STD_HOME" bash "$CLI" backup -y --agents-dir "$lock_profile" > "$TMP_ROOT/lock-backup.out" 2>&1; then
+  echo "FAIL: CLI backup bypassed active sync.lock" >&2
+  exit 1
+fi
+grep -Fq 'sync lock' "$TMP_ROOT/lock-backup.out"
+rmdir "$lock_profile/.generated/sync.lock"
+
+# Empty string arguments must survive PowerShell wrapper env semantics (run-from-ps.sh).
+AGY_PS_TARGET="$CLI" AGY_PS_ARGC=2 AGY_PS_ARG_0="classify" bash "$REPO_SRC/lib/run-from-ps.sh" >/dev/null
 
 # An explicit MCode data directory takes precedence; its existing local
 # instructions stay in use until the user moves them aside.
@@ -261,6 +316,27 @@ HOME="$STD_HOME" MINIMAX_DATA_DIR="$race_mcode" MCODE_RACE_DIR="$race_mcode" \
 grep -Fxq '# Concurrent native instructions' "$race_mcode/AGENTS.md"
 [ ! -L "$race_mcode/AGENTS.md" ]
 grep -Fq 'changed during sync' "$TMP_ROOT/mcode-race.out"
+# Regression: inline backtick `<!--` must not suppress check-links for the rest of the file.
+BT_DOC="$TMP_ROOT/backtick-comment.md"
+printf 'Use `<!--` to start a comment.\n\n[broken](missing-target.md)\n' > "$BT_DOC"
+if HOME="$STD_HOME" bash "$CLI" check-links "$BT_DOC" >/dev/null 2>&1; then
+  echo "FAIL: check-links suppressed link checks after inline backtick comment opener" >&2
+  exit 1
+fi
+
+# Regression: deleting active profile global/claude/reference prunes dangling link on sync.
+if [ "$IS_WINDOWS" != true ]; then
+  REF_HOME="$TMP_ROOT/ref_prune_home"
+  mkdir -p "$REF_HOME/.agent-config/global/claude/reference"
+  printf '# Ref\n' > "$REF_HOME/.agent-config/global/instructions.md"
+  printf '# Note\n' > "$REF_HOME/.agent-config/global/claude/reference/note.md"
+  HOME="$REF_HOME" bash "$CLI" sync --only links --home "$REF_HOME" >/dev/null
+  [ -L "$REF_HOME/.claude/reference" ]
+  rm -rf "$REF_HOME/.agent-config/global/claude/reference"
+  HOME="$REF_HOME" bash "$CLI" sync --only links --home "$REF_HOME" >/dev/null
+  [ ! -L "$REF_HOME/.claude/reference" ]
+fi
+
 pass "check, check-skills, check-links, and doctor"
 
 echo "=== [5/9] Manual Command and Diff Audits ==="
@@ -294,6 +370,17 @@ pass "manual command classification and diff triage"
 echo "=== [6/9] Minimal Backup (Missing Repo/Remote, Dry-Run, Push, Diverged Abort) ==="
 # (a) Missing git repo
 ! HOME="$MIN_HOME" bash "$CLI" backup --home "$MIN_HOME" -y >/dev/null 2>&1
+# (a2) Non-git subdirectory inside an enclosing git repo with origin must be rejected
+ENCL_REPO="$TMP_ROOT/enclosing_repo"
+ENCL_REMOTE="$TMP_ROOT/enclosing_remote.git"
+git init --bare -q -b main "$ENCL_REMOTE"
+mkdir -p "$ENCL_REPO/subprofile/global"
+git -C "$ENCL_REPO" init -q -b main
+git -C "$ENCL_REPO" remote add origin "$ENCL_REMOTE"
+printf '# Sub\n' > "$ENCL_REPO/subprofile/global/instructions.md"
+encl_err="$(HOME="$MIN_HOME" bash "$CLI" backup --dry-run --no-verify --agents-dir "$ENCL_REPO/subprofile" 2>&1 || true)"
+printf '%s\n' "$encl_err" | grep -Fq 'is not a git repository'
+! HOME="$MIN_HOME" bash "$CLI" backup --dry-run --no-verify --agents-dir "$ENCL_REPO/subprofile" >/dev/null 2>&1
 # (b) Git repo without origin remote
 ! HOME="$STD_HOME" bash "$CLI" backup --home "$STD_HOME" -y >/dev/null 2>&1
 

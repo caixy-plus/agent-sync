@@ -76,7 +76,7 @@ sync_mcode_instructions() (
   stage="$(mktemp -d "$data_dir/.agent-sync-instructions.XXXXXX")"
   # Restore an entry displaced by a concurrent MCode save or failed deployment.
   # If another save has already filled the path, keep the displaced entry here.
-  trap '
+  cleanup_mcode_stage() {
     if [ -n "$previous" ] && { [ -e "$previous" ] || [ -L "$previous" ]; }; then
       if publish_mcode_instruction "$previous" "$data_dir"; then rm -f "$previous"; fi
       if [ -e "$previous" ] || [ -L "$previous" ]; then
@@ -85,7 +85,11 @@ sync_mcode_instructions() (
     fi
     rm -f "$stage/AGENTS.md" "$stage/fingerprint"
     rmdir "$stage/previous" "$stage" 2>/dev/null || true
-  ' EXIT
+  }
+  trap cleanup_mcode_stage EXIT
+  trap 'trap - EXIT; cleanup_mcode_stage; trap - INT; exit 130' INT
+  trap 'trap - EXIT; cleanup_mcode_stage; trap - TERM; exit 143' TERM
+  trap 'trap - EXIT; cleanup_mcode_stage; trap - HUP; exit 129' HUP
 
   safe_file_link "$source" "$stage/AGENTS.md" "$ts"
   if [ ! -L "$stage/AGENTS.md" ]; then

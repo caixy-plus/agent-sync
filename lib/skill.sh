@@ -68,6 +68,9 @@ fi
 # shellcheck source=sync-lock.sh
 . "$SCRIPT_DIR/sync-lock.sh"
 trap release_sync_lock EXIT
+trap 'trap - EXIT; release_sync_lock; trap - INT; exit 130' INT
+trap 'trap - EXIT; release_sync_lock; trap - TERM; exit 143' TERM
+trap 'trap - EXIT; release_sync_lock; trap - HUP; exit 129' HUP
 acquire_sync_lock || fail "Could not acquire the sync lock: $LOCK_DIR. Retry after the current operation."
 require_real_dir "$skills_dir"
 

@@ -59,6 +59,7 @@ if ($fromLocal) {
   throw "Run install.ps1 from an agent-sync checkout or pass -FromLocal / -Repo <url>."
 }
 
+$prefix = [System.IO.Path]::GetFullPath($prefix)
 $binDir = Join-Path $prefix "bin"
 Write-Host "OK - installed agent-sync into $prefix"
-Write-Host "Add '$binDir' to your user PATH, then run: agent-sync init && agent-sync sync"
+Write-Host "Add '$binDir' to your user PATH, then run: agent-sync init; if (`$LASTEXITCODE -eq 0) { agent-sync sync }"

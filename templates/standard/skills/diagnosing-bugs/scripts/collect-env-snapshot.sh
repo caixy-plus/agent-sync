@@ -83,7 +83,7 @@ done
 
 if git -C "$REPO" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   branch="$(git -C "$REPO" symbolic-ref --short HEAD 2>/dev/null || echo detached)"
-  head_sha="$(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo none)"
+  head_sha="$(git -C "$REPO" rev-parse --verify --short HEAD 2>/dev/null || echo none)"
   dirty_cnt="$(git -C "$REPO" status --porcelain 2>/dev/null | wc -l | tr -d '[:space:]')"
   echo ""
   echo "### Git Baseline"

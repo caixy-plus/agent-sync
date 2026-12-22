@@ -67,10 +67,35 @@ while IFS= read -r src_file; do
   [ -n "$src_file" ] || continue
   rel="${src_file#"$TPL_DIR"/}"
   dst_file="$AGENTS_DIR/$rel"
-  mkdir -p "$(dirname "$dst_file")"
-  if [ -e "$dst_file" ] && [ "$FORCE" != true ]; then
+  # Refuse to traverse symlinked destination directories inside AGENTS_DIR.
+  rel_dir="$(dirname "$rel")"
+  symlink_parent=false
+  if [ "$rel_dir" != "." ]; then
+    check_dir="$AGENTS_DIR"
+    rem="$rel_dir/"
+    while [ -n "$rem" ]; do
+      seg="${rem%%/*}"
+      rem="${rem#*/}"
+      [ -n "$seg" ] || continue
+      check_dir="$check_dir/$seg"
+      if [ -L "$check_dir" ]; then
+        symlink_parent=true
+        break
+      fi
+    done
+  fi
+  if [ "$symlink_parent" = true ]; then
+    echo "WARN: skipped symlinked destination directory under $AGENTS_DIR: $rel_dir" >&2
     skipped=$((skipped + 1))
     continue
+  fi
+  mkdir -p "$(dirname "$dst_file")"
+  if { [ -e "$dst_file" ] || [ -L "$dst_file" ]; } && [ "$FORCE" != true ]; then
+    skipped=$((skipped + 1))
+    continue
+  fi
+  if [ "$FORCE" = true ] && [ -L "$dst_file" ]; then
+    rm -f "$dst_file"
   fi
   cp -p "$src_file" "$dst_file"
   created=$((created + 1))

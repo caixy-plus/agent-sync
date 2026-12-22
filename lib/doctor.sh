@@ -145,6 +145,12 @@ else
       case "$(basename "$af")" in README.md|.*|*.bak-*|*.conflict-*) continue ;; esac
       aname="$(mcode_agent_name "$af")"
       [ -n "$aname" ] || aname="$(basename "$af" .md)"
+      case "$aname" in
+        ""|.*|*[!A-Za-z0-9._-]*)
+          fail "unsafe subagent name '$aname' in $af"
+          continue
+          ;;
+      esac
       mcode_agent_count=$((mcode_agent_count + 1))
       if [ -f "$MCODE_AGENTS_DIR/$aname/agent.md" ]; then
         ok "MCode agent: $MCODE_AGENTS_DIR/$aname/agent.md"
@@ -182,7 +188,7 @@ if [ -d "$AGENTS_DIR" ]; then
   fi
   link_targets=()
   for p in "$AGENTS_DIR/global/instructions.md" "$AGENTS_DIR/global/claude/instructions.md" \
-    "$AGENTS_DIR/README.md" "$AGENTS_DIR/skills" "$AGENTS_DIR/experience" "$AGENTS_DIR/agents"; do
+    "$AGENTS_DIR/README.md" "$AGENTS_DIR/rules" "$AGENTS_DIR/skills" "$AGENTS_DIR/experience" "$AGENTS_DIR/agents"; do
     [ -e "$p" ] && link_targets+=("$p")
   done
   if [ "${#link_targets[@]}" -gt 0 ]; then

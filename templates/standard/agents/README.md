@@ -1,6 +1,6 @@
 # Subagents (`~/.agent-config/agents/`)
 
-Canonical single source of truth for read-only / specialized subagents synced across **Antigravity (AGY)** and **Claude Code**.
+Canonical single source of truth for read-only / specialized subagents synced across **Antigravity (AGY)**, **Claude Code**, and **MiniMax Code (MCode, create-only)**.
 
 ## Canonical Schema
 
@@ -18,3 +18,4 @@ System prompt body...
 - **`tools`**: Canonical abstract capability list (`read`, `shell`, `web`, `edit`), mapped by `agent-sync sync`:
   - **AGY** (`~/.gemini/config/plugins/agent-config-subagents/agents/<name>.md` with `subagent: true`, `mainAgent: false`): `read` → `read_file`; `shell` → `run_command, manage_task`; `web` → `search_web`; `edit` → `edit_file, write_file`.
   - **Claude Code** (`~/.claude/agents/<name>.md`): `read` → `Read, Grep, Glob`; `shell` → `Bash`; `web` → `WebSearch, WebFetch`; `edit` → `Edit, Write, MultiEdit`.
+  - **MiniMax Code** (`<data-dir>/agents/<name>/agent.md`, create-only): `read` → `read_file`; `shell` → `bash`; `web` → `web_search`; `edit` → `write_file, edit_file`. Existing MCode agent directories are left untouched so MCode owns their frontmatter.

@@ -80,6 +80,7 @@ else
 fi
 
 chmod +x "$PREFIX/bin/agent-sync" "$PREFIX/lib/"*.sh 2>/dev/null || true
+PREFIX="$(cd -P "$PREFIX" && pwd)"
 MSYS="winsymlinks:nativestrict" ln -sfn "$PREFIX/bin/agent-sync" "$BIN_DIR/agent-sync" 2>/dev/null || true
 if [ ! -L "$BIN_DIR/agent-sync" ]; then
   rm -f "$BIN_DIR/agent-sync"

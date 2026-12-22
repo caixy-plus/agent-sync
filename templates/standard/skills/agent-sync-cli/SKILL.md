@@ -52,9 +52,9 @@ description: >-
 - Run `agent-sync sync -v --agents-dir "$profile"` to apply changes. Limit
   the operation with `--only links`, `--only rules`, or `--only agents`
   when applicable. This limits the phase across targets. Sync has no dry-run.
-  Ordinary CLI sync can run while the shared lock is held, so coordinate with
-  desktop sync, OS watchers and backup jobs before running it. Run doctor
-  afterward and verify the requested paths.
+  CLI `sync`, `backup`, and `skill remove` coordinate through the shared
+  `.generated/sync.lock` with desktop sync and OS watchers; retry after any
+  active operation finishes. Run doctor afterward and verify the requested paths.
 - Edit skill exclusions in the profile's `skills/skills-exclude.md` using its
   existing target headings and list format, then run `sync --only links`.
   For a skill installed directly in an agent's folder, keep it there unless

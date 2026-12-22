@@ -89,6 +89,7 @@ is_always_loaded_instruction_file() {
   case "$base" in
     AGENTS.md|CLAUDE.md|GEMINI.md) return 0 ;;
   esac
+  local norm_p real_agents parent_dir grand_dir
   norm_p="$(normalize_path "$1")"
   case "$norm_p" in
     */.generated/AGENTS.consolidated.md) return 0 ;;
@@ -97,13 +98,21 @@ is_always_loaded_instruction_file() {
   case "$norm_p" in
     "$real_agents/global/instructions.md"|"$real_agents/global/claude/instructions.md") return 0 ;;
     */.agent-config/global/instructions.md|*/.agent-config/global/claude/instructions.md) return 0 ;;
-    *) return 1 ;;
   esac
+  case "$norm_p" in
+    */global/instructions.md) return 0 ;;
+    */global/claude/instructions.md)
+      parent_dir="$(dirname "$norm_p")"
+      grand_dir="$(dirname "$parent_dir")"
+      [ -f "$grand_dir/global/instructions.md" ] && return 0
+      ;;
+  esac
+  return 1
 }
 
 is_modular_rule_file() {
   local f="$1"
-  local base dir
+  local base dir real_agents parent_dir
   base="$(basename "$f")"
   dir="$(dirname "$f")"
   case "$base" in
@@ -111,11 +120,16 @@ is_modular_rule_file() {
     *.md) ;;
     *) return 1 ;;
   esac
-  # Canonical ~/.agent-config/rules/*.md or workspace .agents/rules/*.md (not rendered ~/.claude/rules/*.md).
+  real_agents="$(realpath_dir "$AGENTS_DIR")"
+  # Canonical <profile>/rules/*.md or workspace .agents/rules/*.md (not rendered ~/.claude/rules/*.md).
   case "$dir" in
-    */.agent-config/rules|*/.agents/rules|*/.agent/rules|*/_agents/rules|*/_agent/rules) return 0 ;;
-    *) return 1 ;;
+    "$real_agents/rules"|*/.agent-config/rules|*/.agents/rules|*/.agent/rules|*/_agents/rules|*/_agent/rules) return 0 ;;
   esac
+  parent_dir="$(dirname "$dir")"
+  if [ "$(basename "$dir")" = "rules" ] && [ -f "$parent_dir/global/instructions.md" ]; then
+    return 0
+  fi
+  return 1
 }
 
 # Validate a single always-loaded instruction file ($1). Prints violation lines; returns 1 on failure.
@@ -222,6 +236,7 @@ audit_modular_rule_file() {
       desc = ""
       pcount = 0
       in_list = 0
+      in_desc = 0
       for (i = 2; i < end_fm; i++) {
         ln = lines[i]
         st = trim(ln)
@@ -232,13 +247,21 @@ audit_modular_rule_file() {
           if (unquote(item) != "") pcount++
           continue
         }
+        if (in_desc && ln ~ /^[[:space:]]+[^[:space:]]/) {
+          desc = (desc == "" ? st : desc " " st)
+          continue
+        }
         in_list = 0
+        in_desc = 0
         colon = index(ln, ":")
         if (colon == 0) continue
         key = trim(substr(ln, 1, colon - 1))
         val = trim(substr(ln, colon + 1))
         if (key == "trigger") trig = unquote(val)
-        else if (key == "description") desc = unquote(val)
+        else if (key == "description") {
+          if (val == ">" || val == ">-" || val == ">+" || val == "|" || val == "|-" || val == "|+") in_desc = 1
+          else desc = unquote(val)
+        }
         else if (key == "paths" || key == "globs" || key == "glob") {
           if (val == "") {
             in_list = 1
@@ -366,7 +389,7 @@ audit_skill_dir() {
         val = trim(substr(ln, colon + 1))
         if (key == "name") sname = unquote(val)
         else if (key == "description") {
-          if (val == ">" || val == ">-" || val == "|" || val == "|-") in_desc = 1
+          if (val == ">" || val == ">-" || val == ">+" || val == "|" || val == "|-" || val == "|+") in_desc = 1
           else desc = unquote(val)
         }
       }
@@ -420,8 +443,27 @@ audit_skill_dir() {
   return "$fail"
 }
 
+usage() {
+  cat <<'EOF'
+Usage: agent-sync <check|check-skills|check-links|audit-skips|classify> [args...]
+
+Commands:
+  check [path ...]                     Validate 3D instruction budgets, rule schemas, and skills.
+  check-skills [path ...]              Validate skill frontmatter and helper scripts.
+  check-links [path ...]               Validate local relative Markdown links.
+  audit-skips [--staged|--base <ref>] [repo]
+                                       Scan git diffs for newly added test skip/focus markers.
+  classify "<shell command>"           Heuristically classify a shell command string.
+EOF
+}
+
 run_cmd_check_skills() {
   local targets=()
+  for a in "$@"; do
+    case "$a" in
+      -h|--help) usage; return 0 ;;
+    esac
+  done
   if [ $# -eq 0 ]; then
     targets+=(".")
   else
@@ -486,6 +528,11 @@ collect_dir_targets_cli() {
 
 run_cmd_check() {
   local targets=()
+  for a in "$@"; do
+    case "$a" in
+      -h|--help) usage; return 0 ;;
+    esac
+  done
   if [ $# -eq 0 ]; then
     targets+=(".")
   else
@@ -847,17 +894,54 @@ audit_markdown_links() {
       broken=1
     fi
   done < <(awk '
-    BEGIN { in_fence = 0 }
+    BEGIN { in_fence = 0; in_comment = 0 }
     {
       line = $0
       sub(/\r$/, "", line)
-      if (line ~ /^[[:space:]]*(```|~~~)/) {
+      if (!in_comment && line ~ /^[[:space:]]*(```|~~~)/) {
         in_fence = !in_fence
         next
       }
       if (in_fence) next
-      # Strip inline code spans (`...`) so code examples do not false-positive.
-      gsub(/`[^`]*`/, "", line)
+      # Strip HTML comments (<!-- ... -->), including multi-line comments.
+      cleaned = ""
+      work = line
+      while (length(work) > 0) {
+        if (in_comment) {
+          c_end = index(work, "-->")
+          if (c_end == 0) {
+            work = ""
+          } else {
+            work = substr(work, c_end + 3)
+            in_comment = 0
+          }
+        } else {
+          # Scan left-to-right for the earlier of inline backtick span or <!--
+          # so neither `<!--` nor backticks inside comments corrupt state.
+          c_start = index(work, "<!--")
+          bt_start = index(work, "`")
+          if (bt_start > 0 && (c_start == 0 || bt_start < c_start)) {
+            cleaned = cleaned substr(work, 1, bt_start - 1)
+            after_bt = substr(work, bt_start + 1)
+            bt_end = index(after_bt, "`")
+            if (bt_end > 0) {
+              work = substr(after_bt, bt_end + 1)
+            } else {
+              cleaned = cleaned "`" after_bt
+              work = ""
+            }
+          } else if (c_start == 0) {
+            cleaned = cleaned work
+            work = ""
+          } else {
+            cleaned = cleaned substr(work, 1, c_start - 1)
+            work = substr(work, c_start + 4)
+            in_comment = 1
+          }
+        }
+      }
+      line = cleaned
+      if (line == "") next
       rest = line
       while (match(rest, /\[[^][]*\]\([^()]*\)/)) {
         seg = substr(rest, RSTART, RLENGTH)
@@ -877,8 +961,24 @@ audit_markdown_links() {
   return "$broken"
 }
 
+collect_md_files_for_links() {
+  local dir="$1" f b
+  [ -d "$dir" ] || return 0
+  for f in "$dir"/*.md; do
+    [ -f "$f" ] || continue
+    b="$(basename "$f")"
+    case "$b" in .*|*.bak-*|*.conflict-*) continue ;; esac
+    printf '%s\n' "$(normalize_path "$f")"
+  done
+}
+
 run_cmd_check_links() {
   local targets=()
+  for a in "$@"; do
+    case "$a" in
+      -h|--help) usage; return 0 ;;
+    esac
+  done
   if [ $# -eq 0 ]; then
     targets+=(".")
   else
@@ -889,11 +989,31 @@ run_cmd_check_links() {
   local tmp_list="$TMP_WORK/links.list"
   : > "$tmp_list"
 
-  local t norm
+  local t norm tb
   for t in "${targets[@]}"; do
     if [ -d "$t" ]; then
       collect_dir_targets_cli "$t" >> "$tmp_list"
       [ -f "$t/README.md" ] && printf '%s\n' "$(normalize_path "$t/README.md")" >> "$tmp_list"
+      tb="$(basename "$(normalize_path "$t")")"
+      case "$tb" in
+        experience)
+          collect_md_files_for_links "$t" >> "$tmp_list"
+          collect_md_files_for_links "$t/entries" >> "$tmp_list"
+          ;;
+        agents|rules)
+          collect_md_files_for_links "$t" >> "$tmp_list"
+          ;;
+        skills)
+          collect_md_files_for_links "$t" >> "$tmp_list"
+          ;;
+      esac
+      if [ -f "$t/global/instructions.md" ]; then
+        collect_md_files_for_links "$t/rules" >> "$tmp_list"
+        collect_md_files_for_links "$t/agents" >> "$tmp_list"
+        collect_md_files_for_links "$t/experience" >> "$tmp_list"
+        collect_md_files_for_links "$t/experience/entries" >> "$tmp_list"
+        collect_md_files_for_links "$t/skills" >> "$tmp_list"
+      fi
       local sf
       for sf in "$t"/*/SKILL.md "$t/skills"/*/SKILL.md "$t/.agents/skills"/*/SKILL.md; do
         [ -f "$sf" ] && printf '%s\n' "$(normalize_path "$sf")" >> "$tmp_list"
@@ -1132,10 +1252,13 @@ main() {
       ;;
     classify)
       shift
+      case "${1:-}" in
+        -h|--help) usage; return 0 ;;
+      esac
       classify_shell_command "${1:-}"
       ;;
     -h|--help|"")
-      printf 'Usage: agent-sync <check|check-skills|check-links|audit-skips|classify> [args...]\n'
+      usage
       [ -n "$subcmd" ]
       ;;
     *)

@@ -151,6 +151,9 @@ cleanup_all() {
   release_sync_lock
 }
 trap cleanup_all EXIT
+trap 'trap - EXIT; cleanup_all; trap - INT; exit 130' INT
+trap 'trap - EXIT; cleanup_all; trap - TERM; exit 143' TERM
+trap 'trap - EXIT; cleanup_all; trap - HUP; exit 129' HUP
 
 init_tmp_work() {
   if [ -z "$TMP_WORK" ]; then
@@ -582,9 +585,20 @@ run_sync_links() {
   safe_file_link "$SRC_AGENTS" "$TARGET_HOME/.gemini/GEMINI.md" "$RUN_TS"
   if [ -f "$SRC_CLAUDE_MD" ]; then
     safe_file_link "$SRC_CLAUDE_MD" "$TARGET_HOME/.claude/CLAUDE.md" "$RUN_TS"
+  else
+    safe_file_link "$SRC_AGENTS" "$TARGET_HOME/.claude/CLAUDE.md" "$RUN_TS"
   fi
   if [ -d "$SRC_CLAUDE_REF" ]; then
     safe_dir_link "$SRC_CLAUDE_REF" "$TARGET_HOME/.claude/reference" "$RUN_TS"
+  elif [ -L "$TARGET_HOME/.claude/reference" ]; then
+    local ref_target
+    ref_target="$(readlink "$TARGET_HOME/.claude/reference" 2>/dev/null || true)"
+    case "$ref_target" in
+      */global/claude/reference)
+        remove_link "$TARGET_HOME/.claude/reference"
+        log_info "pruned stale Claude reference link: $TARGET_HOME/.claude/reference"
+        ;;
+    esac
   fi
   safe_file_link "$SRC_AGENTS" "$TARGET_HOME/.codex/AGENTS.md" "$RUN_TS"
   safe_file_link "$SRC_AGENTS" "$TARGET_HOME/.cursor/AGENTS.md" "$RUN_TS"
@@ -797,7 +811,7 @@ parse_rule_file() {
       if (n >= 2 && lines[1] == "---") {
         for (i = 2; i <= n; i++) if (lines[i] == "---") { end_fm = i; break }
       }
-      raw_trig = ""; desc = ""; always_apply = ""; pcount = 0; in_list = 0
+      raw_trig = ""; desc = ""; always_apply = ""; pcount = 0; in_list = 0; in_desc = 0
       if (end_fm > 0) {
         for (i = 2; i < end_fm; i++) {
           ln = lines[i]; st = trim(ln)
@@ -807,12 +821,19 @@ parse_rule_file() {
             if (item != "") paths[++pcount] = item
             continue
           }
-          in_list = 0; colon = index(ln, ":")
+          if (in_desc && ln ~ /^[[:space:]]+[^[:space:]]/) {
+            desc = (desc == "" ? st : desc " " st)
+            continue
+          }
+          in_list = 0; in_desc = 0; colon = index(ln, ":")
           if (colon == 0) continue
           key = trim(substr(ln, 1, colon - 1)); val = trim(substr(ln, colon + 1))
           if (key !~ /^[A-Za-z0-9_-]+$/) continue
           if (key == "trigger") raw_trig = unquote(val)
-          else if (key == "description") desc = unquote(val)
+          else if (key == "description") {
+            if (val == ">" || val == ">-" || val == ">+" || val == "|" || val == "|-" || val == "|+") in_desc = 1
+            else desc = unquote(val)
+          }
           else if (key == "alwaysApply") always_apply = tolower(unquote(val))
           else if (key == "paths" || key == "globs" || key == "glob") {
             if (val == "") in_list = 1
@@ -1332,7 +1353,7 @@ parse_canonical_agent() {
           key = trim(substr(ln, 1, colon - 1)); val = trim(substr(ln, colon + 1))
           if (key == "name") aname = unquote(val)
           else if (key == "description") {
-            if (val == ">" || val == ">-" || val == "|" || val == "|-") in_desc = 1
+            if (val == ">" || val == ">-" || val == ">+" || val == "|" || val == "|-" || val == "|+") in_desc = 1
             else desc = unquote(val)
           } else if (key == "tools") {
             if (val == "") in_tools = 1
@@ -1459,7 +1480,7 @@ run_sync_agents() {
   : > "$expected_agy"
   : > "$expected_claude"
 
-  local agent_count=0 mcode_created=0 mcode_preserved=0 mcode_failed=0
+  local agent_count=0 mcode_created=0 mcode_preserved=0 mcode_failed=0 unsafe_subagents=0
   local cfile cname stem meta_f body_f aname adesc agy_tools cc_tools mcode_tools render_tmp
   meta_f="$TMP_WORK/agent_meta.tmp"
   body_f="$TMP_WORK/agent_body.tmp"
@@ -1473,12 +1494,19 @@ run_sync_agents() {
       cname="$(basename "$cfile")"
       case "$cname" in README.md|.*|*.bak-*|*.conflict-*) continue ;; esac
 
-      agent_count=$((agent_count + 1))
       stem="${cname%.md}"
       parse_canonical_agent "$cfile" "$meta_f" "$body_f"
       aname="$(sed -n '1p' "$meta_f")"
       adesc="$(sed -n '2p' "$meta_f")"
       [ -n "$aname" ] || aname="$stem"
+      case "$aname" in
+        ""|.*|*[!A-Za-z0-9._-]*)
+          log_warn "skipped subagent with unsafe name '$aname' in $cfile"
+          unsafe_subagents=$((unsafe_subagents + 1))
+          continue
+          ;;
+      esac
+      agent_count=$((agent_count + 1))
       agy_tools="$(map_agent_tools "agy" "$meta_f")"
       cc_tools="$(map_agent_tools "claude" "$meta_f")"
       mcode_tools="$(map_agent_tools "mcode" "$meta_f")"
@@ -1559,6 +1587,9 @@ EOF
   log_summary "  AGY plugin (agent-config-subagents): ${agy_cnt} files"
   log_summary "  Claude Code (~/.claude/agents):      ${cc_cnt} files"
   log_summary "  MiniMax Code ($MCODE_AGENTS_DIR): ${mcode_created} created, ${mcode_preserved} preserved (create-only)"
+  if [ "$unsafe_subagents" -gt 0 ]; then
+    log_warn "Skipped ${unsafe_subagents} canonical subagent(s) with unsafe name across all targets"
+  fi
   if [ "$mcode_failed" -gt 0 ]; then
     log_warn "MiniMax Code: ${mcode_failed} agent(s) skipped (unsafe name or unwritable directory)"
   fi
@@ -1725,16 +1756,31 @@ EOF
   esac
 }
 
+systemd_escape_exec_arg() {
+  printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g; s/%/%%/g; s/\$/\$\$/g'
+}
+
+systemd_escape_env_val() {
+  printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g; s/%/%%/g'
+}
+
+systemd_escape_path_val() {
+  printf '%s' "$1" | sed 's/%/%%/g'
+}
+
 run_watch_linux() {
   local unit_dir="$TARGET_HOME/.config/systemd/user"
   local self_script="$TOOL_DIR/lib/sync.sh"
   case "$WATCH_ACTION" in
     install)
-      local esc_mcode="$MCODE_DATA_DIR"
-      case "$esc_mcode" in
-        *$'\n'*|*$'\r'*) printf 'ERROR: unsupported control characters in MiniMax Code data directory\n' >&2; return 1 ;;
+      local esc_mcode esc_script esc_agents esc_home
+      case "$MCODE_DATA_DIR$self_script$AGENTS_DIR$TARGET_HOME" in
+        *$'\n'*|*$'\r'*) printf 'ERROR: unsupported control characters in watch unit paths\n' >&2; return 1 ;;
       esac
-      esc_mcode="$(printf '%s' "$esc_mcode" | sed 's/[\\"]/\\&/g; s/%/%%/g')"
+      esc_mcode="$(systemd_escape_env_val "$MCODE_DATA_DIR")"
+      esc_script="$(systemd_escape_exec_arg "$self_script")"
+      esc_agents="$(systemd_escape_exec_arg "$AGENTS_DIR")"
+      esc_home="$(systemd_escape_exec_arg "$TARGET_HOME")"
       mkdir -p "$unit_dir" "$AGENTS_DIR/.generated"
       cat > "$unit_dir/agent-sync.service" <<EOF
 [Unit]
@@ -1743,17 +1789,21 @@ Description=Silent cross-agent sync for agent-sync
 [Service]
 Type=oneshot
 Environment="MINIMAX_DATA_DIR=${esc_mcode}"
-ExecStart=/bin/bash "${self_script}" --triggered --agents-dir "${AGENTS_DIR}" --home "${TARGET_HOME}"
+ExecStart=/bin/bash "${esc_script}" --triggered --agents-dir "${esc_agents}" --home "${esc_home}"
 EOF
       {
         echo "[Unit]"
         echo "Description=Watch agent config data and agent rule/plugin dirs for silent sync"
         echo ""
         echo "[Path]"
-        local wp
+        local wp esc_wp
         while IFS= read -r wp; do
           [ -n "$wp" ] || continue
-          printf 'PathChanged=%s\n' "$wp"
+          case "$wp" in
+            *$'\n'*|*$'\r'*) continue ;;
+          esac
+          esc_wp="$(systemd_escape_path_val "$wp")"
+          printf 'PathChanged=%s\n' "$esc_wp"
         done < <(watch_paths_list)
         echo ""
         echo "[Install]"
@@ -1786,7 +1836,20 @@ EOF
       else
         echo "  Unit:     not installed"
       fi
-      echo "  Log file: $AGENTS_DIR/.generated/sync.log"
+      if should_activate_live && command -v systemctl >/dev/null 2>&1 &&
+        systemctl --user is-active --quiet agent-sync.path 2>/dev/null; then
+        echo "  Loaded:   yes (agent-sync.path)"
+      else
+        echo "  Loaded:   no"
+      fi
+      local sync_log="$AGENTS_DIR/.generated/sync.log"
+      echo "  Log file: $sync_log"
+      if [ -s "$sync_log" ]; then
+        echo "  Recent warnings/errors:"
+        tail -n 10 "$sync_log" | sed 's/^/    /'
+      else
+        echo "  Recent warnings/errors: (none)"
+      fi
       ;;
   esac
 }
@@ -1826,12 +1889,18 @@ refresh_installed_watcher_if_stale() {
     *)
       local path_unit="$TARGET_HOME/.config/systemd/user/agent-sync.path"
       local svc_unit="$TARGET_HOME/.config/systemd/user/agent-sync.service"
+      local esc_script esc_src_agents esc_src_claude esc_src_excl esc_src_subagents
+      esc_script="$(systemd_escape_exec_arg "$self_script")"
+      esc_src_agents="$(systemd_escape_path_val "$SRC_AGENTS")"
+      esc_src_claude="$(systemd_escape_path_val "$SRC_CLAUDE_MD")"
+      esc_src_excl="$(systemd_escape_path_val "$SRC_SKILLS_EXCLUDE")"
+      esc_src_subagents="$(systemd_escape_path_val "$SRC_SUBAGENTS")"
       if [ -f "$path_unit" ] && {
-        ! grep -Fq "$self_script" "$svc_unit" 2>/dev/null ||
-        ! grep -Fq "$SRC_AGENTS" "$path_unit" 2>/dev/null ||
-        ! grep -Fq "$SRC_CLAUDE_MD" "$path_unit" 2>/dev/null ||
-        ! grep -Fq "$SRC_SKILLS_EXCLUDE" "$path_unit" 2>/dev/null ||
-        ! grep -Fq "$SRC_SUBAGENTS" "$path_unit" 2>/dev/null
+        ! grep -Fq "$esc_script" "$svc_unit" 2>/dev/null ||
+        ! grep -Fq "$esc_src_agents" "$path_unit" 2>/dev/null ||
+        ! grep -Fq "$esc_src_claude" "$path_unit" 2>/dev/null ||
+        ! grep -Fq "$esc_src_excl" "$path_unit" 2>/dev/null ||
+        ! grep -Fq "$esc_src_subagents" "$path_unit" 2>/dev/null
       }; then
         WATCH_ACTION="install"
         run_watch_linux >/dev/null 2>&1 || true
@@ -1905,6 +1974,13 @@ if [ "$VERBOSITY" = "triggered" ]; then
     fi
   fi
   exit "$rc"
+fi
+
+if [ "${AGENT_SYNC_LOCK_HELD:-0}" != "1" ]; then
+  if ! acquire_sync_lock; then
+    echo "ERROR: Could not acquire the sync lock: $LOCK_DIR. Retry after the current operation." >&2
+    exit 1
+  fi
 fi
 
 execute_sync_phases

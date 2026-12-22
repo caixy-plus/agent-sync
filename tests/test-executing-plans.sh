@@ -7,6 +7,7 @@ fixture="${2:-$(cd -P "$(dirname "$0")/.." && pwd)}"
 trial="$(mktemp -d "${TMPDIR:-/tmp}/plan-tests.XXXXXX")"
 trap 'rm -rf "$trial"' EXIT
 export HOME="$trial/home" AGENTS_NO_NOTIFY=1 AGENTS_NO_SCHEDULE_LOAD=1
+unset AGENTS_DIR MINIMAX_DATA_DIR MAVIS_DATA_DIR
 mkdir -p "$HOME" "$trial/new repo"
 cd "$trial/new repo"
 git init -q

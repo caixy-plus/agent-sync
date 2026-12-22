@@ -61,7 +61,7 @@ if [ ! -d "$AGENTS_DIR" ]; then
 fi
 AGENTS_DIR="$(cd -P "$AGENTS_DIR" && pwd)"
 
-if [ ! -d "$AGENTS_DIR/.git" ]; then
+if [ ! -e "$AGENTS_DIR/.git" ]; then
   cat >&2 <<EOF
 ERROR: $AGENTS_DIR is not a git repository.
 To enable private backup, run:
@@ -70,6 +70,20 @@ To enable private backup, run:
 EOF
   exit 1
 fi
+GIT_DIR_RAW="$(git -C "$AGENTS_DIR" rev-parse --git-dir 2>/dev/null || true)"
+if [ -z "$GIT_DIR_RAW" ]; then
+  cat >&2 <<EOF
+ERROR: $AGENTS_DIR is not a git repository.
+To enable private backup, run:
+  git -C "$AGENTS_DIR" init -b main
+  git -C "$AGENTS_DIR" remote add origin <your-private-repo-url>
+EOF
+  exit 1
+fi
+case "$GIT_DIR_RAW" in
+  /*|[A-Za-z]:/*|[A-Za-z]:\\*) GIT_DIR_PATH="$GIT_DIR_RAW" ;;
+  *) GIT_DIR_PATH="$AGENTS_DIR/$GIT_DIR_RAW" ;;
+esac
 
 if ! git -C "$AGENTS_DIR" remote get-url origin >/dev/null 2>&1; then
   cat >&2 <<EOF
@@ -80,8 +94,40 @@ EOF
   exit 1
 fi
 
+check_no_git_conflicts() {
+  local unmerged=""
+  unmerged="$(git -C "$AGENTS_DIR" ls-files -u 2>/dev/null || true)"
+  if [ -n "$unmerged" ] ||
+     [ -e "$GIT_DIR_PATH/MERGE_HEAD" ] ||
+     [ -e "$GIT_DIR_PATH/CHERRY_PICK_HEAD" ] ||
+     [ -e "$GIT_DIR_PATH/REVERT_HEAD" ] ||
+     [ -d "$GIT_DIR_PATH/rebase-merge" ] ||
+     [ -d "$GIT_DIR_PATH/rebase-apply" ]; then
+    echo "ERROR: unresolved git conflict or in-progress merge/rebase in $AGENTS_DIR; resolve conflicts before backing up." >&2
+    exit 1
+  fi
+}
+
+check_no_git_conflicts
+
+if [ "$DRY_RUN" = false ] && [ "${AGENT_SYNC_LOCK_HELD:-0}" != "1" ]; then
+  # shellcheck source=sync-lock.sh
+  . "$SCRIPT_DIR/sync-lock.sh"
+  cleanup_backup_lock() {
+    release_sync_lock
+  }
+  trap cleanup_backup_lock EXIT
+  trap 'trap - EXIT; cleanup_backup_lock; trap - INT; exit 130' INT
+  trap 'trap - EXIT; cleanup_backup_lock; trap - TERM; exit 143' TERM
+  trap 'trap - EXIT; cleanup_backup_lock; trap - HUP; exit 129' HUP
+  acquire_sync_lock || {
+    echo "ERROR: Could not acquire the sync lock: $LOCK_DIR. Retry after the current operation." >&2
+    exit 1
+  }
+fi
+
 if [ "$DRY_RUN" = false ] && [ "$NO_SYNC" = false ]; then
-  "${BASH:-bash}" "$TOOL_DIR/lib/sync.sh" --agents-dir "$AGENTS_DIR" --home "$TARGET_HOME" -q
+  AGENT_SYNC_LOCK_HELD=1 "${BASH:-bash}" "$TOOL_DIR/lib/sync.sh" --agents-dir "$AGENTS_DIR" --home "$TARGET_HOME" -q
 fi
 
 validate_before_backup() {
@@ -100,7 +146,7 @@ if [ "$NO_VERIFY" = false ]; then
   fi
   link_targets=()
   for p in "$AGENTS_DIR/global/instructions.md" "$AGENTS_DIR/global/claude/instructions.md" \
-    "$AGENTS_DIR/README.md" "$AGENTS_DIR/skills" "$AGENTS_DIR/experience" "$AGENTS_DIR/agents"; do
+    "$AGENTS_DIR/README.md" "$AGENTS_DIR/rules" "$AGENTS_DIR/skills" "$AGENTS_DIR/experience" "$AGENTS_DIR/agents"; do
     [ -e "$p" ] && link_targets+=("$p")
   done
   if [ "${#link_targets[@]}" -gt 0 ]; then
@@ -113,13 +159,24 @@ BRANCH="$(git -C "$AGENTS_DIR" symbolic-ref --short HEAD 2>/dev/null || true)"
 
 STATUS="$(git -C "$AGENTS_DIR" status --short)"
 UNPUSHED=""
+BEHIND_COMMITS=""
 if git -C "$AGENTS_DIR" rev-parse --verify "refs/remotes/origin/$BRANCH" >/dev/null 2>&1; then
   UNPUSHED="$(git -C "$AGENTS_DIR" log --oneline "origin/$BRANCH..HEAD" 2>/dev/null || true)"
+  BEHIND_COMMITS="$(git -C "$AGENTS_DIR" log --oneline "HEAD..origin/$BRANCH" 2>/dev/null || true)"
 elif git -C "$AGENTS_DIR" rev-parse --verify HEAD >/dev/null 2>&1; then
   UNPUSHED="$(git -C "$AGENTS_DIR" log --oneline -n 20 HEAD 2>/dev/null || true)"
 fi
 
 if [ -z "$STATUS" ] && [ -z "$UNPUSHED" ]; then
+  if [ -n "$BEHIND_COMMITS" ]; then
+    behind_cnt="$(printf '%s\n' "$BEHIND_COMMITS" | wc -l | tr -d '[:space:]')"
+    cat >&2 <<EOF
+ERROR: local $BRANCH is behind origin/$BRANCH by $behind_cnt commit(s) (ahead=0).
+Resolve manually before pushing (never force-pushed automatically):
+  git -C "$AGENTS_DIR" pull --rebase origin "$BRANCH"
+EOF
+    exit 1
+  fi
   echo "OK — $AGENTS_DIR ($BRANCH) is clean and up to date with origin/$BRANCH."
   exit 0
 fi
@@ -146,6 +203,7 @@ if [ "$AUTO_YES" != true ]; then
   esac
 fi
 
+check_no_git_conflicts
 if [ -n "$STATUS" ]; then
   [ -n "$COMMIT_MSG" ] || COMMIT_MSG="chore(agent-config): backup $(date '+%Y-%m-%d %H:%M')"
   git -C "$AGENTS_DIR" add -A

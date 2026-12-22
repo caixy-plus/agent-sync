@@ -22,7 +22,7 @@ forward=()
 i=0
 while [ "$i" -lt "$argc" ]; do
   var="AGY_PS_ARG_$i"
-  forward+=("${!var}")
+  forward+=("${!var-}")
   unset "$var"
   i=$((i + 1))
 done
