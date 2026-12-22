@@ -176,14 +176,19 @@ class _TraySyncHostState extends ConsumerState<TraySyncHost> {
     if (!mounted) return Future<void>.value();
     final existing = _disposeSidecarsFuture;
     if (existing != null) return existing;
-    Future<void>? tracked;
-    final run = Future<void>(() async {
+    final watcher = ref.read(directoryWatcherServiceProvider);
+    final scheduler = ref.read(backupSchedulerProvider);
+    final logs = ref.read(appLogServiceProvider);
+    final profiles = ref.read(profileManagerProvider);
+    // Execute synchronously up to the first await (no Future<void>(() ...)
+    // Timer) so callers inside testWidgets/FakeAsync never deadlock on quit().
+    final run = () async {
       Object? firstError;
       for (final disposeFn in <Future<void> Function()>[
-        () => ref.read(directoryWatcherServiceProvider).dispose(),
-        () => ref.read(backupSchedulerProvider).dispose(),
-        () => ref.read(appLogServiceProvider).dispose(),
-        () => ref.read(profileManagerProvider).dispose(),
+        watcher.dispose,
+        scheduler.dispose,
+        logs.dispose,
+        profiles.dispose,
       ]) {
         try {
           await disposeFn();
@@ -191,13 +196,18 @@ class _TraySyncHostState extends ConsumerState<TraySyncHost> {
           firstError ??= err;
         }
       }
-      if (firstError != null && identical(_disposeSidecarsFuture, tracked)) {
-        _disposeSidecarsFuture = null;
+      if (firstError != null) {
         throw firstError;
       }
-    });
-    tracked = run;
+    }();
     _disposeSidecarsFuture = run;
+    unawaited(
+      run.catchError((Object _) {
+        if (identical(_disposeSidecarsFuture, run)) {
+          _disposeSidecarsFuture = null;
+        }
+      }),
+    );
     return run;
   }
 
