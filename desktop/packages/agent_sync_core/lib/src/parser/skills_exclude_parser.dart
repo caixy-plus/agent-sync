@@ -158,7 +158,10 @@ class SkillsExcludeParser {
 
     for (final section in doc.sections) {
       final matchesDirect = section.targets.contains(target);
-      if (!matchesDirect) {
+      final matchesAll = !excluded &&
+          target != ExclusionTarget.all &&
+          section.targets.contains(ExclusionTarget.all);
+      if (!matchesDirect && !matchesAll) {
         updatedSections.add(section);
         continue;
       }
@@ -191,14 +194,22 @@ class SkillsExcludeParser {
         for (final line in section.lines) {
           if (line.entry?.skillName == trimmedName) {
             removed = true;
-            removedReason = line.entry?.reason;
+            removedReason ??= line.entry?.reason;
           } else {
             newLines.add(line);
           }
         }
-        if (removed && section.targets.length > 1) {
+        if (removed && (section.targets.length > 1 || matchesAll)) {
           for (final other in section.targets) {
-            if (other != target) {
+            if (other == ExclusionTarget.all) {
+              for (final concrete in ExclusionTarget.values.where(
+                (t) => t != ExclusionTarget.all,
+              )) {
+                if (concrete != target) {
+                  carryToTargets.putIfAbsent(concrete, () => removedReason);
+                }
+              }
+            } else if (other != target) {
               carryToTargets.putIfAbsent(other, () => removedReason);
             }
           }

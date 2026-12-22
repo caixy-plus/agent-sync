@@ -214,5 +214,20 @@ void main() {
       final recovered = parser.parseFile(badFile.path);
       expect(recovered.excludedSkillsFor(ExclusionTarget.agy), equals(<String>{'alpha'}));
     });
+
+    test('splits ## all into remaining concrete targets when unexcluding one agent', () {
+      final doc = parser.parse('## all\n- `shared-skill` — global hold\n');
+      final updated = parser.setSkillExclusion(
+        doc,
+        skillName: 'shared-skill',
+        target: ExclusionTarget.agy,
+        excluded: false,
+      );
+      expect(updated.excludedSkillsFor(ExclusionTarget.agy), isEmpty);
+      expect(updated.excludedSkillsFor(ExclusionTarget.claude), contains('shared-skill'));
+      expect(updated.excludedSkillsFor(ExclusionTarget.codex), contains('shared-skill'));
+      expect(updated.excludedSkillsFor(ExclusionTarget.mcode), contains('shared-skill'));
+      expect(updated.excludedSkillsFor(ExclusionTarget.public), contains('shared-skill'));
+    });
   });
 }

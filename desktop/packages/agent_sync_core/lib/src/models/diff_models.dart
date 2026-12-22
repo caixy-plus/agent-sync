@@ -127,6 +127,7 @@ class DiffOverview {
     required this.unmanagedSkills,
     required this.driftFiles,
     required this.agentErrors,
+    this.managedOnly = false,
   });
 
   final String agentsDir;
@@ -134,6 +135,7 @@ class DiffOverview {
   final List<UnmanagedSkill> unmanagedSkills;
   final List<DiffFile> driftFiles;
   final List<DiffAgentError> agentErrors;
+  final bool managedOnly;
 
   int get totalIssueCount => unmanagedSkills.length + driftFiles.length;
   bool get hasDiffs => totalIssueCount > 0 || agentErrors.isNotEmpty;

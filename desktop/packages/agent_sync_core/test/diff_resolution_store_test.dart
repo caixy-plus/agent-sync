@@ -289,6 +289,7 @@ void main() {
         '# Base\nAdded note\n',
       );
       File(p.join(repoDir, 'extra.md')).writeAsStringSync('Extra line\n');
+      File(p.join(repoDir, 'my rule.md')).writeAsStringSync('Space path\n');
       Process.runSync('git', <String>['-C', repoDir, 'add', '-A']);
       Process.runSync(
         'git',
@@ -299,7 +300,11 @@ void main() {
       final commits = await service.readRecentCommitHistory(repoDir, limit: 5);
       expect(commits, hasLength(2));
       expect(commits.first.subject, 'fix: merge notes');
-      expect(commits.first.fileChanges, hasLength(2));
+      expect(commits.first.fileChanges, hasLength(3));
+      expect(
+        commits.first.fileChanges.any((f) => f.relativePath == 'my rule.md'),
+        isTrue,
+      );
 
       final readmeChange = commits.first.fileChanges
           .singleWhere((f) => f.relativePath == 'README.md');
@@ -312,6 +317,193 @@ void main() {
           .singleWhere((f) => f.relativePath == 'extra.md');
       expect(extraChange.changeKind, 'added');
       expect(extraChange.addedLines, 1);
+    });
+
+    test('redacts secrets in diffs/notes, avoids premature mid-handoff resolution, and enriches post-ingest records', () {
+      final secretVal = 'plain' 'quotedsecret99';
+      final started = store.startHandoff(
+        profilePath: agentsDir,
+        profileName: 'default',
+        source: DiffResolutionSource.aiHandoff,
+        focus: HandoffTaskFocus.reconcileDiffAndSkills,
+        agent: AgentKind.agy,
+        userNote: 'token="$secretVal"',
+        diffOverview: makeDriftOverview(),
+      );
+      expect(started.userNote, 'token="<REDACTED>"');
+
+      // Copying prompt must NOT clobber an in-flight aiHandoff record.
+      final copied = store.startHandoff(
+        profilePath: agentsDir,
+        profileName: 'default',
+        source: DiffResolutionSource.copiedPrompt,
+        focus: HandoffTaskFocus.reconcileDiffAndSkills,
+        userNote: 'separate copy note',
+        diffOverview: makeDriftOverview(),
+      );
+      expect(copied.id, isNot(started.id));
+      expect(copied.source, DiffResolutionSource.copiedPrompt);
+
+      // Re-launching the SAME aiHandoff agent with no file edits reuses started.
+      final reused = store.startHandoff(
+        profilePath: agentsDir,
+        profileName: 'default',
+        source: DiffResolutionSource.aiHandoff,
+        focus: HandoffTaskFocus.reconcileDiffAndSkills,
+        agent: AgentKind.agy,
+        userNote: 'updated note',
+        diffOverview: makeDriftOverview(),
+      );
+      expect(reused.id, started.id);
+      store.discardRecord(copied.id);
+
+      // Editing a canonical file while drift still exists without a report stays pending.
+      File(p.join(agentsDir, 'global', 'instructions.md')).writeAsStringSync(
+        '# Shared Instructions\nLine A\ntoken="$secretVal"\n',
+      );
+      final midSession = store.reconcileWorkspace(
+        profilePath: agentsDir,
+        profileName: 'default',
+        diffOverview: makeDriftOverview(),
+      );
+      expect(midSession.single.status, DiffResolutionStatus.pending);
+
+      // Standalone ingestPendingReportsSync resolves & redacts while keeping baseline for reconcile.
+      File(started.reportFilePath!).writeAsStringSync(
+        jsonEncode(<String, dynamic>{
+          'summary': 'Cleaned secret api_key="$secretVal"',
+          'why': 'Removed credential',
+          'changes': <String>['password: \'$secretVal\''],
+        }),
+      );
+      final ingested = store.ingestPendingReportsSync(agentsDir);
+      expect(ingested.single.status, DiffResolutionStatus.resolved);
+      expect(ingested.single.summary, isNot(contains(secretVal)));
+      expect(ingested.single.changeNotes.single, isNot(contains(secretVal)));
+      expect(
+        ingested.single.fileChanges.single.unifiedDiff,
+        isNot(contains(secretVal)),
+      );
+      expect(
+        File(p.join(appDataDir, 'resolutions', '${started.id}.baseline.json'))
+            .existsSync(),
+        isTrue,
+      );
+
+      // Subsequent reconcileWorkspace enriches resolvedFindings & removes baseline.
+      final enriched = store.reconcileWorkspace(
+        profilePath: agentsDir,
+        profileName: 'default',
+        diffOverview: makeCleanOverview(),
+      );
+      expect(enriched.single.resolvedFindings, isNotEmpty);
+      expect(
+        File(p.join(appDataDir, 'resolutions', '${started.id}.baseline.json'))
+            .existsSync(),
+        isFalse,
+      );
+    });
+
+    test('redacts escaped-quote JSON values, keeps unmanaged-only records pending on managedOnly scan, and avoids rewriting unchanged post-ingest records', () {
+      final secretHead = 'esc' 'secretA';
+      final secretTail = 'secretB' 'tail';
+      final escapedJson = '{"token": "$secretHead\\"$secretTail"}';
+      final redactedJson = SecretRedactor.redact(escapedJson);
+      expect(redactedJson, '{"token": "<REDACTED>"}');
+      expect(redactedJson, isNot(contains(secretHead)));
+      expect(redactedJson, isNot(contains(secretTail)));
+
+      final extraSkillDir = Directory(p.join(tempRoot.path, 'unmanaged-skill'))
+        ..createSync(recursive: true);
+      final fullOverview = DiffOverview(
+        agentsDir: agentsDir,
+        scannedAt: DateTime.utc(2026, 12, 21, 10, 0),
+        managedOnly: false,
+        unmanagedSkills: <UnmanagedSkill>[
+          UnmanagedSkill(
+            name: 'unmanaged-skill',
+            dirName: 'unmanaged-skill',
+            description: 'Extra skill',
+            targetDir: tempRoot.path,
+            agentLabel: 'Claude Code',
+            path: extraSkillDir.path,
+            fileCount: 1,
+            totalBytes: 12,
+            modifiedAt: DateTime.utc(2026, 12, 21, 10, 0),
+            hasScripts: false,
+            frontmatterValid: true,
+            validationErrors: const <String>[],
+          ),
+        ],
+        driftFiles: const <DiffFile>[
+          DiffFile(
+            id: 'agy:rule-extra:custom.md',
+            agent: AgentKind.agy,
+            category: DiffCategory.rule,
+            driftKind: DiffDriftKind.unmanagedExtraTarget,
+            canonicalPath: '',
+            targetPath: '.gemini/config/rules/custom.md',
+            summary: 'Extra local rule.',
+            unifiedDiff: '--- a\n+++ b\n',
+            hunks: <DiffHunk>[],
+          ),
+        ],
+        agentErrors: const <DiffAgentError>[],
+      );
+      final managedOnlyClean = DiffOverview(
+        agentsDir: agentsDir,
+        scannedAt: DateTime.utc(2026, 12, 21, 10, 1),
+        managedOnly: true,
+        unmanagedSkills: const <UnmanagedSkill>[],
+        driftFiles: const <DiffFile>[],
+        agentErrors: const <DiffAgentError>[],
+      );
+      final started = store.startHandoff(
+        profilePath: agentsDir,
+        profileName: 'default',
+        source: DiffResolutionSource.copiedPrompt,
+        focus: HandoffTaskFocus.reconcileDiffAndSkills,
+        diffOverview: fullOverview,
+      );
+      final afterManagedScan = store.reconcileWorkspace(
+        profilePath: agentsDir,
+        profileName: 'default',
+        diffOverview: managedOnlyClean,
+      );
+      expect(afterManagedScan.single.status, DiffResolutionStatus.pending);
+      store.discardRecord(started.id);
+
+      // Post-ingest on a non-git profile with remaining drift must not rewrite every tick.
+      final driftRec = store.startHandoff(
+        profilePath: agentsDir,
+        profileName: 'default',
+        source: DiffResolutionSource.aiHandoff,
+        focus: HandoffTaskFocus.reconcileDiffAndSkills,
+        agent: AgentKind.claude,
+        diffOverview: makeDriftOverview(),
+      );
+      File(driftRec.reportFilePath!).writeAsStringSync(
+        jsonEncode(<String, dynamic>{
+          'summary': 'Partial note',
+          'why': 'Still investigating',
+        }),
+      );
+      store.ingestPendingReportsSync(agentsDir);
+      final storeFile = File(p.join(appDataDir, 'diff_resolutions.json'));
+      store.reconcileWorkspace(
+        profilePath: agentsDir,
+        profileName: 'default',
+        diffOverview: makeDriftOverview(),
+      );
+      final mtimeAfterFirst = storeFile.lastModifiedSync();
+      final sizeAfterFirst = storeFile.lengthSync();
+      store.reconcileWorkspace(
+        profilePath: agentsDir,
+        profileName: 'default',
+        diffOverview: makeDriftOverview(),
+      );
+      expect(storeFile.lastModifiedSync(), mtimeAfterFirst);
+      expect(storeFile.lengthSync(), sizeAfterFirst);
     });
   });
 }

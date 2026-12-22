@@ -184,7 +184,12 @@ class GitBackupHelper {
       }
     }
 
-    final isClean = uncommitted.isEmpty && unpushed.isEmpty;
+    final hasConflicts = await _hasUnmergedOrInProgressOperation(
+      normalized,
+      childEnv,
+      cancelToken: cancelToken,
+    );
+    final isClean = uncommitted.isEmpty && unpushed.isEmpty && behindCount == 0 && !hasConflicts;
     return GitRepoInspection(
       isGitRepo: true,
       hasOriginRemote: hasOrigin,
@@ -203,7 +208,46 @@ class GitBackupHelper {
       pullRebaseCommand: branch != null
           ? 'git -C "$normalized" pull --rebase origin "$branch"'
           : null,
+      hasConflicts: hasConflicts,
     );
+  }
+
+  Future<bool> _hasUnmergedOrInProgressOperation(
+    String repoDir,
+    Map<String, String> childEnv, {
+    CancellationToken? cancelToken,
+  }) async {
+    final unmergedRes = await _runGit(
+      repoDir,
+      const <String>['ls-files', '-u'],
+      childEnv,
+      cancelToken: cancelToken,
+    );
+    if (unmergedRes.isSuccess && unmergedRes.stdout.trim().isNotEmpty) {
+      return true;
+    }
+    final gitDirRes = await _runGit(
+      repoDir,
+      const <String>['rev-parse', '--git-dir'],
+      childEnv,
+      cancelToken: cancelToken,
+    );
+    if (!gitDirRes.isSuccess || gitDirRes.stdout.trim().isEmpty) return false;
+    final rawGitDir = gitDirRes.stdout.trim();
+    final gitDir = _pathCtx.isAbsolute(rawGitDir)
+        ? _pathCtx.normalize(rawGitDir)
+        : _pathCtx.normalize(_pathCtx.join(repoDir, rawGitDir));
+    for (final marker in const <String>[
+      'MERGE_HEAD',
+      'CHERRY_PICK_HEAD',
+      'REVERT_HEAD',
+    ]) {
+      if (File(_pathCtx.join(gitDir, marker)).existsSync()) return true;
+    }
+    for (final markerDir in const <String>['rebase-merge', 'rebase-apply']) {
+      if (Directory(_pathCtx.join(gitDir, markerDir)).existsSync()) return true;
+    }
+    return false;
   }
 
   /// Initializes `.git` (default branch [defaultBranch]) if missing and binds
@@ -226,12 +270,29 @@ class GitBackupHelper {
       isWindowsOverride: _isWindows,
     );
 
+    final trimmedBranch = defaultBranch.trim();
+    if (trimmedBranch.isEmpty ||
+        trimmedBranch.startsWith('-') ||
+        trimmedBranch.contains(RegExp(r'\s'))) {
+      throw BackupScheduleException('Invalid git branch name: "$defaultBranch"');
+    }
+
+    final trimmedUrl = remoteUrl?.trim();
+    if (trimmedUrl != null && trimmedUrl.isNotEmpty) {
+      if (trimmedUrl.startsWith('-') ||
+          RegExp(r'^ext::', caseSensitive: false).hasMatch(trimmedUrl)) {
+        throw BackupScheduleException(
+          'Unsupported or unsafe git remote URL: "$trimmedUrl"',
+        );
+      }
+    }
+
     final gitPath = _pathCtx.join(normalized, '.git');
     if (FileSystemEntity.typeSync(gitPath, followLinks: false) ==
         FileSystemEntityType.notFound) {
       final initRes = await _runGit(
         normalized,
-        <String>['init', '-q', '-b', defaultBranch],
+        <String>['init', '-q', '-b', trimmedBranch],
         childEnv,
         cancelToken: cancelToken,
       );
@@ -249,14 +310,13 @@ class GitBackupHelper {
         }
         await _runGit(
           normalized,
-          <String>['checkout', '-B', defaultBranch],
+          <String>['checkout', '-B', trimmedBranch],
           childEnv,
           cancelToken: cancelToken,
         );
       }
     }
 
-    final trimmedUrl = remoteUrl?.trim();
     if (trimmedUrl != null && trimmedUrl.isNotEmpty) {
       final existing = await _runGit(
         normalized,
@@ -267,8 +327,8 @@ class GitBackupHelper {
       final remoteRes = await _runGit(
         normalized,
         existing.isSuccess
-            ? <String>['remote', 'set-url', 'origin', trimmedUrl]
-            : <String>['remote', 'add', 'origin', trimmedUrl],
+            ? <String>['remote', 'set-url', '--', 'origin', trimmedUrl]
+            : <String>['remote', 'add', '--', 'origin', trimmedUrl],
         childEnv,
         cancelToken: cancelToken,
       );

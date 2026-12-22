@@ -318,6 +318,7 @@ void main() {
         homeDirOverride: homeDir,
         defaultAgentsDirOverride: agentsDir,
         appDataDirOverride: p.join(tempRoot.path, 'state'),
+        mcodeDataDirOverride: p.join(homeDir, '.minimax'),
         isIsolatedTestModeOverride: true,
       );
       adapter = CliEngineAdapter(env: env);

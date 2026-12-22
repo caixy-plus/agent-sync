@@ -449,6 +449,18 @@ void main() {
       expect(bundle, contains('https://<REDACTED>@example.com/repo.git'));
       expect(bundle, contains('token=<REDACTED>'));
       expect(bundle, contains('api_key=<REDACTED>'));
+
+      // Quoted assignments, JSON keys, and single-token PAT URLs.
+      expect(SecretRedactor.redact('token="my_quoted_secret"'), 'token="<REDACTED>"');
+      expect(SecretRedactor.redact("password: 'single_secret'"), "password: '<REDACTED>'");
+      expect(
+        SecretRedactor.redact('{"api_key": "json_secret_value"}'),
+        '{"api_key": "<REDACTED>"}',
+      );
+      expect(
+        SecretRedactor.redact('https://custompat12345@gitlab.example.com/org/repo.git'),
+        'https://<REDACTED>@gitlab.example.com/org/repo.git',
+      );
     });
 
     test('DesktopSettings.fromJson validates watcherDebounceMs bounds (100..10000) and falls back to 500', () {
@@ -857,6 +869,106 @@ void main() {
           );
         }
       }
+    });
+
+    test('prefers cursor-agent ahead of cursor, adds agent subcommand for cursor wrapper, and wraps iTerm2 in /bin/sh -c even when separateConsole is false', () async {
+      final ideDir = Directory(p.join(tempRoot.path, 'ide-bin'))
+        ..createSync(recursive: true);
+      final agentDir = Directory(p.join(tempRoot.path, 'agent-bin'))
+        ..createSync(recursive: true);
+      final cursorIde = p.join(ideDir.path, 'cursor');
+      final cursorAgent = p.join(agentDir.path, 'cursor-agent');
+      final runner = _FakeProcessRunner(
+        (exe, args, _, _) => EngineResult(
+          exitCode: 0,
+          stdout: '',
+          stderr: '',
+          duration: Duration.zero,
+          executable: exe,
+          arguments: args,
+        ),
+      );
+
+      final launcherWithBoth = AgentCliLauncher(
+        env: env,
+        processRunner: runner,
+        isMacOSOverride: true,
+        isWindowsOverride: false,
+        hostEnvOverride: <String, String>{'PATH': '${ideDir.path}:${agentDir.path}'},
+        probeStandardLocations: false,
+        isExecutableOverride: (cand) => cand == cursorIde || cand == cursorAgent,
+      );
+      final probed = await launcherWithBoth.probeAgent(AgentKind.cursor);
+      expect(probed.resolvedPath, cursorAgent);
+
+      final launcherIdeOnly = AgentCliLauncher(
+        env: env,
+        processRunner: runner,
+        isMacOSOverride: true,
+        isWindowsOverride: false,
+        hostEnvOverride: <String, String>{'PATH': ideDir.path},
+        probeStandardLocations: false,
+        isExecutableOverride: (cand) => cand == cursorIde,
+      );
+      final res = await launcherIdeOnly.launch(
+        CliLaunchRequest(
+          agent: AgentKind.cursor,
+          activeProfilePath: agentsDir,
+          prompt: 'Check drift',
+          inTerminal: true,
+          separateConsole: false,
+          terminalOverride: TerminalKind.iterm2,
+        ),
+      );
+      expect(res.executable, 'osascript');
+      expect(res.arguments.last, contains('/bin/sh -c'));
+      expect(
+        res.arguments.last,
+        contains(r"'\\''agent'\\'' '\\''Check drift'\\''"),
+      );
+
+      // Preserves --print and keeps 'agent' ahead of extraArgs.
+      final printRes = await launcherIdeOnly.launch(
+        CliLaunchRequest(
+          agent: AgentKind.cursor,
+          activeProfilePath: agentsDir,
+          prompt: 'Check drift',
+          promptArgMode: PromptArgMode.printFlag,
+          extraArgs: const <String>['--model', 'sonnet'],
+          inTerminal: false,
+        ),
+      );
+      expect(
+        printRes.arguments,
+        <String>['agent', '--model', 'sonnet', '--print', 'Check drift'],
+      );
+
+      // Windows cursor.cmd path is recognized via _contextForPath even on POSIX hosts.
+      const winBin = r'C:\win-bin';
+      final winCursorCmd = p.windows.join(winBin, 'cursor.cmd');
+      final winLauncher = AgentCliLauncher(
+        env: env,
+        processRunner: runner,
+        isMacOSOverride: false,
+        isWindowsOverride: true,
+        hostEnvOverride: <String, String>{
+          'PATH': winBin,
+          'PATHEXT': '.CMD;.EXE',
+        },
+        probeStandardLocations: false,
+        isExecutableOverride: (cand) =>
+            cand.toLowerCase() == winCursorCmd.toLowerCase(),
+      );
+      final winRes = await winLauncher.launch(
+        CliLaunchRequest(
+          agent: AgentKind.cursor,
+          activeProfilePath: agentsDir,
+          prompt: 'Check drift',
+          promptArgMode: PromptArgMode.printFlag,
+          inTerminal: false,
+        ),
+      );
+      expect(winRes.arguments, <String>['agent', '--print', 'Check drift']);
     });
   });
 }

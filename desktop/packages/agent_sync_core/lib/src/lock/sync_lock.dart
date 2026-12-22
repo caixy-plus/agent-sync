@@ -84,10 +84,37 @@ class SyncLock {
   /// the directory already exists), because Dart's `Directory.createSync` is
   /// idempotent and succeeds on existing directories.
   static bool _tryAtomicMkdir(String path) {
-    final result = Platform.isWindows
-        ? Process.runSync('cmd', <String>['/d', '/c', 'mkdir', path])
-        : Process.runSync('/bin/mkdir', <String>[path]);
-    return result.exitCode == 0;
+    if (Platform.isWindows) {
+      final parent = p.dirname(path);
+      final name = p.basename(path);
+      // Avoid embedding quotes in cmd.exe arguments (Dart's Win32 arg escaper
+      // rewrites inner `"` to `\"`, which cmd.exe does not unescape).
+      if (!parent.startsWith(r'\\') &&
+          RegExp(r'^[A-Za-z0-9._-]+$').hasMatch(name)) {
+        return Process.runSync(
+              'cmd',
+              <String>['/d', '/c', 'mkdir', name],
+              workingDirectory: parent,
+            ).exitCode ==
+            0;
+      }
+      return Process.runSync(
+            'powershell',
+            const <String>[
+              '-NoProfile',
+              '-NonInteractive',
+              '-Command',
+              r'$null = New-Item -ItemType Directory -LiteralPath $env:AGY_LOCK_DIR -ErrorAction Stop',
+            ],
+            environment: <String, String>{'AGY_LOCK_DIR': path},
+          ).exitCode ==
+          0;
+    }
+    try {
+      return Process.runSync('/bin/mkdir', <String>[path]).exitCode == 0;
+    } on ProcessException {
+      return Process.runSync('mkdir', <String>[path]).exitCode == 0;
+    }
   }
 
   /// Releases the lock directory ONLY if held by this [SyncLock] instance.

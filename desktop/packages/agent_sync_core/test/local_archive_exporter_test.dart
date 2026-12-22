@@ -498,6 +498,96 @@ void main() {
         expect(File(leakedZip).existsSync(), isFalse);
       }
     });
+
+    test('pre-decode central directory guard rejects Unix symlinks, regular-file .git, and Windows unsafe segments', () async {
+      // Unix S_IFLNK entry must throw ArchiveSecurityException before decodeStream.
+      final symlinkEntry = ArchiveFile.bytes(
+        'global/link.md',
+        utf8.encode('/etc/passwd'),
+      )
+        ..mode = 0xa1ff;
+      final symlinkArchive = Archive()..addFile(symlinkEntry);
+      final symlinkZip = p.join(tempRoot.path, 'symlink.zip');
+      File(symlinkZip).writeAsBytesSync(ZipEncoder().encodeBytes(symlinkArchive));
+      await expectLater(
+        exporter.inspectArchive(symlinkZip),
+        throwsA(isA<ArchiveSecurityException>()),
+      );
+
+      // Regular-file .git pointer.
+      final gitPtrZip = p.join(tempRoot.path, 'gitptr.zip');
+      File(gitPtrZip).writeAsBytesSync(
+        _encodeEntries(<ArchiveFile>[
+          ArchiveFile.bytes('global/instructions.md', utf8.encode('# Hi\n')),
+          ArchiveFile.bytes('.git', utf8.encode('gitdir: /tmp/victim/.git\n')),
+        ]),
+      );
+      await expectLater(
+        exporter.inspectArchive(gitPtrZip),
+        throwsA(isA<ArchiveSecurityException>()),
+      );
+
+      // Windows ADS & reserved device names.
+      for (final badName in <String>[
+        'global/instructions.md:stream',
+        'rules/CON.md',
+        'rules/trailing./a.md',
+      ]) {
+        final badZip = p.join(tempRoot.path, 'bad_${badName.hashCode}.zip');
+        File(badZip).writeAsBytesSync(
+          _encodeEntries(<ArchiveFile>[
+            ArchiveFile.bytes('global/instructions.md', utf8.encode('# Hi\n')),
+            ArchiveFile.bytes(badName, utf8.encode('x')),
+          ]),
+        );
+        await expectLater(
+          exporter.inspectArchive(badZip),
+          throwsA(isA<ArchiveSecurityException>()),
+        );
+      }
+    });
+
+    test('rejects regular-file .git pointer in wrapped and multi-profile bundle archives', () async {
+      final wrappedZip = p.join(tempRoot.path, 'wrapped_git_ptr.zip');
+      File(wrappedZip).writeAsBytesSync(
+        _encodeEntries(<ArchiveFile>[
+          ArchiveFile.bytes(
+            'wrapper/global/instructions.md',
+            utf8.encode('# Wrapper\n'),
+          ),
+          ArchiveFile.bytes(
+            'wrapper/.git',
+            utf8.encode('gitdir: /outside/repo\n'),
+          ),
+        ]),
+      );
+      await expectLater(
+        exporter.inspectArchive(wrappedZip),
+        throwsA(isA<ArchiveSecurityException>()),
+      );
+
+      final bundleZip = p.join(tempRoot.path, 'bundle_git_ptr.zip');
+      File(bundleZip).writeAsBytesSync(
+        _encodeEntries(<ArchiveFile>[
+          ArchiveFile.bytes(
+            'agent-sync-bundle.json',
+            utf8.encode('{"profiles":[{"slug":"evil","name":"Evil"}]}'),
+          ),
+          ArchiveFile.bytes(
+            'profiles/evil/global/instructions.md',
+            utf8.encode('# Evil\n'),
+          ),
+          ArchiveFile.bytes(
+            'profiles/evil/.git',
+            utf8.encode('gitdir: /outside/repo\n'),
+          ),
+        ]),
+      );
+      await expectLater(
+        exporter.inspectArchive(bundleZip),
+        throwsA(isA<ArchiveSecurityException>()),
+      );
+    });
   });
 }
 

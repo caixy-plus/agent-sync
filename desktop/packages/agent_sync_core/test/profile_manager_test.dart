@@ -553,6 +553,53 @@ void main() {
       }
     });
 
+    test('deleteProfile with deleteDirectory unlinks symlink without locking target and handles missing dir cleanly', () async {
+      await engine.initConfig(
+        targetDir: defaultAgentsDir,
+        template: TemplateKind.minimal,
+      );
+      await manager.loadRegistry();
+
+      if (!Platform.isWindows) {
+        final realTarget = Directory(p.join(tempRoot.path, 'real-target'))
+          ..createSync(recursive: true);
+        Directory(p.join(realTarget.path, 'global')).createSync(recursive: true);
+        File(p.join(realTarget.path, 'global', 'instructions.md'))
+            .writeAsStringSync('# Target\n');
+        final linkPath = p.join(tempRoot.path, 'linked-profile');
+        Link(linkPath).createSync(realTarget.path);
+
+        final linked = await manager.registerExistingProfile(
+          name: 'LinkedProfile',
+          path: linkPath,
+        );
+        await manager.deleteProfile(linked.id, deleteDirectory: true);
+        expect(
+          FileSystemEntity.typeSync(linkPath, followLinks: false),
+          FileSystemEntityType.notFound,
+        );
+        expect(Directory(realTarget.path).existsSync(), isTrue);
+        expect(
+          Directory(p.join(realTarget.path, '.generated')).existsSync(),
+          isFalse,
+        );
+      }
+
+      final missingDir = Directory(p.join(tempRoot.path, 'vanished-profile'))
+        ..createSync(recursive: true);
+      Directory(p.join(missingDir.path, 'global')).createSync(recursive: true);
+      File(p.join(missingDir.path, 'global', 'instructions.md'))
+          .writeAsStringSync('# Temp\n');
+      final vanished = await manager.registerExistingProfile(
+        name: 'VanishedProfile',
+        path: missingDir.path,
+      );
+      missingDir.deleteSync(recursive: true);
+      await manager.deleteProfile(vanished.id, deleteDirectory: true);
+      expect(missingDir.existsSync(), isFalse);
+      expect((await manager.loadRegistry()).findById(vanished.id), isNull);
+    });
+
     test('switchProfile serializes concurrent cross-profile switches and keeps profiles.json in sync with HOME symlinks', () async {
       await engine.initConfig(
         targetDir: defaultAgentsDir,
@@ -654,6 +701,43 @@ void main() {
       expect(res.lockBusy, isFalse);
       expect(res.errorMessage, contains('simulated sync failure'));
       expect((await failingManager.getActiveProfile())?.id, 'default');
+    });
+
+    test('CanonicalFileCopier refuses to traverse or overwrite destination symlinks in addMissingOnly and unlinks before write in overwriteCanonical', () {
+      if (Platform.isWindows) return;
+      final outsideDir = Directory(p.join(tempRoot.path, 'outside'))
+        ..createSync(recursive: true);
+      final outsideTarget = File(p.join(outsideDir.path, 'victim.md'))
+        ..writeAsStringSync('KEEP_ME');
+      final srcDir = Directory(p.join(tempRoot.path, 'tpl'))
+        ..createSync(recursive: true);
+      File(p.join(srcDir.path, 'doc.md')).writeAsStringSync('FROM_TPL');
+
+      final dstDir = Directory(p.join(tempRoot.path, 'dst'))
+        ..createSync(recursive: true);
+      final dstLink = p.join(dstDir.path, 'doc.md');
+      Link(dstLink).createSync(outsideTarget.path);
+
+      final copier = CanonicalFileCopier();
+      final addRes = copier.copyDirectory(
+        sourceDir: srcDir.path,
+        destDir: dstDir.path,
+        mode: TemplateApplyMode.addMissingOnly,
+      );
+      expect(addRes.skippedCount, 1);
+      expect(outsideTarget.readAsStringSync(), 'KEEP_ME');
+
+      copier.copyDirectory(
+        sourceDir: srcDir.path,
+        destDir: dstDir.path,
+        mode: TemplateApplyMode.overwriteCanonical,
+      );
+      expect(
+        FileSystemEntity.typeSync(dstLink, followLinks: false),
+        FileSystemEntityType.file,
+      );
+      expect(File(dstLink).readAsStringSync(), 'FROM_TPL');
+      expect(outsideTarget.readAsStringSync(), 'KEEP_ME');
     });
   });
 }

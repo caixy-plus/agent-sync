@@ -154,5 +154,15 @@ void main() {
       expect(liveEnv['AGENTS_NO_NOTIFY'], '1');
       expect(liveEnv.containsKey('AGENTS_NO_SCHEDULE_LOAD'), isFalse);
     });
+
+    test('homeDirOverride without explicit environment isolates mcodeDataDir inside sandbox home', () {
+      final ctx = EnvContext.fromEnvironment(
+        homeDirOverride: '/sandbox/override-home',
+        toolDirOverride: '/sandbox/tool',
+        isWindowsOverride: false,
+      );
+      expect(ctx.mcodeDataDir, '/sandbox/override-home/.minimax');
+      expect(ctx.mcodeDataDirOverride, isNull);
+    });
   });
 }

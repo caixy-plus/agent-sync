@@ -217,9 +217,19 @@ class AgentCliLauncher {
     if (nodeBin != null) {
       childEnv['PATH'] = _pathWithNode(nodeBin);
     }
+    final isCursorWrapper = request.agent == AgentKind.cursor &&
+        _contextForPath(cliExe).basenameWithoutExtension(cliExe).toLowerCase() ==
+            'cursor';
+    final hasPrompt = request.prompt != null && request.prompt!.trim().isNotEmpty;
     final cliArgs = <String>[
+      if (isCursorWrapper &&
+          !request.extraArgs.contains('agent') &&
+          (hasPrompt ||
+              request.inTerminal ||
+              request.promptArgMode == PromptArgMode.printFlag))
+        'agent',
       ...request.extraArgs,
-      if (request.prompt != null && request.prompt!.trim().isNotEmpty)
+      if (hasPrompt)
         ..._buildPromptArgs(
           agent: request.agent,
           prompt: request.prompt!,
@@ -417,9 +427,9 @@ class AgentCliLauncher {
       if (agent == AgentKind.cursor) ..._executableExtensions('cursor-agent'),
       ..._executableExtensions(cmd),
     ];
-    for (final dir in candidates) {
-      final dirCtx = _contextForPath(dir);
-      for (final fileName in executableNames) {
+    for (final fileName in executableNames) {
+      for (final dir in candidates) {
+        final dirCtx = _contextForPath(dir);
         final candidate = dirCtx.join(dir, fileName);
         if (_isExecutableFile(candidate)) {
           return dirCtx.normalize(candidate);
@@ -690,8 +700,7 @@ class AgentCliLauncher {
               );
             }
           }
-          final command =
-              separateConsole ? '/bin/sh -c ${_shellQuotePosix(script)}' : script;
+          final command = '/bin/sh -c ${_shellQuotePosix(script)}';
           return (
             'osascript',
             <String>[
@@ -760,7 +769,7 @@ class AgentCliLauncher {
       }
     }
 
-    if (Platform.isLinux) {
+    if (!_isWindows && !_isMacOS) {
       // The terminal process outlives the desktop command request.
       return (
         '/bin/sh',

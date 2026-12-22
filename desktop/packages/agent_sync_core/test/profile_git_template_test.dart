@@ -416,6 +416,54 @@ void main() {
 
       _git(defaultAgentsDir, const <String>['rebase', '--abort']);
     });
+
+    test('readRecentCommitHistory handles non-ASCII paths and ++/-- hunk lines, and checkoutBranchRaw enforces -- disambiguation', () async {
+      Directory(defaultAgentsDir).createSync(recursive: true);
+      _git(defaultAgentsDir, const <String>['init', '-b', 'main']);
+      _git(defaultAgentsDir, const <String>['config', 'user.email', 't@example.com']);
+      _git(defaultAgentsDir, const <String>['config', 'user.name', 'Test']);
+      Directory(p.join(defaultAgentsDir, 'rules')).createSync(recursive: true);
+      File(p.join(defaultAgentsDir, 'rules', '工程规范.md'))
+          .writeAsStringSync('line 1\n-- old flag\n');
+      _git(defaultAgentsDir, const <String>['add', '-A']);
+      _git(defaultAgentsDir, const <String>['commit', '-m', 'init']);
+
+      File(p.join(defaultAgentsDir, 'rules', '工程规范.md'))
+          .writeAsStringSync('line 1\n++ new flag\n');
+      _git(defaultAgentsDir, const <String>['add', '-A']);
+      _git(defaultAgentsDir, const <String>['commit', '-m', 'update']);
+
+      final gitService = ProfileGitService(env: env);
+      final commits = await gitService.readRecentCommitHistory(
+        defaultAgentsDir,
+        limit: 2,
+      );
+      expect(commits.first.fileChanges.single.relativePath, 'rules/工程规范.md');
+      expect(commits.first.fileChanges.single.addedLines, 1);
+      expect(commits.first.fileChanges.single.removedLines, 1);
+
+      // Branch name matching directory name "rules" must switch cleanly via --.
+      final branchRes = await gitService.checkoutBranchRaw(
+        profileDir: defaultAgentsDir,
+        branchName: 'rules',
+        createNew: true,
+      );
+      expect(branchRes.success, isTrue);
+
+      // Non-existent path-like branch name must not overwrite working tree.
+      File(p.join(defaultAgentsDir, 'rules', '工程规范.md'))
+          .writeAsStringSync('dirty edit\n');
+      final missingBranch = await gitService.checkoutBranchRaw(
+        profileDir: defaultAgentsDir,
+        branchName: 'rules/工程规范.md',
+        createNew: false,
+      );
+      expect(missingBranch.success, isFalse);
+      expect(
+        File(p.join(defaultAgentsDir, 'rules', '工程规范.md')).readAsStringSync(),
+        'dirty edit\n',
+      );
+    });
   });
 }
 

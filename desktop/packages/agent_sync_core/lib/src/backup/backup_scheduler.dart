@@ -97,7 +97,12 @@ class BackupScheduler {
     if (epoch != _configEpoch && _currentState != null) {
       return _currentState!;
     }
-    _updateState(evaluated, persist: false);
+    _updateState(
+      evaluated,
+      persist: raw != null &&
+          (evaluated.nextRunAt != raw.nextRunAt ||
+              evaluated.isActive != raw.isActive),
+    );
     return evaluated;
   }
 
@@ -266,8 +271,25 @@ class BackupScheduler {
         );
       }
 
+      final normalizedRunDir = p.normalize(agentsDir);
+      Future<bool> isStillActive() async {
+        final current = await _activeAgentsDirProvider();
+        return current != null && p.normalize(current) == normalizedRunDir;
+      }
+
       final inspection = await gitHelper.inspectRepo(agentsDir);
       if (_disposed) return _disposedRunResult;
+      if (!await isStillActive()) {
+        await refreshSchedule();
+        return const BackupScheduleRunResult(
+          executed: false,
+          wasNoOp: true,
+          skippedLocked: false,
+          skippedClean: false,
+          status: BackupStatus.aborted,
+          errorMessage: 'Active profile changed while backup was starting.',
+        );
+      }
 
       if (!inspection.isGitRepo) {
         return _recordNotReady(
@@ -290,6 +312,13 @@ class BackupScheduler {
           'Active profile is in detached HEAD state.',
         );
       }
+      if (inspection.hasConflicts) {
+        return _recordNotReady(
+          _latestBase(baseState),
+          BackupStatus.behindOrDiverged,
+          'Unresolved git conflict or in-progress merge/rebase detected; resolve before backing up.',
+        );
+      }
 
       _emitEvent(
         BackupScheduleEventType.started,
@@ -305,6 +334,25 @@ class BackupScheduler {
           // Re-inspect under lock for clean/unpushed short-circuit.
           final lockedInspect = await gitHelper.inspectRepo(agentsDir);
           if (_disposed) return _disposedRunResult;
+          if (!await isStillActive()) {
+            unawaited(refreshSchedule());
+            return const BackupScheduleRunResult(
+              executed: false,
+              wasNoOp: true,
+              skippedLocked: false,
+              skippedClean: false,
+              status: BackupStatus.aborted,
+              errorMessage: 'Active profile changed during scheduled backup.',
+            );
+          }
+
+          if (lockedInspect.hasConflicts) {
+            return _recordNotReady(
+              _latestBase(baseState),
+              BackupStatus.behindOrDiverged,
+              'Unresolved git conflict or in-progress merge/rebase detected; resolve before backing up.',
+            );
+          }
 
           final preCheckLatest = _latestBase(baseState);
           final preCheckNextRun = preCheckLatest.config.enabled
@@ -392,6 +440,20 @@ class BackupScheduler {
             acquireLock: false,
           );
           if (_disposed) return _disposedRunResult;
+          if (!await isStillActive()) {
+            unawaited(refreshSchedule());
+            return BackupScheduleRunResult(
+              executed: true,
+              wasNoOp: pushRes.wasNoOp,
+              skippedLocked: false,
+              skippedClean: false,
+              status: pushRes.status,
+              commitSha: pushRes.commitSha,
+              branch: pushRes.branch ?? lockedInspect.branch,
+              checkReport: check,
+              backupResult: pushRes,
+            );
+          }
 
           final latest = _latestBase(baseState);
           final finishedAt = _now().toUtc();
@@ -448,6 +510,19 @@ class BackupScheduler {
               snapshot = null;
             }
             if (_disposed) return _disposedRunResult;
+            if (!await isStillActive()) {
+              unawaited(refreshSchedule());
+              return BackupScheduleRunResult(
+                executed: true,
+                wasNoOp: false,
+                skippedLocked: false,
+                skippedClean: false,
+                status: BackupStatus.behindOrDiverged,
+                branch: branchName,
+                checkReport: check,
+                backupResult: pushRes,
+              );
+            }
             final current = _latestBase(baseState);
             final divergedError = snapshot != null
                 ? '已将本地提交备份到 origin/$snapshot，$branchName 需要合并。'
@@ -648,9 +723,23 @@ class BackupScheduler {
         clearNextRunAt: true,
       );
     }
+    if (inspection.hasConflicts) {
+      return base.copyWith(
+        isActive: false,
+        inactiveReason:
+            'Unresolved git conflict or in-progress merge/rebase detected.',
+        clearNextRunAt: true,
+      );
+    }
 
-    final clearDiverged =
-        checkDiverged && inspection.fetchError == null && !inspection.isDiverged;
+    final isLocalConflictError = checkDiverged &&
+        base.lastPullRebaseHint == null &&
+        (base.lastError?.contains('conflict') == true ||
+            base.lastError?.contains('merge/rebase') == true);
+    final clearDiverged = isLocalConflictError ||
+        (checkDiverged &&
+            inspection.fetchError == null &&
+            !inspection.isDiverged);
     final nextRun = base.nextRunAt ??
         _computeNextRunForPersisted(base.config, _now().toUtc());
     return base.copyWith(
@@ -794,12 +883,29 @@ class BackupScheduler {
           final next = state.nextRunAt;
           if (next != null) {
             final savedOffset = decoded['calendarOffsetMinutes'];
-            final wallTime = next.add(Duration(minutes: savedOffset is int ? savedOffset : 0));
-            final localDeadline = DateTime(wallTime.year, wallTime.month,
-                wallTime.day, wallTime.hour, wallTime.minute, wallTime.second,
-                wallTime.millisecond, wallTime.microsecond).toUtc();
-            if (savedOffset == null || (next.isAfter(_now()) && savedOffset != next.toLocal().timeZoneOffset.inMinutes)) {
-              state = state.copyWith(nextRunAt: localDeadline);
+            final offsetChanged = savedOffset is int &&
+                savedOffset != next.toLocal().timeZoneOffset.inMinutes;
+            if (savedOffset == null || (next.isAfter(_now()) && offsetChanged)) {
+              final nextDeadline = state.config.frequency == BackupFrequency.hourly
+                  ? (next.isAfter(_now())
+                      ? computeNextRun(state.config, _now().toLocal()).toUtc()
+                      : next)
+                  : () {
+                      final wallTime = next.add(
+                        Duration(minutes: savedOffset is int ? savedOffset : 0),
+                      );
+                      return DateTime(
+                        wallTime.year,
+                        wallTime.month,
+                        wallTime.day,
+                        wallTime.hour,
+                        wallTime.minute,
+                        wallTime.second,
+                        wallTime.millisecond,
+                        wallTime.microsecond,
+                      ).toUtc();
+                    }();
+              state = state.copyWith(nextRunAt: nextDeadline);
               _writePersistedSync(state);
             }
           }

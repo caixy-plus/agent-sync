@@ -11,7 +11,7 @@ class DoctorReportParser {
     r'^Summary:\s*(\d+)\s+failure\(s\),\s*(\d+)\s+warning\(s\)',
   );
   static final RegExp _unixPathPattern = RegExp(r'((?:~|\/)[^\s\)]+)');
-  static final RegExp _winPathPattern = RegExp(r'([A-Za-z]:\\[^\s\)]+)');
+  static final RegExp _winPathPattern = RegExp(r'([A-Za-z]:[\\/][^\s\)]+)');
 
   DoctorReport parse(EngineResult result) {
     final lines = result.stdout.replaceAll('\r', '').split('\n');
@@ -96,9 +96,12 @@ class DoctorReportParser {
 
   static String? _extractPath(String message) {
     final winMatch = _winPathPattern.firstMatch(message);
-    if (winMatch != null) return winMatch.group(1);
+    if (winMatch != null) return _stripTrailingPunctuation(winMatch.group(1)!);
     final unixMatch = _unixPathPattern.firstMatch(message);
-    if (unixMatch != null) return unixMatch.group(1);
+    if (unixMatch != null) return _stripTrailingPunctuation(unixMatch.group(1)!);
     return null;
   }
+
+  static String _stripTrailingPunctuation(String path) =>
+      path.replaceFirst(RegExp(r'[.,;:]+$'), '');
 }

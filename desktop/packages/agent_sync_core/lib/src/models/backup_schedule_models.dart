@@ -278,6 +278,7 @@ class GitRepoInspection {
     this.headSha,
     this.fetchError,
     this.pullRebaseCommand,
+    this.hasConflicts = false,
   });
 
   final bool isGitRepo;
@@ -295,8 +296,10 @@ class GitRepoInspection {
   final bool isClean;
   final String? fetchError;
   final String? pullRebaseCommand;
+  final bool hasConflicts;
 
-  bool get canSchedule => isGitRepo && hasOriginRemote && !detachedHead;
+  bool get canSchedule =>
+      isGitRepo && hasOriginRemote && !detachedHead && !hasConflicts;
 }
 
 class BackupScheduleException implements Exception {

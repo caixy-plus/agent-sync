@@ -64,6 +64,7 @@ class DiffInspectionService {
       unmanagedSkills: List<UnmanagedSkill>.unmodifiable(unmanagedSkills),
       driftFiles: List<DiffFile>.unmodifiable(driftFiles),
       agentErrors: List<DiffAgentError>.unmodifiable(errors),
+      managedOnly: managedOnly,
     );
   }
 

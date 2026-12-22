@@ -171,28 +171,66 @@ class CronExpression {
   }
 
   /// Computes the next timestamp strictly after [from] matching this schedule.
+  ///
+  /// Truncates sub-minute fields via [Duration] subtraction to preserve the
+  /// exact instant and DST fold on fall-back repeated hours.
   DateTime nextAfter(DateTime from) {
-    final base = from.isUtc
-        ? DateTime.utc(from.year, from.month, from.day, from.hour, from.minute)
-        : DateTime(from.year, from.month, from.day, from.hour, from.minute);
+    final base = from.subtract(
+      Duration(
+        seconds: from.second,
+        milliseconds: from.millisecond,
+        microseconds: from.microsecond,
+      ),
+    );
+    bool matchesDay(DateTime dt) {
+      final domMatch = daysOfMonth.contains(dt.day);
+      final dowMatch = daysOfWeek.contains(dt.weekday);
+      return (domRestricted && dowRestricted)
+          ? (domMatch || dowMatch)
+          : (domRestricted ? domMatch : (dowRestricted ? dowMatch : true));
+    }
+
+    // On DST spring-forward (e.g. 01:59 -> 03:00), run once at the transition
+    // boundary if a scheduled hour was skipped on the same local day.
+    DateTime? skippedHourBoundary(DateTime prev, DateTime next) {
+      if (from.isUtc ||
+          next.year != prev.year ||
+          next.month != prev.month ||
+          next.day != prev.day ||
+          next.hour <= prev.hour + 1) {
+        return null;
+      }
+      if (!months.contains(next.month) || !matchesDay(next)) {
+        return null;
+      }
+      for (var h = prev.hour + 1; h < next.hour; h++) {
+        if (hours.contains(h) && minutes.isNotEmpty) {
+          return next.isAfter(from) ? next : null;
+        }
+      }
+      return null;
+    }
+
     var cursor = base.add(const Duration(minutes: 1));
+    final initialSkipped = skippedHourBoundary(base, cursor);
+    if (initialSkipped != null) {
+      return initialSkipped;
+    }
     final maxYear = from.year + 8;
 
     while (cursor.year <= maxYear) {
       if (!months.contains(cursor.month)) {
         final nextMonth = cursor.month == 12 ? 1 : cursor.month + 1;
         final nextYear = cursor.month == 12 ? cursor.year + 1 : cursor.year;
-        cursor = _makeDateTime(from.isUtc, nextYear, nextMonth, 1, 0, 0);
+        final next = _makeDateTime(from.isUtc, nextYear, nextMonth, 1, 0, 0);
+        cursor = next.isAfter(cursor)
+            ? next
+            : cursor.add(const Duration(hours: 1));
         continue;
       }
 
-      final domMatch = daysOfMonth.contains(cursor.day);
-      final dowMatch = daysOfWeek.contains(cursor.weekday);
-      final dayOk = (domRestricted && dowRestricted)
-          ? (domMatch || dowMatch)
-          : (domRestricted ? domMatch : (dowRestricted ? dowMatch : true));
-      if (!dayOk) {
-        cursor = _makeDateTime(
+      if (!matchesDay(cursor)) {
+        final next = _makeDateTime(
           from.isUtc,
           cursor.year,
           cursor.month,
@@ -200,16 +238,31 @@ class CronExpression {
           0,
           0,
         );
+        cursor = next.isAfter(cursor)
+            ? next
+            : cursor.add(const Duration(hours: 1));
         continue;
       }
 
       if (!hours.contains(cursor.hour)) {
-        cursor = cursor.add(Duration(minutes: 60 - cursor.minute));
+        final prev = cursor;
+        final next = cursor.add(Duration(minutes: 60 - cursor.minute));
+        final skipped = skippedHourBoundary(prev, next);
+        if (skipped != null) {
+          return skipped;
+        }
+        cursor = next;
         continue;
       }
 
       if (!minutes.contains(cursor.minute)) {
-        cursor = cursor.add(const Duration(minutes: 1));
+        final prev = cursor;
+        final next = cursor.add(const Duration(minutes: 1));
+        final skipped = skippedHourBoundary(prev, next);
+        if (skipped != null) {
+          return skipped;
+        }
+        cursor = next;
         continue;
       }
 

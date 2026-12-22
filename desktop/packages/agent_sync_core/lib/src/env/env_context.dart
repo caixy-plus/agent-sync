@@ -70,9 +70,15 @@ class EnvContext {
         pathCtx.join(home, '.config', 'agent-sync');
     final stateDir = pathCtx.normalize(rawStateDir);
 
+    // Never inherit host MINIMAX_DATA_DIR / MAVIS_DATA_DIR when a caller creates
+    // an isolated homeDirOverride sandbox without passing an explicit env map.
+    final readHostMcodeEnv = mcodeDataDirOverride == null &&
+        !(homeDirOverride != null && environment == null);
     final rawMcodeDataDir = mcodeDataDirOverride ??
-        _nonEmpty(env['MINIMAX_DATA_DIR']) ??
-        _nonEmpty(env['MAVIS_DATA_DIR']);
+        (readHostMcodeEnv
+            ? (_nonEmpty(env['MINIMAX_DATA_DIR']) ??
+                _nonEmpty(env['MAVIS_DATA_DIR']))
+            : null);
     final mcodeDataDir = pathCtx.normalize(
       rawMcodeDataDir ?? pathCtx.join(home, '.minimax'),
     );

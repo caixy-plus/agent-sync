@@ -122,17 +122,18 @@ class McodeDiffInspector {
             p.normalize(resolved) == p.normalize(expected)) {
           continue;
         }
+        final isBroken = resolved == null || !Directory(resolved).existsSync();
         diffs.add(
           DiffFile(
             id: 'mcode:skill:$name',
             agent: AgentKind.mcode,
             category: DiffCategory.skill,
-            driftKind: resolved == null
+            driftKind: isBroken
                 ? DiffDriftKind.brokenSymlink
                 : DiffDriftKind.symlinkMismatch,
             canonicalPath: canonicalPath,
             targetPath: targetPath,
-            summary: resolved == null
+            summary: isBroken
                 ? 'Shared skill link is broken in MiniMax Code.'
                 : 'Shared skill link points to $resolved instead of $canonicalPath.',
             unifiedDiff: '',
@@ -179,7 +180,6 @@ class McodeDiffInspector {
       );
     }
 
-    if (!reportExtra) return;
     if (FileSystemEntity.typeSync(mcodeSkillsDir, followLinks: false) !=
         FileSystemEntityType.directory) {
       return;
@@ -201,6 +201,7 @@ class McodeDiffInspector {
       return;
     }
 
+    final resolvedCanonicalSkillsDir = _probe.safeResolve(canonicalSkillsDir);
     for (final entry in entries) {
       final name = p.basename(entry.path);
       if (name.startsWith('.') ||
@@ -208,13 +209,54 @@ class McodeDiffInspector {
           name.contains('.conflict-')) {
         continue;
       }
-      if (canonicalSkillNames.contains(name)) continue;
+      final isCanonical = canonicalSkillNames.contains(name);
+      final isExcluded = excludedSkills.contains(name);
+      final entryType =
+          FileSystemEntity.typeSync(entry.path, followLinks: false);
+
+      if (entryType == FileSystemEntityType.link) {
+        final resolved = _probe.resolveLinkTarget(entry.path);
+        final pointsIntoCanonical = resolved != null &&
+            p.isWithin(resolvedCanonicalSkillsDir, resolved);
+        if (isCanonical && !isExcluded) {
+          continue;
+        }
+        if (pointsIntoCanonical || (resolved == null || !Directory(resolved).existsSync())) {
+          final isBroken = resolved == null || !Directory(resolved).existsSync();
+          diffs.add(
+            DiffFile(
+              id: 'mcode:skill-stale:$name',
+              agent: AgentKind.mcode,
+              category: DiffCategory.skill,
+              driftKind: isBroken
+                  ? DiffDriftKind.brokenSymlink
+                  : DiffDriftKind.unmanagedExtraTarget,
+              canonicalPath: isCanonical ? p.join(canonicalSkillsDir, name) : '',
+              targetPath: entry.path,
+              summary: isBroken
+                  ? 'Skill link is broken in MiniMax Code.'
+                  : (isExcluded
+                      ? 'Excluded skill link is still present in MiniMax Code.'
+                      : 'Stale managed skill link in MiniMax Code (canonical skill removed).'),
+              unifiedDiff: '',
+              hunks: const <DiffHunk>[],
+              isLocallyEdited: true,
+            ),
+          );
+          continue;
+        }
+      }
+
+      if (!reportExtra) continue;
+      if (isCanonical) continue;
       final skillMdPath = p.join(entry.path, 'SKILL.md');
-      final content = _probe.safeReadString(
-        skillMdPath,
-        errorsOut,
-        'skills:mcode:$name',
-      );
+      final content = File(skillMdPath).existsSync()
+          ? _probe.safeReadString(
+              skillMdPath,
+              errorsOut,
+              'skills:mcode:$name',
+            )
+          : null;
       final lineDiff = computeLineDiff(
         oldText: content ?? '',
         newText: '',
@@ -360,6 +402,8 @@ class McodeDiffInspector {
         );
         if (actualText == null) continue;
 
+        // Existing MCode agents belong to MCode after initial creation,
+        // so never compare their rendered frontmatter for content drift.
         if (targetRenderer.extractManagedMarker(actualText) == null) {
           diffs.add(
             DiffFile(
@@ -376,21 +420,7 @@ class McodeDiffInspector {
               isLocallyEdited: true,
             ),
           );
-          continue;
         }
-
-        _probe.inspectRenderedTarget(
-          diffs: diffs,
-          errorsOut: errorsOut,
-          frontmatterParser: frontmatterParser,
-          targetRenderer: targetRenderer,
-          id: 'mcode:subagent:${subagent.name}',
-          agent: AgentKind.mcode,
-          category: DiffCategory.subagent,
-          canonicalPath: subagent.path,
-          targetPath: targetPath,
-          expectedContent: targetRenderer.renderMcodeAgent(subagent),
-        );
       }
     } on FileSystemException catch (e) {
       errorsOut?.add(

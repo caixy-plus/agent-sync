@@ -27,6 +27,8 @@ class LocalArchiveExporter {
   final int maxEntries;
   final int maxUncompressedBytes;
 
+  // Real filesystem I/O must use the host path context so cross-platform tests
+  // setting `isWindowsOverride: true` on POSIX hosts still resolve local paths.
   p.Context get _pathCtx => p.context;
 
   /// Exports a single [profile] to [outputZipPath].
@@ -474,6 +476,9 @@ class LocalArchiveExporter {
         }
 
         if (type == FileSystemEntityType.file) {
+          if (nextRel.length == 1 && nextRel.first.toLowerCase() == '.git') {
+            continue;
+          }
           final file = File(entity.path);
           final stat = file.statSync();
           final bytes = file.readAsBytesSync();
@@ -555,7 +560,68 @@ class LocalArchiveExporter {
     }
   }
 
+  static final RegExp _windowsReservedDevice = RegExp(
+    r'^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$',
+    caseSensitive: false,
+  );
+  static final RegExp _windowsForbiddenChars = RegExp(r'[<>:"|?*\x00-\x1f]');
+
   List<_ValidatedEntry> _decodeAndValidateEntries(InputFileStream input) {
+    // Pre-scan central directory headers before ZipDecoder can decompress
+    // Unix S_IFLNK symlink payloads or allocate millions of entries.
+    final headerNames = <String>[];
+    var headerTotalBytes = 0;
+    try {
+      for (final header in ZipDirectory().headers(
+        input,
+        verify: true,
+        files: false,
+      )) {
+        headerNames.add(header.filename);
+        if (headerNames.length > maxEntries) {
+          throw ArchiveSecurityException(
+            'Archive entry count exceeds limit ($maxEntries).',
+          );
+        }
+        final hostOs = header.versionMadeBy >> 8;
+        final isUnixSymlink = (hostOs == 3 || hostOs == 19) &&
+            ((header.externalFileAttributes >> 16) & 0xf000) == 0xa000;
+        if (isUnixSymlink) {
+          throw ArchiveSecurityException(
+            'Symbolic links are forbidden in archives: ${header.filename}',
+          );
+        }
+        final isHeaderDir = header.filename.endsWith('/') ||
+            header.filename.endsWith('\\') ||
+            ((header.externalFileAttributes >> 16) & 0xf000) == 0x4000;
+        if (!isHeaderDir) {
+          if (header.uncompressedSize < 0) {
+            throw ArchiveSecurityException(
+              'Negative entry size in archive: ${header.filename}',
+            );
+          }
+          if (header.uncompressedSize > maxUncompressedBytes - headerTotalBytes) {
+            throw ArchiveSecurityException(
+              'Archive declared uncompressed size exceeds limit ($maxUncompressedBytes bytes).',
+            );
+          }
+          headerTotalBytes += header.uncompressedSize;
+        }
+      }
+    } on ArchiveSecurityException {
+      rethrow;
+    } on ArchiveException catch (e) {
+      throw ArchiveImportException('Corrupt or invalid zip archive: $e');
+    } on FormatException catch (e) {
+      throw ArchiveImportException('Invalid zip format: ${e.message}');
+    } on RangeError catch (e) {
+      throw ArchiveImportException('Truncated zip archive: $e');
+    } catch (e) {
+      throw ArchiveImportException('Failed to read zip central directory: $e');
+    }
+
+    validateArchiveDirectory(headerNames, maxEntries: maxEntries);
+
     final Archive archive;
     final entryNames = <String>[];
     try {
@@ -626,11 +692,25 @@ class LocalArchiveExporter {
             'Relative traversal segment "$seg" forbidden in archive: $rawName',
           );
         }
+        if (_windowsForbiddenChars.hasMatch(seg) ||
+            seg.endsWith('.') ||
+            seg.endsWith(' ') ||
+            _windowsReservedDevice.hasMatch(seg)) {
+          throw ArchiveSecurityException(
+            'Unsafe path segment "$seg" forbidden in archive: $rawName',
+          );
+        }
         cleanedSegments.add(seg);
       }
 
       if (cleanedSegments.isEmpty) {
         continue;
+      }
+
+      if (!isDir && cleanedSegments.last.toLowerCase() == '.git') {
+        throw ArchiveSecurityException(
+          'Regular-file .git pointer is forbidden in archive: $rawName',
+        );
       }
 
       if (!isDir) {
@@ -639,12 +719,12 @@ class LocalArchiveExporter {
             'Negative entry size in archive: $rawName',
           );
         }
-        declaredTotalBytes += entry.size;
-        if (declaredTotalBytes > maxUncompressedBytes) {
+        if (entry.size > maxUncompressedBytes - declaredTotalBytes) {
           throw ArchiveSecurityException(
             'Archive declared uncompressed size exceeds limit ($maxUncompressedBytes bytes).',
           );
         }
+        declaredTotalBytes += entry.size;
       }
 
       validated.add(

@@ -18,7 +18,7 @@ class BackupOutputParser {
     r'^===\s+Pending Backup\s+\((.+?)\s+on\s+([^)]+)\)\s+===$',
   );
   static final RegExp _pushedPattern = RegExp(
-    r'OK\s+[—-]\s+backed up\s+([0-9a-fA-F]+)\s+to\s+origin/([^\s.]+)',
+    r'OK\s+[—-]\s+backed up\s+([0-9a-fA-F]+)\s+to\s+origin/(\S+?)\.?(?:\s|$)',
   );
   static final RegExp _divergedPattern = RegExp(
     r'ERROR:\s+local\s+(\S+)\s+is behind origin/\S+\s+by\s+(\d+)\s+commit\(s\)\s+\(ahead=(\d+)\)',
@@ -30,6 +30,36 @@ class BackupOutputParser {
   }) {
     final raw = result.combinedOutput;
     final lines = raw.replaceAll('\r', '').split('\n');
+
+    if (result.cancelled) {
+      return BackupPreview(
+        status: BackupStatus.aborted,
+        isGitRepo: true,
+        hasOriginRemote: originUrl != null && originUrl.isNotEmpty,
+        detachedHead: false,
+        originUrl: originUrl,
+        uncommittedFiles: const <String>[],
+        unpushedCommits: const <String>[],
+        isClean: false,
+        rawOutput: raw,
+        errorMessage: 'Backup dry-run cancelled.',
+      );
+    }
+
+    if (result.timedOut) {
+      return BackupPreview(
+        status: BackupStatus.error,
+        isGitRepo: true,
+        hasOriginRemote: originUrl != null && originUrl.isNotEmpty,
+        detachedHead: false,
+        originUrl: originUrl,
+        uncommittedFiles: const <String>[],
+        unpushedCommits: const <String>[],
+        isClean: false,
+        rawOutput: raw,
+        errorMessage: 'Backup dry-run timed out.',
+      );
+    }
 
     if (raw.contains('config directory not found:')) {
       return BackupPreview(
@@ -190,6 +220,32 @@ class BackupOutputParser {
   BackupResult parsePush(EngineResult result) {
     final raw = result.combinedOutput;
     final lines = raw.replaceAll('\r', '').split('\n');
+
+    if (result.cancelled) {
+      return BackupResult(
+        status: BackupStatus.aborted,
+        success: false,
+        wasNoOp: false,
+        isDiverged: false,
+        aheadCount: 0,
+        behindCount: 0,
+        errorMessage: 'Backup cancelled.',
+        rawResult: result,
+      );
+    }
+
+    if (result.timedOut) {
+      return BackupResult(
+        status: BackupStatus.error,
+        success: false,
+        wasNoOp: false,
+        isDiverged: false,
+        aheadCount: 0,
+        behindCount: 0,
+        errorMessage: 'Backup command timed out.',
+        rawResult: result,
+      );
+    }
 
     final pushedMatch = _pushedPattern.firstMatch(raw);
     if (pushedMatch != null && result.isSuccess) {

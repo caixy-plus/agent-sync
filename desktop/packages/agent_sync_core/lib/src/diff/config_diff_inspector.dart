@@ -398,73 +398,148 @@ class ConfigDiffInspector {
     required List<DiffFile> diffs,
     required List<DiffAgentError>? errorsOut,
   }) {
-    if (!Directory(subagentsDir).existsSync()) return;
+    final agyAgentsDir = p.join(
+      home,
+      '.gemini',
+      'config',
+      'plugins',
+      'agent-config-subagents',
+      'agents',
+    );
+    final claudeAgentsDir = p.join(home, '.claude', 'agents');
+    final expectedFilenames = <String>{};
+    final caseInsensitiveFs = Platform.isMacOS || Platform.isWindows;
+    String normalizeExpectedName(String name) =>
+        caseInsensitiveFs ? name.toLowerCase() : name;
 
-    try {
-      final entries = Directory(subagentsDir).listSync(followLinks: false)
-        ..sort((a, b) => a.path.compareTo(b.path));
-      for (final entry in entries) {
-        if (FileSystemEntity.typeSync(entry.path, followLinks: false) !=
-            FileSystemEntityType.file) {
-          continue;
+    if (Directory(subagentsDir).existsSync()) {
+      try {
+        final entries = Directory(subagentsDir).listSync(followLinks: false)
+          ..sort((a, b) => a.path.compareTo(b.path));
+        for (final entry in entries) {
+          if (FileSystemEntity.typeSync(entry.path, followLinks: false) !=
+              FileSystemEntityType.file) {
+            continue;
+          }
+          final name = p.basename(entry.path);
+          if (FrontmatterDocument.isIgnoredMarkdownName(name, '.md')) continue;
+          final raw =
+              _probe.safeReadString(entry.path, errorsOut, 'subagents:$name');
+          if (raw == null) continue;
+          final subagent = frontmatterParser.parseSubagent(raw, path: entry.path);
+          if (!RegExp(r'^[A-Za-z0-9_-][A-Za-z0-9._-]*$').hasMatch(subagent.name)) {
+            errorsOut?.add(
+              DiffAgentError(
+                scope: 'subagents',
+                path: entry.path,
+                message: 'Invalid subagent name. Use a single filename token.',
+              ),
+            );
+            continue;
+          }
+          expectedFilenames.add(normalizeExpectedName('${subagent.name}.md'));
+
+          final agyTarget = p.join(agyAgentsDir, '${subagent.name}.md');
+          _probe.inspectRenderedTarget(
+            diffs: diffs,
+            errorsOut: errorsOut,
+            frontmatterParser: frontmatterParser,
+            targetRenderer: targetRenderer,
+            id: 'agy:subagent:${subagent.name}',
+            agent: AgentKind.agy,
+            category: DiffCategory.subagent,
+            canonicalPath: subagent.path,
+            targetPath: agyTarget,
+            expectedContent: targetRenderer.renderAgySubagent(subagent),
+          );
+
+          final claudeTarget = p.join(claudeAgentsDir, '${subagent.name}.md');
+          _probe.inspectRenderedTarget(
+            diffs: diffs,
+            errorsOut: errorsOut,
+            frontmatterParser: frontmatterParser,
+            targetRenderer: targetRenderer,
+            id: 'claude:subagent:${subagent.name}',
+            agent: AgentKind.claude,
+            category: DiffCategory.subagent,
+            canonicalPath: subagent.path,
+            targetPath: claudeTarget,
+            expectedContent: targetRenderer.renderClaudeSubagent(subagent),
+          );
         }
-        final name = p.basename(entry.path);
-        if (FrontmatterDocument.isIgnoredMarkdownName(name, '.md')) continue;
-        final raw =
-            _probe.safeReadString(entry.path, errorsOut, 'subagents:$name');
-        if (raw == null) continue;
-        final subagent = frontmatterParser.parseSubagent(raw, path: entry.path);
-
-        final agyTarget = p.join(
-          home,
-          '.gemini',
-          'config',
-          'plugins',
-          'agent-config-subagents',
-          'agents',
-          '${subagent.name}.md',
-        );
-        _probe.inspectRenderedTarget(
-          diffs: diffs,
-          errorsOut: errorsOut,
-          frontmatterParser: frontmatterParser,
-          targetRenderer: targetRenderer,
-          id: 'agy:subagent:${subagent.name}',
-          agent: AgentKind.agy,
-          category: DiffCategory.subagent,
-          canonicalPath: subagent.path,
-          targetPath: agyTarget,
-          expectedContent: targetRenderer.renderAgySubagent(subagent),
-        );
-
-        final claudeTarget = p.join(
-          home,
-          '.claude',
-          'agents',
-          '${subagent.name}.md',
-        );
-        _probe.inspectRenderedTarget(
-          diffs: diffs,
-          errorsOut: errorsOut,
-          frontmatterParser: frontmatterParser,
-          targetRenderer: targetRenderer,
-          id: 'claude:subagent:${subagent.name}',
-          agent: AgentKind.claude,
-          category: DiffCategory.subagent,
-          canonicalPath: subagent.path,
-          targetPath: claudeTarget,
-          expectedContent: targetRenderer.renderClaudeSubagent(subagent),
+      } on FileSystemException catch (e) {
+        errorsOut?.add(
+          DiffAgentError(
+            scope: 'subagents',
+            path: subagentsDir,
+            message: e.message,
+            osErrorCode: e.osError?.errorCode,
+          ),
         );
       }
-    } on FileSystemException catch (e) {
-      errorsOut?.add(
-        DiffAgentError(
-          scope: 'subagents',
-          path: subagentsDir,
-          message: e.message,
-          osErrorCode: e.osError?.errorCode,
-        ),
-      );
+    }
+
+    for (final (agent, targetDir) in <(AgentKind, String)>[
+      (AgentKind.agy, agyAgentsDir),
+      (AgentKind.claude, claudeAgentsDir),
+    ]) {
+      if (!Directory(targetDir).existsSync()) continue;
+      try {
+        final entries = Directory(targetDir).listSync(followLinks: false)
+          ..sort((a, b) => a.path.compareTo(b.path));
+        for (final entry in entries) {
+          if (FileSystemEntity.typeSync(entry.path, followLinks: false) !=
+              FileSystemEntityType.file) {
+            continue;
+          }
+          final fileName = p.basename(entry.path);
+          if (FrontmatterDocument.isIgnoredMarkdownName(fileName, '.md')) {
+            continue;
+          }
+          if (expectedFilenames.contains(normalizeExpectedName(fileName))) {
+            continue;
+          }
+          final actualText = _probe.safeReadString(
+            entry.path,
+            errorsOut,
+            'subagents:${agent.name}:$fileName',
+          );
+          if (actualText == null ||
+              targetRenderer.extractManagedMarker(actualText) == null) {
+            continue;
+          }
+          final lineDiff = computeLineDiff(
+            oldText: actualText,
+            newText: '',
+            oldLabel: entry.path,
+            newLabel: '(removed)',
+          );
+          diffs.add(
+            DiffFile(
+              id: '${agent.name}:subagent-stale:${p.basenameWithoutExtension(fileName)}',
+              agent: agent,
+              category: DiffCategory.subagent,
+              driftKind: DiffDriftKind.unmanagedExtraTarget,
+              canonicalPath: '',
+              targetPath: entry.path,
+              summary:
+                  'Stale managed subagent file (canonical subagent was removed).',
+              unifiedDiff: lineDiff.unifiedDiff,
+              hunks: lineDiff.hunks,
+              isLocallyEdited: true,
+            ),
+          );
+        }
+      } on FileSystemException catch (e) {
+        errorsOut?.add(
+          DiffAgentError(
+            scope: 'subagents:${agent.name}',
+            path: targetDir,
+            message: e.message,
+            osErrorCode: e.osError?.errorCode,
+          ),
+        );
+      }
     }
   }
 

@@ -144,6 +144,53 @@ Resolve manually before pushing (never force-pushed automatically):
       expect(diverged.behindCount, 3);
       expect(diverged.aheadCount, 1);
       expect(diverged.pullRebaseHint, contains('pull --rebase'));
+
+      // Timeout/cancellation with empty output must not masquerade as checkFailed.
+      final timedOut = backupParser.parsePush(
+        EngineResult(
+          exitCode: -1,
+          stdout: '',
+          stderr: '',
+          duration: const Duration(seconds: 60),
+          executable: 'bash',
+          arguments: const <String>['backup'],
+          timedOut: true,
+        ),
+      );
+      expect(timedOut.status, BackupStatus.error);
+      expect(timedOut.errorMessage, contains('timed out'));
+
+      final cancelled = backupParser.parseDryRun(
+        EngineResult(
+          exitCode: -1,
+          stdout: '',
+          stderr: '',
+          duration: const Duration(seconds: 1),
+          executable: 'bash',
+          arguments: const <String>['backup', '--dry-run'],
+          cancelled: true,
+        ),
+      );
+      expect(cancelled.status, BackupStatus.aborted);
+
+      // Dotted branch name must not be truncated at the first dot.
+      final dotted = backupParser.parsePush(
+        fakeResult(
+          exitCode: 0,
+          stdout: 'OK — backed up abc1234 to origin/release/v0.2.\n',
+        ),
+      );
+      expect(dotted.branch, 'release/v0.2');
+
+      // DoctorReportParser strips trailing sentence punctuation from extracted paths.
+      final docReport = doctorParser.parse(
+        fakeResult(
+          exitCode: 0,
+          stdout:
+              '4. MiniMax Code\n  [WARN] left untouched: /tmp/mcode/AGENTS.md. Review it.\nSummary: 0 failure(s), 1 warning(s)\n',
+        ),
+      );
+      expect(docReport.items.single.path, '/tmp/mcode/AGENTS.md');
     });
   });
 }

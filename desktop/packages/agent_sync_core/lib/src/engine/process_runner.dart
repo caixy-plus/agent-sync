@@ -72,14 +72,47 @@ class DartIoProcessRunner implements ProcessRunner {
       includeParentEnvironment: true,
     );
 
+    // Non-interactive subprocesses must not block waiting on an open stdin pipe.
+    unawaited(process.stdin.close().catchError((_) {}));
+
     var timedOut = false;
     var cancelled = false;
     var finished = false;
+    Timer? escalationTimer;
+
+    void killProcessTree() {
+      if (finished) return;
+      if (Platform.isWindows) {
+        // Walk and terminate the child tree before falling back to killing the
+        // parent PID directly, otherwise taskkill /T loses the descendant links.
+        unawaited(
+          Process.run(
+            'taskkill',
+            <String>['/T', '/F', '/PID', '${process.pid}'],
+          ).then((res) {
+            if (!finished && res.exitCode != 0) {
+              process.kill();
+            }
+          }).catchError((_) {
+            if (!finished) {
+              process.kill();
+            }
+          }),
+        );
+      } else {
+        process.kill(ProcessSignal.sigterm);
+        escalationTimer ??= Timer(const Duration(seconds: 2), () {
+          if (!finished) {
+            process.kill(ProcessSignal.sigkill);
+          }
+        });
+      }
+    }
 
     final timer = Timer(timeout, () {
       if (!finished) {
         timedOut = true;
-        process.kill(ProcessSignal.sigterm);
+        killProcessTree();
       }
     });
 
@@ -88,32 +121,60 @@ class DartIoProcessRunner implements ProcessRunner {
         cancelToken.onCancelled.then((_) {
           if (!finished) {
             cancelled = true;
-            process.kill(ProcessSignal.sigterm);
+            killProcessTree();
           }
         }),
       );
     }
 
-    try {
-      final stdoutFuture = process.stdout
-          .transform(const Utf8Decoder(allowMalformed: true))
-          .join();
-      final stderrFuture = process.stderr
-          .transform(const Utf8Decoder(allowMalformed: true))
-          .join();
+    final stdoutBuf = StringBuffer();
+    final stderrBuf = StringBuffer();
+    final stdoutDone = Completer<void>();
+    final stderrDone = Completer<void>();
+    final stdoutSub = process.stdout
+        .transform(const Utf8Decoder(allowMalformed: true))
+        .listen(
+          stdoutBuf.write,
+          onError: (_) {
+            if (!stdoutDone.isCompleted) stdoutDone.complete();
+          },
+          onDone: () {
+            if (!stdoutDone.isCompleted) stdoutDone.complete();
+          },
+        );
+    final stderrSub = process.stderr
+        .transform(const Utf8Decoder(allowMalformed: true))
+        .listen(
+          stderrBuf.write,
+          onError: (_) {
+            if (!stderrDone.isCompleted) stderrDone.complete();
+          },
+          onDone: () {
+            if (!stderrDone.isCompleted) stderrDone.complete();
+          },
+        );
 
-      final results = await Future.wait<Object>(<Future<Object>>[
-        stdoutFuture,
-        stderrFuture,
-        process.exitCode,
-      ]);
+    try {
+      final exitCode = await process.exitCode;
+      if (timedOut || cancelled) {
+        // Bound EOF wait so orphaned grandchild pipe handles cannot hang run().
+        await Future.any<void>(<Future<void>>[
+          Future.wait<void>(<Future<void>>[stdoutDone.future, stderrDone.future]),
+          Future<void>.delayed(const Duration(milliseconds: 500)),
+        ]);
+      } else {
+        await Future.wait<void>(<Future<void>>[
+          stdoutDone.future,
+          stderrDone.future,
+        ]);
+      }
       finished = true;
       stopwatch.stop();
 
       return EngineResult(
-        exitCode: results[2] as int,
-        stdout: results[0] as String,
-        stderr: results[1] as String,
+        exitCode: exitCode,
+        stdout: stdoutBuf.toString(),
+        stderr: stderrBuf.toString(),
         duration: stopwatch.elapsed,
         executable: executable,
         arguments: List<String>.unmodifiable(arguments),
@@ -123,6 +184,9 @@ class DartIoProcessRunner implements ProcessRunner {
     } finally {
       finished = true;
       timer.cancel();
+      escalationTimer?.cancel();
+      unawaited(stdoutSub.cancel().catchError((_) {}));
+      unawaited(stderrSub.cancel().catchError((_) {}));
     }
   }
 }

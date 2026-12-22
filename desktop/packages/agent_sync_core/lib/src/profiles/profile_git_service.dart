@@ -267,6 +267,38 @@ class ProfileGitService {
       agentsDir: normalized,
       isWindowsOverride: _isWindows,
     );
+
+    final checkRefRes = await _runGit(
+      normalized,
+      <String>['check-ref-format', '--branch', trimmedBranch],
+      childEnv,
+      cancelToken: cancelToken,
+    );
+    if (!checkRefRes.isSuccess) {
+      throw ProfileValidationException(
+        'Invalid git branch name: "$branchName".',
+      );
+    }
+
+    if (!createNew) {
+      final existsRes = await _runGit(
+        normalized,
+        <String>['show-ref', '--verify', '--quiet', 'refs/heads/$trimmedBranch'],
+        childEnv,
+        cancelToken: cancelToken,
+      );
+      if (!existsRes.isSuccess) {
+        return GitBranchSwitchResult(
+          success: false,
+          previousBranch: before.currentBranch,
+          currentBranch: before.currentBranch,
+          conflictDetected: false,
+          dirtyFiles: const <String>[],
+          errorMessage: 'Local git branch does not exist: "$trimmedBranch".',
+        );
+      }
+    }
+
     final args = <String>[
       'checkout',
       if (createNew) '-b',
@@ -276,6 +308,7 @@ class ProfileGitService {
           startPoint.trim().isNotEmpty &&
           !startPoint.trim().startsWith('-'))
         startPoint.trim(),
+      '--',
     ];
 
     final res = await _runGit(
@@ -339,7 +372,7 @@ class ProfileGitService {
   }) async {
     final statusRes = await _runGit(
       profileDir,
-      const <String>['status', '--porcelain'],
+      const <String>['-c', 'core.quotepath=false', 'status', '--porcelain'],
       childEnv,
       cancelToken: cancelToken,
     );
@@ -459,12 +492,22 @@ class ProfileGitService {
     final res = await _runner.run(
       executable: 'git',
       arguments: <String>[
+        '-c',
+        'core.quotepath=false',
         '--no-optional-locks',
         '-C',
         normalized,
         'log',
         '-n',
         '$limit',
+        '--no-color',
+        '--no-ext-diff',
+        '--no-textconv',
+        '--no-show-signature',
+        '--root',
+        '--diff-merges=first-parent',
+        '--src-prefix=a/',
+        '--dst-prefix=b/',
         '--format=%x1e%h%x1f%an%x1f%aI%x1f%s%x1f%b%x1d',
         '-p',
         '--unified=3',
@@ -536,15 +579,23 @@ class ProfileGitService {
 
       for (var i = 1; i < section.length; i++) {
         final line = section[i];
-        if (line.startsWith('new file mode')) {
+        if (!inHunk && line.startsWith('new file mode')) {
           changeKind = 'added';
-        } else if (line.startsWith('deleted file mode')) {
+        } else if (!inHunk && line.startsWith('deleted file mode')) {
           changeKind = 'deleted';
           if (match != null) relativePath = match.group(1)!;
-        } else if (line.startsWith('--- ')) {
+        } else if (!inHunk && line.startsWith('--- ')) {
           diffLines.add(line);
-        } else if (line.startsWith('+++ ')) {
+          if (line.startsWith('--- a/')) {
+            final pth = line.substring('--- a/'.length).split('\t').first;
+            if (pth.isNotEmpty && changeKind == 'deleted') relativePath = pth;
+          }
+        } else if (!inHunk && line.startsWith('+++ ')) {
           diffLines.add(line);
+          if (line.startsWith('+++ b/')) {
+            final pth = line.substring('+++ b/'.length).split('\t').first;
+            if (pth.isNotEmpty && changeKind != 'deleted') relativePath = pth;
+          }
         } else if (line.startsWith('@@ ')) {
           inHunk = true;
           diffLines.add(line);

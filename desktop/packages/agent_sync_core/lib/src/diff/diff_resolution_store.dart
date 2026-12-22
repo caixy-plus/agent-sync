@@ -10,6 +10,7 @@ import '../models/diff_models.dart';
 import '../models/diff_resolution_models.dart';
 import '../models/enums.dart';
 import '../models/profile_models.dart';
+import '../launcher/secret_redactor.dart';
 import 'line_diff.dart';
 
 /// Persists diff/conflict resolution history and pre-fix baselines strictly
@@ -80,7 +81,8 @@ class DiffResolutionStore {
   }
 
   /// Creates or upgrades a pending resolution record with a baseline snapshot
-  /// of canonical files and current findings. Zero subprocesses are executed.
+  /// of canonical files and current findings. Applies best-effort POSIX
+  /// `chmod 600` to the baseline file; no other subprocesses are executed.
   DiffResolutionRecord startHandoff({
     required String profilePath,
     required String profileName,
@@ -96,18 +98,49 @@ class DiffResolutionStore {
     final records = loadAllSync().toList();
     final now = DateTime.now().toUtc();
 
-    final reusableIdx = records.indexWhere(
-      (r) =>
-          p.normalize(r.profilePath) == normalizedProfile &&
-          r.status == DiffResolutionStatus.pending &&
-          r.source == DiffResolutionSource.autoDetected,
-    );
+    bool isBaselineClean(DiffResolutionRecord r) {
+      final existingBaseline = _readBaselineSync(r.id);
+      if (existingBaseline == null) return true;
+      return _computeFileChanges(
+        profilePath: normalizedProfile,
+        beforeFiles: existingBaseline,
+        afterFiles: _captureCanonicalFilesSync(normalizedProfile),
+      ).isEmpty;
+    }
+
+    // Prefer an exact matching caller/agent record before upgrading a
+    // copiedPrompt or autoDetected placeholder, so a newer copiedPrompt never
+    // shadows an existing in-flight aiHandoff for the same agent.
+    var reusableIdx = records.indexWhere((r) {
+      if (p.normalize(r.profilePath) != normalizedProfile ||
+          r.status != DiffResolutionStatus.pending) {
+        return false;
+      }
+      return r.source == source && r.agent == agent && isBaselineClean(r);
+    });
+    if (reusableIdx < 0) {
+      reusableIdx = records.indexWhere((r) {
+        if (p.normalize(r.profilePath) != normalizedProfile ||
+            r.status != DiffResolutionStatus.pending) {
+          return false;
+        }
+        if (r.source == DiffResolutionSource.autoDetected) return true;
+        if (r.source == DiffResolutionSource.copiedPrompt &&
+            source == DiffResolutionSource.aiHandoff) {
+          return isBaselineClean(r);
+        }
+        return false;
+      });
+    }
 
     final id = reusableIdx >= 0
         ? records[reusableIdx].id
         : 'res-${now.millisecondsSinceEpoch}-${_seq++}';
+    // Always recapture baseline when creating or upgrading an autoDetected record.
+    final isUpgradingAuto = reusableIdx >= 0 &&
+        records[reusableIdx].source == DiffResolutionSource.autoDetected;
     final baselineFile = File(_baselinePath(id));
-    if (reusableIdx < 0 || !baselineFile.existsSync()) {
+    if (reusableIdx < 0 || isUpgradingAuto || !baselineFile.existsSync()) {
       _writeBaselineSync(id, _captureCanonicalFilesSync(normalizedProfile));
     }
 
@@ -125,7 +158,7 @@ class DiffResolutionStore {
       source: source,
       agent: agent,
       focus: focus,
-      userNote: userNote.trim(),
+      userNote: SecretRedactor.redact(userNote.trim()),
       reportFilePath: reportFile,
       gitBranch: gitStatus?.effectiveBranch,
       beforeHeadSha: gitStatus?.headSha,
@@ -211,11 +244,17 @@ class DiffResolutionStore {
       if (parsed == null) continue;
 
       var updated = record.copyWith(
-        summary: parsed.summary.isNotEmpty ? parsed.summary : record.summary,
-        why: parsed.why.isNotEmpty ? parsed.why : record.why,
+        summary: parsed.summary.isNotEmpty
+            ? SecretRedactor.redact(parsed.summary)
+            : record.summary,
+        why: parsed.why.isNotEmpty
+            ? SecretRedactor.redact(parsed.why)
+            : record.why,
         hasAiRationale: true,
         changeNotes: parsed.changes.isNotEmpty
-            ? List<String>.unmodifiable(parsed.changes)
+            ? List<String>.unmodifiable(
+                parsed.changes.map(SecretRedactor.redact),
+              )
             : record.changeNotes,
       );
 
@@ -224,6 +263,7 @@ class DiffResolutionStore {
         final fileChanges = baseline == null
             ? updated.fileChanges
             : _computeFileChanges(
+                profilePath: record.profilePath,
                 beforeFiles: baseline,
                 afterFiles: _captureCanonicalFilesSync(record.profilePath),
               );
@@ -283,24 +323,31 @@ class DiffResolutionStore {
               ? File(record.reportFilePath!)
               : null;
       final hasReportFile = reportFile != null && reportFile.existsSync();
+      final baselineFile = File(_baselinePath(record.id));
+      final needsPostIngestEnrichment = !isPending &&
+          baselineFile.existsSync() &&
+          record.resolvedFindings.isEmpty &&
+          record.afterHeadSha == null;
 
-      if (!isPending && !hasReportFile) continue;
+      if (!isPending && !hasReportFile && !needsPostIngestEnrichment) continue;
 
       _ParsedAiReport? report;
       if (hasReportFile) {
         report = _parseAndConsumeReport(reportFile);
       }
 
-      if (!isPending && report == null) continue;
+      if (!isPending && report == null && !needsPostIngestEnrichment) continue;
 
       final baseline = _readBaselineSync(record.id);
       final fileChanges = baseline != null
           ? _computeFileChanges(
+              profilePath: normalizedProfile,
               beforeFiles: baseline,
               afterFiles: currentFiles(),
             )
           : record.fileChanges;
 
+      final isManagedOnlyScan = diffOverview?.managedOnly ?? false;
       final resolvedFindings = _computeResolvedFindings(
         record: record,
         gitStatus: gitStatus,
@@ -308,6 +355,7 @@ class DiffResolutionStore {
         currentUnmanagedPaths: unmanagedPaths,
         currentBudgetViolations: budgetViolations,
         backupSchedule: backupSchedule,
+        isManagedOnlyScan: isManagedOnlyScan,
       );
 
       final headChanged = record.beforeHeadSha != null &&
@@ -315,40 +363,64 @@ class DiffResolutionStore {
           record.beforeHeadSha != gitStatus!.headSha;
 
       final hasAiRationale = record.hasAiRationale || report != null;
+      final allCleared = _allTrackedIssuesCleared(
+        record: record,
+        gitStatus: gitStatus,
+        currentDriftIds: driftIds,
+        currentUnmanagedPaths: unmanagedPaths,
+        currentBudgetViolations: budgetViolations,
+        isManagedOnlyScan: isManagedOnlyScan,
+      );
+      final hasTrackedBeforeIssues = record.beforeBehindCount > 0 ||
+          record.beforeConflictedFiles.isNotEmpty ||
+          record.beforeDriftIds.isNotEmpty ||
+          record.beforeBudgetViolations.isNotEmpty ||
+          record.beforeUnmanagedPaths.isNotEmpty;
       final shouldResolve = isPending &&
           (record.source == DiffResolutionSource.autoDetected
               ? resolvedFindings.isNotEmpty
               : (hasAiRationale ||
-                  resolvedFindings.isNotEmpty ||
-                  fileChanges.isNotEmpty ||
-                  headChanged));
+                  allCleared ||
+                  (!hasTrackedBeforeIssues &&
+                      (fileChanges.isNotEmpty || headChanged))));
 
       if (!isPending) {
-        if (report != null) {
-          final mergedSummary =
-              report.summary.isNotEmpty ? report.summary : record.summary;
-          final mergedWhy = report.why.isNotEmpty ? report.why : record.why;
-          final mergedNotes = report.changes.isNotEmpty
-              ? List<String>.unmodifiable(report.changes)
+        if (report != null || needsPostIngestEnrichment) {
+          final mergedSummary = (report?.summary.isNotEmpty == true)
+              ? SecretRedactor.redact(report!.summary)
+              : record.summary;
+          final mergedWhy = (report?.why.isNotEmpty == true)
+              ? SecretRedactor.redact(report!.why)
+              : record.why;
+          final mergedNotes = (report?.changes.isNotEmpty == true)
+              ? List<String>.unmodifiable(
+                  report!.changes.map(SecretRedactor.redact),
+                )
               : record.changeNotes;
-          records[i] = record.copyWith(
-            summary: mergedSummary,
-            why: mergedWhy,
-            hasAiRationale: true,
-            changeNotes: mergedNotes,
-            fileChanges: fileChanges,
-            afterHeadSha: gitStatus?.headSha ?? record.afterHeadSha,
-            resolvedFindings: resolvedFindings.isNotEmpty
-                ? resolvedFindings
-                : record.resolvedFindings,
-          );
-          mutated = true;
-          if (_allTrackedIssuesCleared(
-            record: record,
-            gitStatus: gitStatus,
-            currentDriftIds: driftIds,
-            currentBudgetViolations: budgetViolations,
-          )) {
+          final mergedAfterHead = gitStatus?.headSha ?? record.afterHeadSha;
+          final mergedResolved = resolvedFindings.isNotEmpty
+              ? resolvedFindings
+              : record.resolvedFindings;
+          final changed = mergedSummary != record.summary ||
+              mergedWhy != record.why ||
+              hasAiRationale != record.hasAiRationale ||
+              !_stringListsEqual(mergedNotes, record.changeNotes) ||
+              !_fileChangesEqual(fileChanges, record.fileChanges) ||
+              mergedAfterHead != record.afterHeadSha ||
+              !_stringListsEqual(mergedResolved, record.resolvedFindings);
+          if (changed) {
+            records[i] = record.copyWith(
+              summary: mergedSummary,
+              why: mergedWhy,
+              hasAiRationale: hasAiRationale,
+              changeNotes: mergedNotes,
+              fileChanges: fileChanges,
+              afterHeadSha: mergedAfterHead,
+              resolvedFindings: mergedResolved,
+            );
+            mutated = true;
+          }
+          if (allCleared) {
             _deleteIfExists(_baselinePath(record.id));
           }
         }
@@ -368,13 +440,18 @@ class DiffResolutionStore {
         afterHeadSha: gitStatus?.headSha,
       );
 
-      final finalSummary = (report?.summary.isNotEmpty == true)
-          ? report!.summary
-          : fallback.summary;
-      final finalWhy =
-          (report?.why.isNotEmpty == true) ? report!.why : fallback.why;
+      final finalSummary = SecretRedactor.redact(
+        (report?.summary.isNotEmpty == true)
+            ? report!.summary
+            : fallback.summary,
+      );
+      final finalWhy = SecretRedactor.redact(
+        (report?.why.isNotEmpty == true) ? report!.why : fallback.why,
+      );
       final finalNotes = report?.changes.isNotEmpty == true
-          ? List<String>.unmodifiable(report!.changes)
+          ? List<String>.unmodifiable(
+              report!.changes.map(SecretRedactor.redact),
+            )
           : record.changeNotes;
 
       records[i] = record.copyWith(
@@ -390,12 +467,6 @@ class DiffResolutionStore {
       );
       mutated = true;
 
-      final allCleared = _allTrackedIssuesCleared(
-        record: record,
-        gitStatus: gitStatus,
-        currentDriftIds: driftIds,
-        currentBudgetViolations: budgetViolations,
-      );
       if (allCleared &&
           (hasAiRationale || record.source != DiffResolutionSource.aiHandoff)) {
         _deleteIfExists(_baselinePath(record.id));
@@ -530,7 +601,9 @@ class DiffResolutionStore {
       final dir = Directory(p.join(profilePath, subdir));
       if (!dir.existsSync()) continue;
       try {
-        for (final entity in dir.listSync(recursive: true, followLinks: false)) {
+        final entities = dir.listSync(recursive: true, followLinks: false)
+          ..sort((a, b) => a.path.compareTo(b.path));
+        for (final entity in entities) {
           if (entity is! File) continue;
           final rel = p.relative(entity.path, from: profilePath);
           final segments = p.split(rel);
@@ -556,6 +629,13 @@ class DiffResolutionStore {
         jsonEncode(<String, dynamic>{'files': files}),
         flush: true,
       );
+      if (!Platform.isWindows) {
+        try {
+          Process.runSync('chmod', <String>['600', temp.path]);
+        } catch (_) {
+          // Best-effort owner-only permissions on baseline snapshots.
+        }
+      }
       temp.renameSync(target.path);
     } on FileSystemException {
       _deleteIfExists(temp.path);
@@ -646,6 +726,7 @@ class DiffResolutionStore {
   }
 
   List<DiffResolvedFileChange> _computeFileChanges({
+    required String profilePath,
     required Map<String, String> beforeFiles,
     required Map<String, String> afterFiles,
   }) {
@@ -657,6 +738,14 @@ class DiffResolutionStore {
       final before = beforeFiles[relPath];
       final after = afterFiles[relPath];
       if (before == after) continue;
+
+      if (after == null) {
+        final onDisk = File(
+          p.joinAll(<String>[profilePath, ...relPath.split('/')]),
+        );
+        // If omitted due to size cap rather than deleted, do not misreport as deleted.
+        if (onDisk.existsSync()) continue;
+      }
 
       final changeKind = before == null
           ? 'added'
@@ -683,7 +772,7 @@ class DiffResolutionStore {
           changeKind: changeKind,
           addedLines: added,
           removedLines: removed,
-          unifiedDiff: _truncateDiff(diff.unifiedDiff),
+          unifiedDiff: _truncateDiff(SecretRedactor.redact(diff.unifiedDiff)),
         ),
       );
     }
@@ -697,6 +786,7 @@ class DiffResolutionStore {
     required Set<String> currentUnmanagedPaths,
     required List<String> currentBudgetViolations,
     required BackupScheduleState? backupSchedule,
+    required bool isManagedOnlyScan,
   }) {
     final resolved = <String>[];
 
@@ -728,6 +818,9 @@ class DiffResolutionStore {
 
     for (var i = 0; i < record.beforeDriftIds.length; i++) {
       final driftId = record.beforeDriftIds[i];
+      if (isManagedOnlyScan && driftId.contains('-extra:')) {
+        continue;
+      }
       if (!currentDriftIds.contains(driftId)) {
         final label = i < record.beforeDriftSummaries.length
             ? record.beforeDriftSummaries[i]
@@ -750,6 +843,11 @@ class DiffResolutionStore {
 
     for (final skillPath in record.beforeUnmanagedPaths) {
       if (!currentUnmanagedPaths.contains(skillPath)) {
+        if (isManagedOnlyScan &&
+            FileSystemEntity.typeSync(skillPath, followLinks: false) !=
+                FileSystemEntityType.notFound) {
+          continue;
+        }
         resolved.add('已处理独立技能：${p.basename(skillPath)}');
       }
     }
@@ -761,7 +859,9 @@ class DiffResolutionStore {
     required DiffResolutionRecord record,
     required ProfileGitStatus? gitStatus,
     required Set<String> currentDriftIds,
+    required Set<String> currentUnmanagedPaths,
     required List<String> currentBudgetViolations,
+    required bool isManagedOnlyScan,
   }) {
     final hadGit = record.beforeBehindCount > 0 ||
         record.beforeConflictedFiles.isNotEmpty;
@@ -769,9 +869,51 @@ class DiffResolutionStore {
       return false;
     }
     if (record.beforeDriftIds.any(currentDriftIds.contains)) return false;
+    if (isManagedOnlyScan &&
+        record.beforeDriftIds.any((id) => id.contains('-extra:'))) {
+      return false;
+    }
+    if (record.beforeUnmanagedPaths.any(currentUnmanagedPaths.contains)) {
+      return false;
+    }
+    if (isManagedOnlyScan &&
+        record.beforeUnmanagedPaths.any(
+          (path) =>
+              FileSystemEntity.typeSync(path, followLinks: false) !=
+              FileSystemEntityType.notFound,
+        )) {
+      return false;
+    }
     if (record.beforeBudgetViolations.isNotEmpty &&
         currentBudgetViolations.isNotEmpty) {
       return false;
+    }
+    return true;
+  }
+
+  static bool _stringListsEqual(List<String> a, List<String> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  static bool _fileChangesEqual(
+    List<DiffResolvedFileChange> a,
+    List<DiffResolvedFileChange> b,
+  ) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].relativePath != b[i].relativePath ||
+          a[i].changeKind != b[i].changeKind ||
+          a[i].addedLines != b[i].addedLines ||
+          a[i].removedLines != b[i].removedLines ||
+          a[i].unifiedDiff != b[i].unifiedDiff) {
+        return false;
+      }
     }
     return true;
   }

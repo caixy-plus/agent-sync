@@ -154,6 +154,7 @@ void main() {
         homeDirOverride: homeDir,
         defaultAgentsDirOverride: agentsDir,
         appDataDirOverride: p.join(tempRoot.path, 'state'),
+        mcodeDataDirOverride: p.join(homeDir, '.minimax'),
         toolDirOverride: tempRoot.path,
         isIsolatedTestModeOverride: true,
       );

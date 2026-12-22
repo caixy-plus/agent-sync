@@ -391,36 +391,103 @@ class ProfileManager {
     String profileId, {
     bool deleteDirectory = false,
   }) {
-    return _store.synchronized(() async {
-      final registry = _store.loadOrDiscoverSync(autoDiscoverDefault: true);
-      final target = registry.findById(profileId);
-      if (target == null) {
-        throw ProfileNotFoundException(profileId);
-      }
-      if (target.isDefault) {
-        throw const ProfileConflictException(
-          'Cannot delete the default profile.',
+    if (!deleteDirectory) {
+      return _store.synchronized(() async {
+        final registry = _store.loadOrDiscoverSync(autoDiscoverDefault: true);
+        final target = registry.findById(profileId);
+        if (target == null) {
+          throw ProfileNotFoundException(profileId);
+        }
+        if (target.isDefault) {
+          throw const ProfileConflictException(
+            'Cannot delete the default profile.',
+          );
+        }
+        if (target.id == registry.activeProfileId) {
+          throw const ProfileConflictException(
+            'Cannot delete the currently active profile; switch to another profile first.',
+          );
+        }
+
+        final updatedList =
+            registry.profiles.where((p) => p.id != profileId).toList();
+        _store.persistAndEmit(
+          registry.copyWith(
+            profiles: List<AgentProfile>.unmodifiable(updatedList),
+          ),
         );
-      }
-      if (target.id == registry.activeProfileId) {
-        throw const ProfileConflictException(
-          'Cannot delete the currently active profile; switch to another profile first.',
+      });
+    }
+
+    // Acquire SyncLock outside _store.synchronized (matching switchProfile /
+    // applyTemplate) to avoid AB-BA lock inversion and skip locking symlinks
+    // or missing directories so no .generated/sync.lock side effect is created.
+    return _runSerializedTargetOperation(() async {
+      final candidate = await _store.synchronized(() async {
+        final registry = _store.loadOrDiscoverSync(autoDiscoverDefault: true);
+        final target = registry.findById(profileId);
+        if (target == null) {
+          throw ProfileNotFoundException(profileId);
+        }
+        if (target.isDefault) {
+          throw const ProfileConflictException(
+            'Cannot delete the default profile.',
+          );
+        }
+        if (target.id == registry.activeProfileId) {
+          throw const ProfileConflictException(
+            'Cannot delete the currently active profile; switch to another profile first.',
+          );
+        }
+        final remainingPaths = registry.profiles
+            .where((p) => p.id != profileId)
+            .map((p) => p.path)
+            .toList(growable: false);
+        _pathGuard.assertSafeToDeleteDirectory(
+          target.path,
+          extraProtectedPaths: remainingPaths,
         );
+        return target;
+      });
+
+      Future<void> deleteAndPersist() {
+        return _store.synchronized(() async {
+          final registry = _store.loadOrDiscoverSync(autoDiscoverDefault: true);
+          final target = registry.findById(profileId);
+          if (target == null) {
+            throw ProfileNotFoundException(profileId);
+          }
+          if (target.isDefault) {
+            throw const ProfileConflictException(
+              'Cannot delete the default profile.',
+            );
+          }
+          if (target.id == registry.activeProfileId) {
+            throw const ProfileConflictException(
+              'Cannot delete the currently active profile; switch to another profile first.',
+            );
+          }
+          final updatedList =
+              registry.profiles.where((p) => p.id != profileId).toList();
+          final updatedRegistry = registry.copyWith(
+            profiles: List<AgentProfile>.unmodifiable(updatedList),
+          );
+          _pathGuard.assertSafeToDeleteDirectory(
+            target.path,
+            extraProtectedPaths: updatedList.map((p) => p.path),
+          );
+          _pathGuard.deleteDirectoryOrSymlink(target.path);
+          _store.persistAndEmit(updatedRegistry);
+        });
       }
 
-      if (deleteDirectory) {
-        _pathGuard.assertSafeToDeleteDirectory(target.path);
-      }
-
-      final updatedList =
-          registry.profiles.where((p) => p.id != profileId).toList();
-      final updatedRegistry = registry.copyWith(
-        profiles: List<AgentProfile>.unmodifiable(updatedList),
-      );
-      _store.persistAndEmit(updatedRegistry);
-
-      if (deleteDirectory) {
-        _pathGuard.deleteDirectoryOrSymlink(target.path);
+      final entityType =
+          FileSystemEntity.typeSync(candidate.path, followLinks: false);
+      if (entityType == FileSystemEntityType.directory) {
+        final lock = _lockFactory(candidate.path);
+        await lock.runWithLock(deleteAndPersist);
+      } else {
+        await deleteAndPersist();
       }
     });
   }

@@ -675,6 +675,63 @@ void main() {
       expect(cleared?.lastPullRebaseHint, isNull);
       expect(cleared?.lastCommitSha, 'abc1234');
     });
+
+    test('load() persists updated nextRunAt and active git conflicts block scheduled backups', () async {
+      _run('git', <String>['init', '-b', 'main', agentsDir]);
+      _run('git', <String>['-C', agentsDir, 'config', 'user.email', 't@example.com']);
+      _run('git', <String>['-C', agentsDir, 'config', 'user.name', 'Test']);
+      File(p.join(agentsDir, 'README.md')).writeAsStringSync('base\n');
+      _run('git', <String>['-C', agentsDir, 'add', '-A']);
+      _run('git', <String>['-C', agentsDir, 'commit', '-m', 'init']);
+      final bare = p.join(tempRoot.path, 'conflict-remote.git');
+      _run('git', <String>['init', '--bare', bare]);
+      _run('git', <String>['-C', agentsDir, 'remote', 'add', 'origin', bare]);
+
+      // Write persisted schedule with enabled=true and nextRunAt=null.
+      final scheduleFile = File(p.join(appDataDir, 'backup_schedule.json'))
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync(
+          jsonEncode(<String, dynamic>{
+            'schemaVersion': 1,
+            'enabled': true,
+            'frequency': 'daily',
+            'timeOfDay': '09:00',
+            'weekday': 7,
+            'cronExpression': '0 9 * * 0',
+            'skipIfClean': true,
+            'commitMessage': 'chore: backup',
+            'nextRunAt': null,
+          }),
+        );
+
+      final scheduler = BackupScheduler(
+        env: env,
+        engine: engine,
+        gitHelper: gitHelper,
+        activeAgentsDirProvider: () async => agentsDir,
+        now: () => DateTime.utc(2026, 12, 22, 1, 0),
+      );
+      addTearDown(scheduler.dispose);
+
+      final loaded = await scheduler.load();
+      expect(loaded.isActive, isTrue);
+      expect(loaded.nextRunAt, isNotNull);
+      final persisted =
+          jsonDecode(scheduleFile.readAsStringSync()) as Map<String, dynamic>;
+      expect(persisted['nextRunAt'], isNotNull);
+
+      // Simulate an in-progress merge conflict (MERGE_HEAD marker).
+      File(p.join(agentsDir, '.git', 'MERGE_HEAD'))
+          .writeAsStringSync('${'0' * 40}\n');
+      final conflictRun = await scheduler.triggerNow(ignoreSkipIfClean: true);
+      expect(conflictRun.executed, isFalse);
+      expect(conflictRun.errorMessage, contains('conflict'));
+
+      // CronExpression preserves instant/sub-minute truncation.
+      final expr = CronExpression.parse('*/15 * * * *');
+      final t = DateTime.utc(2026, 11, 1, 6, 0, 5);
+      expect(expr.nextAfter(t).isAfter(t), isTrue);
+    });
   });
 }
 

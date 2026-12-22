@@ -29,15 +29,29 @@ class SecretRedactor {
       (_) => 'Bearer <REDACTED>',
     ),
     (
-      RegExp(r'(https?://)[^/\s:@]+:[^/\s@]+@', caseSensitive: false),
+      RegExp(
+        r'(https?://)(?:[^/\s:@]+:[^/\s@]+|(?!(?:git|oauth2)@)[^/\s:@]{6,})@',
+        caseSensitive: false,
+      ),
       (m) => '${m.group(1)}<REDACTED>@',
     ),
     (
       RegExp(
-        r'''((?:token|api[_-]?key|secret|password|access_token|auth_token)\s*[=:]\s*)([^\s"';,&]+)''',
+        r'''((?:["']?(?:token|api[_-]?key|secret|password|access_token|auth_token)["']?)\s*[=:]\s*)(?:"(?:\\.|[^"\\\r\n])+"|'(?:\\.|[^'\\\r\n])+'|[^\s"';,&}]+)''',
         caseSensitive: false,
       ),
-      (m) => '${m.group(1)}<REDACTED>',
+      (m) {
+        final full = m.group(0)!;
+        final prefix = m.group(1)!;
+        final value = full.substring(prefix.length);
+        if (value.startsWith('"') && value.endsWith('"')) {
+          return '$prefix"<REDACTED>"';
+        }
+        if (value.startsWith("'") && value.endsWith("'")) {
+          return "$prefix'<REDACTED>'";
+        }
+        return '$prefix<REDACTED>';
+      },
     ),
   ];
 

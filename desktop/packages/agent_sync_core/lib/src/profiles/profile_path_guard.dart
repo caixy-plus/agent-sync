@@ -16,6 +16,8 @@ class ProfilePathGuard {
   final EnvContext env;
   final bool _isWindows;
 
+  // Real filesystem I/O must use the host path context so cross-platform tests
+  // setting `isWindowsOverride: true` on POSIX hosts still resolve local paths.
   p.Context get _pathCtx => p.context;
 
   String comparablePath(String path) {
@@ -61,7 +63,10 @@ class ProfilePathGuard {
     return comparablePath(rawPath);
   }
 
-  void assertSafeToDeleteDirectory(String targetPath) {
+  void assertSafeToDeleteDirectory(
+    String targetPath, {
+    Iterable<String> extraProtectedPaths = const <String>[],
+  }) {
     final normalized = _pathCtx.normalize(targetPath);
     final targetCandidates = <String>{
       comparablePath(normalized),
@@ -86,6 +91,7 @@ class ProfilePathGuard {
       env.homeDir,
       env.toolDir,
       env.appDataDir,
+      ...extraProtectedPaths,
     ];
     for (final pPath in protected) {
       final protectedCandidates = <String>{

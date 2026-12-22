@@ -290,7 +290,11 @@ abstract final class FrontmatterDocument {
   }
 
   static String yamlQuote(String value) {
-    final escaped = value.replaceAll(r'\', r'\\').replaceAll('"', r'\"');
+    final normalized = value
+        .replaceAll('\r\n', ' ')
+        .replaceAll('\r', ' ')
+        .replaceAll('\n', ' ');
+    final escaped = normalized.replaceAll(r'\', r'\\').replaceAll('"', r'\"');
     return '"$escaped"';
   }
 

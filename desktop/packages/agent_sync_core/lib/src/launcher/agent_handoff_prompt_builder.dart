@@ -6,6 +6,7 @@ import '../models/engine_models.dart';
 import '../models/enums.dart';
 import '../models/launcher_models.dart';
 import '../models/profile_models.dart';
+import 'secret_redactor.dart';
 
 /// Builds concise, high-signal-to-noise delegation prompts for AI CLI handoff
 /// from `04-Consistency-Diff` and `01-Overview`.
@@ -122,7 +123,9 @@ class AgentHandoffPromptBuilder {
         );
       if (gitStatus?.originUrl != null &&
           gitStatus!.originUrl!.trim().isNotEmpty) {
-        buf.writeln('- Remote origin: ${gitStatus.originUrl!.trim()}');
+        buf.writeln(
+          '- Remote origin: ${SecretRedactor.redact(gitStatus.originUrl!.trim())}',
+        );
       }
       if (gitStatus?.rebaseInProgress == true) {
         buf.writeln('- State: rebase in progress');
@@ -159,7 +162,7 @@ class AgentHandoffPromptBuilder {
           backupSchedule!.lastError!.trim().isNotEmpty &&
           scheduleDiverged) {
         buf.writeln(
-          '- Scheduled backup note: ${backupSchedule.lastError!.trim()}',
+          '- Scheduled backup note: ${SecretRedactor.redact(backupSchedule.lastError!.trim())}',
         );
       }
       buf.writeln(
@@ -211,17 +214,21 @@ class AgentHandoffPromptBuilder {
         ..writeln('Errors & Warnings:');
       if (scheduleFailed) {
         buf.writeln(
-          '- [scheduled-backup] ${backupSchedule!.lastStatus!.name}: ${backupSchedule.lastError ?? 'Scheduled Git backup failed.'}',
+          '- [scheduled-backup] ${backupSchedule!.lastStatus!.name}: ${SecretRedactor.redact(backupSchedule.lastError ?? 'Scheduled Git backup failed.')}',
         );
       }
       for (final f in doctorFails) {
-        buf.writeln('- [doctor] ${f.section}: ${f.message}');
+        buf.writeln(
+          '- [doctor] ${f.section}: ${SecretRedactor.redact(f.message)}',
+        );
       }
       for (final err in agentErrors) {
-        buf.writeln('- [${err.scope}] ${err.path}: ${err.message}');
+        buf.writeln(
+          '- [${err.scope}] ${err.path}: ${SecretRedactor.redact(err.message)}',
+        );
       }
       for (final issue in targetIssues) {
-        buf.writeln('- $issue');
+        buf.writeln('- ${SecretRedactor.redact(issue)}');
       }
     }
 

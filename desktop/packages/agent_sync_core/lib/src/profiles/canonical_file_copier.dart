@@ -67,7 +67,15 @@ class CanonicalFileCopier {
     if (!srcRoot.existsSync()) {
       throw FileSystemException('Source directory does not exist', sourceDir);
     }
-    final dstRoot = Directory(p.normalize(destDir));
+    final normalizedDest = p.normalize(destDir);
+    if (FileSystemEntity.typeSync(normalizedDest, followLinks: false) ==
+        FileSystemEntityType.link) {
+      throw FileSystemException(
+        'Refusing to copy into symlinked destination directory',
+        destDir,
+      );
+    }
+    final dstRoot = Directory(normalizedDest);
     if (!dstRoot.existsSync()) {
       dstRoot.createSync(recursive: true);
     }
@@ -98,7 +106,16 @@ class CanonicalFileCopier {
         }
 
         final dstPath = p.joinAll(<String>[dstRoot.path, ...nextSegments]);
+        final dstType =
+            FileSystemEntity.typeSync(dstPath, followLinks: false);
         if (type == FileSystemEntityType.directory) {
+          if (dstType == FileSystemEntityType.link) {
+            if (mode == TemplateApplyMode.addMissingOnly) {
+              skipped++;
+              continue;
+            }
+            Link(dstPath).deleteSync();
+          }
           final targetSubdir = Directory(dstPath);
           if (!targetSubdir.existsSync()) {
             targetSubdir.createSync(recursive: true);
@@ -110,12 +127,15 @@ class CanonicalFileCopier {
         if (type == FileSystemEntityType.file) {
           final srcFile = File(entity.path);
           final dstFile = File(dstPath);
-          final exists = dstFile.existsSync();
+          final exists = dstType != FileSystemEntityType.notFound;
           if (exists && mode == TemplateApplyMode.addMissingOnly) {
             skipped++;
             continue;
           }
 
+          if (dstType == FileSystemEntityType.link) {
+            Link(dstPath).deleteSync();
+          }
           final parent = dstFile.parent;
           if (!parent.existsSync()) {
             parent.createSync(recursive: true);

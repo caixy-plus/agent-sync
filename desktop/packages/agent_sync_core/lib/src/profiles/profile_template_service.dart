@@ -60,6 +60,7 @@ class ProfileTemplateService {
           .toList()
         ..sort((a, b) => a.path.compareTo(b.path));
       for (final dir in subdirs) {
+        if (_pathCtx.basename(dir.path).startsWith('.')) continue;
         final metaFile = File(_pathCtx.join(dir.path, 'template.json'));
         final payloadDir = Directory(_pathCtx.join(dir.path, 'payload'));
         if (!metaFile.existsSync() || !payloadDir.existsSync()) continue;
@@ -107,23 +108,25 @@ class ProfileTemplateService {
 
     final templateDirPath = _pathCtx.join(_templatesRoot, slug);
     final templateDir = Directory(templateDirPath);
-    if (templateDir.existsSync()) {
-      if (!overwrite) {
-        throw ProfileConflictException(
-          'Custom template "$slug" already exists.',
-        );
-      }
-      templateDir.deleteSync(recursive: true);
+    if (templateDir.existsSync() && !overwrite) {
+      throw ProfileConflictException(
+        'Custom template "$slug" already exists.',
+      );
     }
 
     final payloadDirPath = _pathCtx.join(templateDirPath, 'payload');
-    _copier.copyDirectory(
-      sourceDir: source.path,
-      destDir: payloadDirPath,
-      mode: TemplateApplyMode.overwriteCanonical,
-      includeGit: false,
+    final stagingDir = Directory(
+      _pathCtx.join(
+        _templatesRoot,
+        '.staging-$slug-$pid-${_now().microsecondsSinceEpoch}',
+      ),
     );
-
+    final backupDir = Directory(
+      _pathCtx.join(
+        _templatesRoot,
+        '.backup-$slug-$pid-${_now().microsecondsSinceEpoch}',
+      ),
+    );
     final template = ProfileTemplate(
       id: slug,
       name: trimmedName,
@@ -134,11 +137,49 @@ class ProfileTemplateService {
       sourceProfileId: source.id,
       sourceProfileName: source.name,
     );
-    _store.writeJsonAtomicSync(
-      _pathCtx.join(templateDirPath, 'template.json'),
-      template.toJson(),
-    );
-    return template;
+
+    try {
+      final stagedPayload = _pathCtx.join(stagingDir.path, 'payload');
+      _copier.copyDirectory(
+        sourceDir: source.path,
+        destDir: stagedPayload,
+        mode: TemplateApplyMode.overwriteCanonical,
+        includeGit: false,
+      );
+      _store.writeJsonAtomicSync(
+        _pathCtx.join(stagingDir.path, 'template.json'),
+        template.toJson(),
+      );
+
+      final hadExisting = templateDir.existsSync();
+      if (hadExisting) {
+        templateDir.renameSync(backupDir.path);
+      }
+      try {
+        stagingDir.renameSync(templateDirPath);
+      } catch (_) {
+        if (hadExisting && backupDir.existsSync()) {
+          backupDir.renameSync(templateDirPath);
+        }
+        rethrow;
+      }
+      return template;
+    } finally {
+      if (stagingDir.existsSync()) {
+        try {
+          stagingDir.deleteSync(recursive: true);
+        } on FileSystemException {
+          // Best-effort staging cleanup.
+        }
+      }
+      if (backupDir.existsSync() && templateDir.existsSync()) {
+        try {
+          backupDir.deleteSync(recursive: true);
+        } on FileSystemException {
+          // Best-effort backup cleanup.
+        }
+      }
+    }
   }
 
   Future<void> deleteCustomTemplate(String templateId) async {

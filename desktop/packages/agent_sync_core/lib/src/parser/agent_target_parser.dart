@@ -7,6 +7,7 @@ import '../env/env_context.dart';
 import '../models/agent_target_models.dart';
 import '../models/enums.dart';
 import '../models/skill_models.dart';
+import 'frontmatter_document.dart';
 import 'skills_exclude_parser.dart';
 
 /// Strictly read-only inspector across all 6 coding agents (`AGY`, `Claude Code`,
@@ -113,7 +114,7 @@ class AgentTargetParser {
         final docExcl = doc.excludedSkillsFor(ExclusionTarget.agy);
         final excludedCount =
             skillsJsonExcl.isNotEmpty ? skillsJsonExcl.length : docExcl.length;
-        final skillsCount = _countValidSkillEntries(skillsDir);
+        final skillsCount = _countValidSkillEntries(skillsDir, issues: issues);
 
         final rulesDir = p.join(home, '.gemini', 'config', 'rules');
         final rulesCount = _countFilesWithExt(rulesDir, '.md');
@@ -166,7 +167,7 @@ class AgentTargetParser {
         if (instrRes.issue != null) issues.add(instrRes.issue!);
 
         final skillsDir = p.join(configRoot, 'skills');
-        final skillsCount = _countValidSkillEntries(skillsDir);
+        final skillsCount = _countValidSkillEntries(skillsDir, issues: issues);
         final excludedCount = doc.excludedSkillsFor(ExclusionTarget.claude).length;
 
         final rulesDir = p.join(configRoot, 'rules');
@@ -212,13 +213,14 @@ class AgentTargetParser {
         if (instrRes.issue != null) issues.add(instrRes.issue!);
 
         final sharedSkillsDir = p.join(home, '.agents', 'skills');
-        final sharedCount = _countValidSkillEntries(sharedSkillsDir);
+        final sharedCount = _countValidSkillEntries(sharedSkillsDir, issues: issues);
         final tomlExcl =
             _readCodexTomlExclusions(p.join(configRoot, 'config.toml'));
         final docCodexExcl = doc.excludedSkillsFor(ExclusionTarget.codex);
         final docPublicExcl = doc.excludedSkillsFor(ExclusionTarget.public);
-        final excludedCount =
-            tomlExcl.isNotEmpty ? tomlExcl.length : docCodexExcl.union(docPublicExcl).length;
+        final excludedCount = tomlExcl.isNotEmpty
+            ? tomlExcl.toSet().union(docPublicExcl).length
+            : docCodexExcl.union(docPublicExcl).length;
 
         final health = _computeHealth(
           primaryState: instrRes.state,
@@ -256,7 +258,7 @@ class AgentTargetParser {
         if (instrRes.issue != null) issues.add(instrRes.issue!);
 
         final sharedSkillsDir = p.join(home, '.agents', 'skills');
-        final sharedCount = _countValidSkillEntries(sharedSkillsDir);
+        final sharedCount = _countValidSkillEntries(sharedSkillsDir, issues: issues);
         final excludedCount = doc.excludedSkillsFor(ExclusionTarget.public).length;
 
         final rulesDir = p.join(configRoot, 'rules');
@@ -338,7 +340,7 @@ class AgentTargetParser {
         if (instrRes.issue != null) issues.add(instrRes.issue!);
 
         final sharedSkillsDir = p.join(home, '.agents', 'skills');
-        final sharedCount = _countValidSkillEntries(sharedSkillsDir);
+        final sharedCount = _countValidSkillEntries(sharedSkillsDir, issues: issues);
         final excludedCount = doc.excludedSkillsFor(ExclusionTarget.public).length;
 
         final health = _computeHealth(
@@ -589,13 +591,9 @@ class AgentTargetParser {
     var count = 0;
     for (final entity in entities) {
       final name = p.basename(entity.path);
-      if (!name.endsWith(ext)) continue;
-      if (name.startsWith('.') ||
-          name.contains('.bak-') ||
-          name.contains('.conflict-')) {
-        continue;
-      }
-      if (File(entity.path).existsSync()) {
+      if (FrontmatterDocument.isIgnoredMarkdownName(name, ext)) continue;
+      if (FileSystemEntity.typeSync(entity.path, followLinks: false) ==
+          FileSystemEntityType.file) {
         count++;
       }
     }

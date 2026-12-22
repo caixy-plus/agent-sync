@@ -223,6 +223,7 @@ class CliEngineAdapter implements AgentSyncEngine {
       return _invokeCli(
         args,
         agentsDir: normalizedAgentsDir,
+        extraEnvironment: const <String, String>{'AGENT_SYNC_LOCK_HELD': '1'},
         cancelToken: cancelToken,
       );
     }
@@ -232,6 +233,7 @@ class CliEngineAdapter implements AgentSyncEngine {
       () => _invokeCli(
         args,
         agentsDir: normalizedAgentsDir,
+        extraEnvironment: const <String, String>{'AGENT_SYNC_LOCK_HELD': '1'},
         cancelToken: cancelToken,
       ),
     );
@@ -295,6 +297,7 @@ class CliEngineAdapter implements AgentSyncEngine {
       ctx.join(normalizedAgentsDir, 'global', 'instructions.md'),
       ctx.join(normalizedAgentsDir, 'global', 'claude', 'instructions.md'),
       ctx.join(normalizedAgentsDir, 'README.md'),
+      ctx.join(normalizedAgentsDir, 'rules'),
       ctx.join(normalizedAgentsDir, 'skills'),
       ctx.join(normalizedAgentsDir, 'experience'),
       ctx.join(normalizedAgentsDir, 'agents'),
@@ -378,6 +381,7 @@ class CliEngineAdapter implements AgentSyncEngine {
       result = await _invokeCli(
         args,
         agentsDir: normalizedAgentsDir,
+        extraEnvironment: const <String, String>{'AGENT_SYNC_LOCK_HELD': '1'},
         cancelToken: cancelToken,
       );
     } else {
@@ -386,6 +390,7 @@ class CliEngineAdapter implements AgentSyncEngine {
         () => _invokeCli(
           args,
           agentsDir: normalizedAgentsDir,
+          extraEnvironment: const <String, String>{'AGENT_SYNC_LOCK_HELD': '1'},
           cancelToken: cancelToken,
         ),
       );
@@ -486,12 +491,16 @@ class CliEngineAdapter implements AgentSyncEngine {
   Future<EngineResult> _invokeCli(
     List<String> subcommandArgs, {
     required String agentsDir,
+    Map<String, String>? extraEnvironment,
     CancellationToken? cancelToken,
   }) {
-    final childEnv = env.childEnv(
-      agentsDir: agentsDir,
-      isWindowsOverride: _isWindows,
-    );
+    final childEnv = <String, String>{
+      ...env.childEnv(
+        agentsDir: agentsDir,
+        isWindowsOverride: _isWindows,
+      ),
+      if (extraEnvironment != null) ...extraEnvironment,
+    };
     if (_isWindows) {
       final ps1 = p.windows.join(env.toolDir, 'bin', 'agent-sync.ps1');
       return _runner.run(
