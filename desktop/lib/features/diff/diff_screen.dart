@@ -54,9 +54,6 @@ class _DiffScreenState extends ConsumerState<DiffScreen>
     final env = ref.read(envContextProvider);
     final snapshot = ref.read(workspaceControllerProvider);
     final activePath = snapshot.activeProfile?.path;
-    ref
-        .read(diffResolutionControllerProvider.notifier)
-        .ingestPendingReportsSync(activePath);
     if (!env.isIsolatedTestMode && activePath != null) {
       final normalized = p.normalize(activePath);
       final hasExplicitPending = ref
@@ -68,9 +65,15 @@ class _DiffScreenState extends ConsumerState<DiffScreen>
                 r.source != DiffResolutionSource.autoDetected,
           );
       if (hasExplicitPending) {
+        // Rescan ingests pending AI reports during reconcileWorkspace with full
+        // git/diff/budget context instead of pre-resolving them without context.
         unawaited(ref.read(diffControllerProvider.notifier).rescan());
+        return;
       }
     }
+    ref
+        .read(diffResolutionControllerProvider.notifier)
+        .ingestPendingReportsSync(activePath);
   }
 
   void _copyPrompt(WorkspaceSnapshot snapshot) {

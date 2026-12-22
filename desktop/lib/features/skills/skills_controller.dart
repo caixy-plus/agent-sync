@@ -558,7 +558,9 @@ class SkillsController extends Notifier<SkillsPageState> {
       return false;
     }
 
-    final parser = ref.read(skillsExcludeParserProvider);
+    final currentRef = ref;
+    final draftToSave = state.draftDoc;
+    final parser = currentRef.read(skillsExcludeParserProvider);
     final excludePath = p.join(activeDir, 'skills', 'skills-exclude.md');
     final excludeFile = File(excludePath);
     final existedBefore = excludeFile.existsSync();
@@ -572,17 +574,17 @@ class SkillsController extends Notifier<SkillsPageState> {
       retryDelay: Duration.zero,
     );
     final lockAvailable = await probeLock.acquire();
-    if (!ref.mounted) {
+    if (!currentRef.mounted || state.agentsDir != activeDir) {
       if (lockAvailable) {
         await probeLock.release();
       }
       return false;
     }
     if (!lockAvailable) {
-      ref
+      currentRef
           .read(workspaceControllerProvider.notifier)
           .reportLockBusy(probeLock.lockPath);
-      final wsError = ref.read(workspaceControllerProvider).errorMessage;
+      final wsError = currentRef.read(workspaceControllerProvider).errorMessage;
       final nextState = state.copyWith(
         isSaving: false,
         errorMessage: wsError ?? '同步锁被占用，尚未写入 skills-exclude.md。',
@@ -592,10 +594,10 @@ class SkillsController extends Notifier<SkillsPageState> {
       return false;
     }
     await probeLock.release();
-    if (!ref.mounted) return false;
+    if (!currentRef.mounted || state.agentsDir != activeDir) return false;
 
     try {
-      parser.writeFile(excludePath, state.draftDoc);
+      parser.writeFile(excludePath, draftToSave);
     } catch (err) {
       _restoreExcludeSnapshot(
         excludeFile,
@@ -610,10 +612,10 @@ class SkillsController extends Notifier<SkillsPageState> {
     }
 
     final synced =
-        await ref.read(workspaceControllerProvider.notifier).syncNow();
-    if (!ref.mounted) return synced;
+        await currentRef.read(workspaceControllerProvider.notifier).syncNow();
+    if (!currentRef.mounted || state.agentsDir != activeDir) return synced;
     if (!synced) {
-      final ws = ref.read(workspaceControllerProvider);
+      final ws = currentRef.read(workspaceControllerProvider);
       if (ws.lockBusy) {
         _restoreExcludeSnapshot(
           excludeFile,
@@ -631,7 +633,7 @@ class SkillsController extends Notifier<SkillsPageState> {
 
       final nextState = state.copyWith(
         isSaving: false,
-        savedDoc: state.draftDoc,
+        savedDoc: draftToSave,
         pendingSyncAfterSave: true,
         errorMessage: ws.errorMessage ?? '已写入排除规则，但同步执行失败。',
       );
@@ -647,7 +649,7 @@ class SkillsController extends Notifier<SkillsPageState> {
       searchQuery: state.searchQuery,
       filterMode: state.filterMode,
     );
-    ref.read(unsavedChangesGuardProvider.notifier).clear();
+    currentRef.read(unsavedChangesGuardProvider.notifier).clear();
     return true;
   }
 

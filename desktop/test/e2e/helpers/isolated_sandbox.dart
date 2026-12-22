@@ -396,6 +396,8 @@ class IsolatedSandbox {
       return snapshot;
     }
 
+    final hostMinimax = Platform.environment['AGENT_SYNC_E2E_HOST_MINIMAX_DATA_DIR'];
+    final hostMavis = Platform.environment['AGENT_SYNC_E2E_HOST_MAVIS_DATA_DIR'];
     final targets = <String>[
       p.join(realHome, '.agent-config'),
       p.join(realHome, '.gemini'),
@@ -404,7 +406,10 @@ class IsolatedSandbox {
       p.join(realHome, '.cursor'),
       p.join(realHome, '.config', 'opencode'),
       p.join(realHome, '.agents', 'skills'),
+      p.join(realHome, '.minimax'),
       p.join(realHome, 'Library', 'LaunchAgents'),
+      if (hostMinimax != null && hostMinimax.isNotEmpty) hostMinimax,
+      if (hostMavis != null && hostMavis.isNotEmpty) hostMavis,
     ];
 
     for (final target in targets) {

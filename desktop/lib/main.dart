@@ -22,11 +22,28 @@ Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
 
   final env = EnvContext.fromEnvironment();
+  final bridge = TrayActionBridge();
+  final coordinator = WindowTrayCoordinator(
+    env: env,
+    onSyncRequested: () => bridge.onSyncRequested?.call(),
+    onDoctorRequested: () => bridge.onDoctorRequested?.call(),
+    onBeforeQuit: () => bridge.onBeforeQuit?.call(),
+  );
+  var pendingSecondWindowShow = false;
   if (Platform.isWindows && !env.isIsolatedTestMode) {
     await WindowsSingleInstance.ensureSingleInstance(
       args,
       'com_agentsync_desktop_single_instance',
-      bringWindowToFront: true,
+      bringWindowToFront: false,
+      onSecondWindow: (List<String> newArgs) {
+        if (!newArgs.contains('--hidden')) {
+          if (coordinator.isInitialized) {
+            coordinator.showMainWindow();
+          } else {
+            pendingSecondWindowShow = true;
+          }
+        }
+      },
     );
   }
 
@@ -35,17 +52,14 @@ Future<void> main(List<String> args) async {
     ThemeMode.values.byName(settings.themePreference.name),
     WidgetsBinding.instance.platformDispatcher.platformBrightness,
   );
-  final bridge = TrayActionBridge();
-  final coordinator = WindowTrayCoordinator(
-    env: env,
-    onSyncRequested: () => bridge.onSyncRequested?.call(),
-    onDoctorRequested: () => bridge.onDoctorRequested?.call(),
-    onBeforeQuit: () => bridge.onBeforeQuit?.call(),
-  );
   await coordinator.initialize(
     startHidden: args.contains('--hidden'),
     minimizeToTrayOnClose: settings.minimizeToTrayOnClose,
+    startHiddenInTray: settings.startHiddenInTray,
   );
+  if (pendingSecondWindowShow) {
+    await coordinator.showMainWindow();
+  }
 
   runApp(
     ProviderScope(

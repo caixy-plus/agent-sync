@@ -67,6 +67,7 @@ class WorkspaceOnboardingCoordinator {
     }
     final normalizedTarget = p.normalize(trimmedTarget);
 
+    var watcherStopped = false;
     try {
       final runtimeStatus = await engine.checkRuntimeAvailable();
       if (!runtimeStatus.isAvailable) {
@@ -91,6 +92,8 @@ class WorkspaceOnboardingCoordinator {
         );
       }
 
+      await _ref.read(directoryWatcherServiceProvider).stop();
+      watcherStopped = true;
       final isDefaultPath =
           normalizedTarget == p.normalize(env.defaultAgentsDir);
       await _registerOrActivateTarget(
@@ -119,6 +122,9 @@ class WorkspaceOnboardingCoordinator {
         doctorReport: doctorReport,
       );
     } on SyncLockBusyException catch (err) {
+      if (watcherStopped) {
+        await _restoreSidecarsBestEffort(inspector, env);
+      }
       return WorkspaceOnboardingResult.failed(
         WorkspaceError.lockBusy(
           err.lockPath,
@@ -126,12 +132,33 @@ class WorkspaceOnboardingCoordinator {
         ),
       );
     } catch (err) {
+      if (watcherStopped) {
+        await _restoreSidecarsBestEffort(inspector, env);
+      }
       return WorkspaceOnboardingResult.failed(
         WorkspaceError(
           title: '初始化配置失败',
           message: err.toString(),
         ),
       );
+    }
+  }
+
+  Future<void> _restoreSidecarsBestEffort(
+    WorkspaceInspector inspector,
+    EnvContext env,
+  ) async {
+    try {
+      final fallbackPath =
+          (await _ref.read(profileManagerProvider).loadRegistry())
+              .activeProfile
+              ?.path;
+      await inspector.syncSidecarServicesForActiveProfile(
+        fallbackPath,
+        startSchedulerIfProd: !env.isIsolatedTestMode,
+      );
+    } catch (_) {
+      // Best-effort recovery when onboarding fails after stopping watcher.
     }
   }
 
@@ -161,6 +188,7 @@ class WorkspaceOnboardingCoordinator {
     final normalizedTarget = p.normalize(trimmedTarget);
 
     var extractedFreshly = false;
+    var watcherStopped = false;
     try {
       await exporter.importProfile(
         zipPath: zipPath.trim(),
@@ -176,6 +204,10 @@ class WorkspaceOnboardingCoordinator {
               ? bundleProfileSlug!.trim()
               : p.basename(normalizedTarget);
 
+      if (setActive) {
+        await _ref.read(directoryWatcherServiceProvider).stop();
+        watcherStopped = true;
+      }
       try {
         await _registerOrActivateTarget(
           normalizedTarget: normalizedTarget,
@@ -206,6 +238,9 @@ class WorkspaceOnboardingCoordinator {
 
       return WorkspaceOnboardingResult.ok(inspection: inspection);
     } catch (err) {
+      if (watcherStopped) {
+        await _restoreSidecarsBestEffort(inspector, env);
+      }
       return WorkspaceOnboardingResult.failed(
         WorkspaceError(
           title: '导入 .zip 配置包失败',

@@ -45,15 +45,25 @@ class ProcessNativeFilePicker implements NativeFilePicker {
   }) async {
     final title = (prompt ?? '选择配置目录').replaceAll('"', '');
     if (_isMac) {
-      final defaultLoc = initialDirectory != null &&
-              Directory(initialDirectory).existsSync()
-          ? ' default location POSIX file "${_escapeAppleScript(initialDirectory)}"'
-          : '';
-      final script =
-          'POSIX path of (choose folder with prompt "${_escapeAppleScript(title)}"$defaultLoc)';
+      final hasInitial = initialDirectory != null &&
+          initialDirectory.isNotEmpty &&
+          Directory(initialDirectory).existsSync();
+      final script = hasInitial
+          ? 'on run argv\n'
+              '  POSIX path of (choose folder with prompt (item 1 of argv) default location (POSIX file (item 2 of argv)))\n'
+              'end run'
+          : 'on run argv\n'
+              '  POSIX path of (choose folder with prompt (item 1 of argv))\n'
+              'end run';
       final res = await runner.run(
         executable: 'osascript',
-        arguments: <String>['-e', script],
+        arguments: <String>[
+          '-e',
+          script,
+          '--',
+          title,
+          if (hasInitial) initialDirectory,
+        ],
         timeout: const Duration(minutes: 2),
       );
       if (!res.isSuccess) return null;
@@ -65,17 +75,22 @@ class ProcessNativeFilePicker implements NativeFilePicker {
     }
 
     if (_isWin) {
-      final initial = (initialDirectory ?? '').replaceAll("'", "''");
-      final psScript = '''
+      const psScript = r'''
 Add-Type -AssemblyName System.Windows.Forms
-\$dialog = New-Object System.Windows.Forms.FolderBrowserDialog
-\$dialog.Description = '${title.replaceAll("'", "''")}'
-if ('$initial' -ne '' -and (Test-Path '$initial')) { \$dialog.SelectedPath = '$initial' }
-if (\$dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output \$dialog.SelectedPath }
+$dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+$dialog.Description = $env:AGENT_SYNC_PICKER_TITLE
+if ($env:AGENT_SYNC_PICKER_INITIAL -and (Test-Path -LiteralPath $env:AGENT_SYNC_PICKER_INITIAL)) {
+  $dialog.SelectedPath = $env:AGENT_SYNC_PICKER_INITIAL
+}
+if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $dialog.SelectedPath }
 ''';
       final res = await runner.run(
         executable: 'powershell.exe',
         arguments: <String>['-NoProfile', '-STA', '-Command', psScript],
+        environment: <String, String>{
+          'AGENT_SYNC_PICKER_TITLE': title,
+          'AGENT_SYNC_PICKER_INITIAL': initialDirectory ?? '',
+        },
         timeout: const Duration(minutes: 2),
       );
       if (!res.isSuccess) return null;
@@ -107,15 +122,25 @@ if (\$dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-O
   }) async {
     final title = (prompt ?? '选择 .zip 配置包').replaceAll('"', '');
     if (_isMac) {
-      final defaultLoc = initialDirectory != null &&
-              Directory(initialDirectory).existsSync()
-          ? ' default location POSIX file "${_escapeAppleScript(initialDirectory)}"'
-          : '';
-      final script =
-          'POSIX path of (choose file of type {"zip"} with prompt "${_escapeAppleScript(title)}"$defaultLoc)';
+      final hasInitial = initialDirectory != null &&
+          initialDirectory.isNotEmpty &&
+          Directory(initialDirectory).existsSync();
+      final script = hasInitial
+          ? 'on run argv\n'
+              '  POSIX path of (choose file of type {"zip"} with prompt (item 1 of argv) default location (POSIX file (item 2 of argv)))\n'
+              'end run'
+          : 'on run argv\n'
+              '  POSIX path of (choose file of type {"zip"} with prompt (item 1 of argv))\n'
+              'end run';
       final res = await runner.run(
         executable: 'osascript',
-        arguments: <String>['-e', script],
+        arguments: <String>[
+          '-e',
+          script,
+          '--',
+          title,
+          if (hasInitial) initialDirectory,
+        ],
         timeout: const Duration(minutes: 2),
       );
       if (!res.isSuccess) return null;
@@ -124,18 +149,23 @@ if (\$dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-O
     }
 
     if (_isWin) {
-      final initial = (initialDirectory ?? '').replaceAll("'", "''");
-      final psScript = '''
+      const psScript = r'''
 Add-Type -AssemblyName System.Windows.Forms
-\$dialog = New-Object System.Windows.Forms.OpenFileDialog
-\$dialog.Title = '${title.replaceAll("'", "''")}'
-\$dialog.Filter = 'ZIP Archives (*.zip)|*.zip'
-if ('$initial' -ne '' -and (Test-Path '$initial')) { \$dialog.InitialDirectory = '$initial' }
-if (\$dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output \$dialog.FileName }
+$dialog = New-Object System.Windows.Forms.OpenFileDialog
+$dialog.Title = $env:AGENT_SYNC_PICKER_TITLE
+$dialog.Filter = 'ZIP Archives (*.zip)|*.zip'
+if ($env:AGENT_SYNC_PICKER_INITIAL -and (Test-Path -LiteralPath $env:AGENT_SYNC_PICKER_INITIAL)) {
+  $dialog.InitialDirectory = $env:AGENT_SYNC_PICKER_INITIAL
+}
+if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $dialog.FileName }
 ''';
       final res = await runner.run(
         executable: 'powershell.exe',
         arguments: <String>['-NoProfile', '-STA', '-Command', psScript],
+        environment: <String, String>{
+          'AGENT_SYNC_PICKER_TITLE': title,
+          'AGENT_SYNC_PICKER_INITIAL': initialDirectory ?? '',
+        },
         timeout: const Duration(minutes: 2),
       );
       if (!res.isSuccess) return null;
@@ -170,18 +200,50 @@ if (\$dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-O
     final title = (prompt ?? '保存文件').replaceAll('"', '');
     final defaultName = (defaultFileName ?? '').replaceAll('"', '').trim();
     if (_isMac) {
-      final defaultNameClause = defaultName.isNotEmpty
-          ? ' default name "${_escapeAppleScript(defaultName)}"'
-          : '';
-      final defaultLoc = initialDirectory != null &&
-              Directory(initialDirectory).existsSync()
-          ? ' default location POSIX file "${_escapeAppleScript(initialDirectory)}"'
-          : '';
-      final script =
-          'POSIX path of (choose file name with prompt "${_escapeAppleScript(title)}"$defaultNameClause$defaultLoc)';
+      final hasInitial = initialDirectory != null &&
+          initialDirectory.isNotEmpty &&
+          Directory(initialDirectory).existsSync();
+      final args = <String>['-e'];
+      if (defaultName.isNotEmpty && hasInitial) {
+        args.addAll(<String>[
+          'on run argv\n'
+              '  POSIX path of (choose file name with prompt (item 1 of argv) default name (item 2 of argv) default location (POSIX file (item 3 of argv)))\n'
+              'end run',
+          '--',
+          title,
+          defaultName,
+          initialDirectory,
+        ]);
+      } else if (defaultName.isNotEmpty) {
+        args.addAll(<String>[
+          'on run argv\n'
+              '  POSIX path of (choose file name with prompt (item 1 of argv) default name (item 2 of argv))\n'
+              'end run',
+          '--',
+          title,
+          defaultName,
+        ]);
+      } else if (hasInitial) {
+        args.addAll(<String>[
+          'on run argv\n'
+              '  POSIX path of (choose file name with prompt (item 1 of argv) default location (POSIX file (item 2 of argv)))\n'
+              'end run',
+          '--',
+          title,
+          initialDirectory,
+        ]);
+      } else {
+        args.addAll(<String>[
+          'on run argv\n'
+              '  POSIX path of (choose file name with prompt (item 1 of argv))\n'
+              'end run',
+          '--',
+          title,
+        ]);
+      }
       final res = await runner.run(
         executable: 'osascript',
-        arguments: <String>['-e', script],
+        arguments: args,
         timeout: const Duration(minutes: 2),
       );
       if (!res.isSuccess) return null;
@@ -190,8 +252,6 @@ if (\$dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-O
     }
 
     if (_isWin) {
-      final initial = (initialDirectory ?? '').replaceAll("'", "''");
-      final fileNameEsc = defaultName.replaceAll("'", "''");
       final filter = allowedExtensions.isEmpty
           ? 'All files (*.*)|*.*'
           : allowedExtensions
@@ -201,18 +261,26 @@ if (\$dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-O
               })
               .followedBy(<String>['All files (*.*)|*.*'])
               .join('|');
-      final psScript = '''
+      const psScript = r'''
 Add-Type -AssemblyName System.Windows.Forms
-\$dialog = New-Object System.Windows.Forms.SaveFileDialog
-\$dialog.Title = '${title.replaceAll("'", "''")}'
-\$dialog.Filter = '${filter.replaceAll("'", "''")}'
-if ('$fileNameEsc' -ne '') { \$dialog.FileName = '$fileNameEsc' }
-if ('$initial' -ne '' -and (Test-Path '$initial')) { \$dialog.InitialDirectory = '$initial' }
-if (\$dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output \$dialog.FileName }
+$dialog = New-Object System.Windows.Forms.SaveFileDialog
+$dialog.Title = $env:AGENT_SYNC_PICKER_TITLE
+$dialog.Filter = $env:AGENT_SYNC_PICKER_FILTER
+if ($env:AGENT_SYNC_PICKER_FILE) { $dialog.FileName = $env:AGENT_SYNC_PICKER_FILE }
+if ($env:AGENT_SYNC_PICKER_INITIAL -and (Test-Path -LiteralPath $env:AGENT_SYNC_PICKER_INITIAL)) {
+  $dialog.InitialDirectory = $env:AGENT_SYNC_PICKER_INITIAL
+}
+if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $dialog.FileName }
 ''';
       final res = await runner.run(
         executable: 'powershell.exe',
         arguments: <String>['-NoProfile', '-STA', '-Command', psScript],
+        environment: <String, String>{
+          'AGENT_SYNC_PICKER_TITLE': title,
+          'AGENT_SYNC_PICKER_FILTER': filter,
+          'AGENT_SYNC_PICKER_FILE': defaultName,
+          'AGENT_SYNC_PICKER_INITIAL': initialDirectory ?? '',
+        },
         timeout: const Duration(minutes: 2),
       );
       if (!res.isSuccess) return null;
@@ -241,7 +309,4 @@ if (\$dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-O
     final out = res.stdout.trim();
     return out.isEmpty ? null : out;
   }
-
-  static String _escapeAppleScript(String value) =>
-      value.replaceAll(r'\', r'\\').replaceAll('"', r'\"');
 }

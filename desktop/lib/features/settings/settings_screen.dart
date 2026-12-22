@@ -66,7 +66,7 @@ class SettingsScreen extends ConsumerWidget {
     final writtenPath = await ref
         .read(settingsViewControllerProvider.notifier)
         .exportLogsToFile(savePath.trim());
-    if (!context.mounted) return;
+    if (!context.mounted || writtenPath == null) return;
     ScaffoldMessenger.maybeOf(context)
       ?..clearSnackBars()
       ..showSnackBar(

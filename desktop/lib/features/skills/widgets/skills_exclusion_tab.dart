@@ -163,6 +163,7 @@ class SkillsExclusionTab extends ConsumerWidget {
                     rule: rule,
                     skillItem: skill,
                     pendingReason: state.pendingReasons[rule.skillName],
+                    disabled: state.isSaving,
                     onToggle: (ExclusionTarget target) =>
                         ctrl.toggleTarget(rule.skillName, target),
                     onUpdateReason: (String value) =>
@@ -493,6 +494,7 @@ class _SkillMatrixRow extends StatefulWidget {
     required this.rule,
     required this.skillItem,
     required this.pendingReason,
+    required this.disabled,
     required this.onToggle,
     required this.onUpdateReason,
     super.key,
@@ -501,6 +503,7 @@ class _SkillMatrixRow extends StatefulWidget {
   final ExclusionRule rule;
   final SkillItem? skillItem;
   final String? pendingReason;
+  final bool disabled;
   final ValueChanged<ExclusionTarget> onToggle;
   final ValueChanged<String> onUpdateReason;
 
@@ -510,6 +513,7 @@ class _SkillMatrixRow extends StatefulWidget {
 
 class _SkillMatrixRowState extends State<_SkillMatrixRow> {
   bool _editingReason = false;
+  String _initialReason = '';
   late TextEditingController _reasonCtrl;
 
   @override
@@ -523,6 +527,9 @@ class _SkillMatrixRowState extends State<_SkillMatrixRow> {
   @override
   void didUpdateWidget(covariant _SkillMatrixRow oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.disabled && _editingReason) {
+      _editingReason = false;
+    }
     if (!_editingReason) {
       _reasonCtrl.text =
           widget.rule.primaryReason ?? widget.pendingReason ?? '';
@@ -541,8 +548,7 @@ class _SkillMatrixRowState extends State<_SkillMatrixRow> {
   }
 
   void _cancelReasonEdit() {
-    _reasonCtrl.text =
-        widget.rule.primaryReason ?? widget.pendingReason ?? '';
+    _reasonCtrl.text = _initialReason;
     setState(() => _editingReason = false);
   }
 
@@ -594,6 +600,7 @@ class _SkillMatrixRowState extends State<_SkillMatrixRow> {
                         child: TextField(
                           controller: _reasonCtrl,
                           autofocus: true,
+                          enabled: !widget.disabled,
                           onSubmitted: (_) => _commitReason(),
                           style: t.sans(fontSize: 11, color: t.textPrimary),
                           decoration: InputDecoration(
@@ -634,7 +641,16 @@ class _SkillMatrixRowState extends State<_SkillMatrixRow> {
                   )
                 else
                   InkWell(
-                    onTap: () => setState(() => _editingReason = true),
+                    onTap: widget.disabled
+                        ? null
+                        : () => setState(() {
+                              _initialReason =
+                                  widget.rule.primaryReason ??
+                                  widget.pendingReason ??
+                                  '';
+                              _reasonCtrl.text = _initialReason;
+                              _editingReason = true;
+                            }),
                     borderRadius: BorderRadius.circular(5),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
@@ -683,32 +699,44 @@ class _SkillMatrixRowState extends State<_SkillMatrixRow> {
           ),
           _ExclusionCheckCell(
             excluded: widget.rule.targets.contains(ExclusionTarget.all),
-            onTap: () => widget.onToggle(ExclusionTarget.all),
+            onTap: widget.disabled
+                ? null
+                : () => widget.onToggle(ExclusionTarget.all),
             tooltip: '全部排除 (## all)',
           ),
           _ExclusionCheckCell(
             excluded: widget.rule.isExcludedFor(ExclusionTarget.agy),
-            onTap: () => widget.onToggle(ExclusionTarget.agy),
+            onTap: widget.disabled
+                ? null
+                : () => widget.onToggle(ExclusionTarget.agy),
             tooltip: 'AGY',
           ),
           _ExclusionCheckCell(
             excluded: widget.rule.isExcludedFor(ExclusionTarget.claude),
-            onTap: () => widget.onToggle(ExclusionTarget.claude),
+            onTap: widget.disabled
+                ? null
+                : () => widget.onToggle(ExclusionTarget.claude),
             tooltip: 'Claude Code',
           ),
           _ExclusionCheckCell(
             excluded: widget.rule.isExcludedFor(ExclusionTarget.codex),
-            onTap: () => widget.onToggle(ExclusionTarget.codex),
+            onTap: widget.disabled
+                ? null
+                : () => widget.onToggle(ExclusionTarget.codex),
             tooltip: 'Codex',
           ),
           _ExclusionCheckCell(
             excluded: widget.rule.isExcludedFor(ExclusionTarget.mcode),
-            onTap: () => widget.onToggle(ExclusionTarget.mcode),
+            onTap: widget.disabled
+                ? null
+                : () => widget.onToggle(ExclusionTarget.mcode),
             tooltip: 'MiniMax Code',
           ),
           _ExclusionCheckCell(
             excluded: widget.rule.isExcludedFor(ExclusionTarget.public),
-            onTap: () => widget.onToggle(ExclusionTarget.public),
+            onTap: widget.disabled
+                ? null
+                : () => widget.onToggle(ExclusionTarget.public),
             tooltip: 'Public (~/.agents/skills)',
           ),
         ],
@@ -725,7 +753,7 @@ class _ExclusionCheckCell extends StatelessWidget {
   });
 
   final bool excluded;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final String tooltip;
 
   @override
@@ -770,7 +798,7 @@ class _FilterChip extends StatelessWidget {
 
   final String label;
   final bool selected;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {

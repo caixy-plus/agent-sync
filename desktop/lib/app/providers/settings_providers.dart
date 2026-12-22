@@ -52,6 +52,11 @@ class SettingsController extends Notifier<DesktopSettings> {
 
   Future<void> updateStartHiddenInTray(bool startHidden) async {
     await saveSettings(state.copyWith(startHiddenInTray: startHidden));
+    if (!ref.mounted) return;
+    final coordinator = ref.read(windowTrayCoordinatorProvider);
+    if (coordinator.isInitialized) {
+      await coordinator.setStartHiddenInTray(startHidden);
+    }
   }
 
   Future<void> updateMinimizeToTrayOnClose(bool minimize) async {

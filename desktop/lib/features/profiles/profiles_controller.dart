@@ -39,10 +39,12 @@ class ProfilesPageState {
 
 class ProfilesController extends Notifier<ProfilesPageState> {
   bool _disposed = false;
+  int _buildGen = 0;
 
   @override
   ProfilesPageState build() {
     _disposed = false;
+    _buildGen++;
     ref.onDispose(() {
       _disposed = true;
     });
@@ -56,6 +58,7 @@ class ProfilesController extends Notifier<ProfilesPageState> {
 
   Future<void> refreshGitStatuses(List<AgentProfile> profiles) async {
     if (_disposed || profiles.isEmpty) return;
+    final gen = _buildGen;
     final profileManager = ref.read(profileManagerProvider);
     final next = <String, ProfileGitStatus>{};
     for (final profile in profiles) {
@@ -64,8 +67,9 @@ class ProfilesController extends Notifier<ProfilesPageState> {
       } catch (_) {
         // Profile directory may not exist yet; omit rather than throwing.
       }
+      if (_disposed || gen != _buildGen) return;
     }
-    if (_disposed) return;
+    if (_disposed || gen != _buildGen) return;
     state = state.copyWith(gitStatusByProfileId: next);
   }
 

@@ -77,9 +77,9 @@ class DirectoryWatcherService {
   final DateTime Function() _now;
   final SyncLock Function(String agentsDir) _lockFactory;
 
-  final List<StreamSubscription<WatchEvent>> _subscriptions =
-      <StreamSubscription<WatchEvent>>[];
+  final Map<String, StreamSubscription<WatchEvent>> _watchSubscriptions = {};
   final Map<String, StreamSubscription<WatchEvent>> _skillSubscriptions = {};
+  Set<String> _watchRoots = const <String>{};
   final StreamController<WatchActivity> _activityController =
       StreamController<WatchActivity>.broadcast();
 
@@ -163,23 +163,23 @@ class DirectoryWatcherService {
       p.join(env.homeDir, '.cursor', 'rules'),
       p.join(env.homeDir, '.config', 'opencode', 'plugins'),
     };
+    _watchRoots = watchDirs;
 
-    for (final dirPath in watchDirs) {
-      if (!Directory(dirPath).existsSync()) continue;
-      final sub = _listenToDirectory(dirPath, _handleWatchEvent);
-      if (sub != null) _subscriptions.add(sub);
-    }
+    _reconcileWatchDirs();
 
     _isRunning = true;
     _refreshSkillDirectories(inventory, initial: true);
     _skillDirectoryTimer = Timer.periodic(
       skillDirectoryPollInterval,
-      (_) => _refreshSkillDirectories(inventory),
+      (_) {
+        _reconcileWatchDirs();
+        _refreshSkillDirectories(inventory);
+      },
     );
     _log(
       LogLevel.info,
       LogCategory.watch,
-      'Started watching $normalized (${_subscriptions.length + _skillSubscriptions.length} directories)',
+      'Started watching $normalized (${_watchSubscriptions.length + _skillSubscriptions.length} directories)',
     );
     _emit(WatchActivityKind.started, path: normalized);
   }
@@ -194,6 +194,37 @@ class DirectoryWatcherService {
     return _stop();
   }
 
+  /// Extends the post-sync cooldown window after an external manual sync,
+  /// branch checkout, or template application so its target writes do not
+  /// schedule a redundant auto-sync loop.
+  void markExternalSyncCompleted() {
+    _cooldownUntil = _now().add(cooldownDuration);
+  }
+
+  void _reconcileWatchDirs() {
+    final generation = _watchGeneration;
+    for (final dirPath in _watchRoots) {
+      if (!Directory(dirPath).existsSync()) {
+        final sub = _watchSubscriptions.remove(dirPath);
+        if (sub != null) unawaited(sub.cancel());
+        continue;
+      }
+      if (_watchSubscriptions.containsKey(dirPath)) continue;
+      StreamSubscription<WatchEvent>? sub;
+      sub = _listenToDirectory(
+        dirPath,
+        _handleWatchEvent,
+        onDone: () {
+          if (generation == _watchGeneration &&
+              identical(_watchSubscriptions[dirPath], sub)) {
+            _watchSubscriptions.remove(dirPath);
+          }
+        },
+      );
+      if (sub != null) _watchSubscriptions[dirPath] = sub;
+    }
+  }
+
   Future<void> _stop() async {
     _debounceTimer?.cancel();
     _debounceTimer = null;
@@ -202,10 +233,14 @@ class DirectoryWatcherService {
     _skillDirectoryTimer?.cancel();
     _flushSkillChanges();
     _skillInventory = null;
+    _watchRoots = const <String>{};
     final wasRunning = _isRunning;
     _isRunning = false;
-    final subscriptions = [..._subscriptions, ..._skillSubscriptions.values];
-    _subscriptions.clear();
+    final subscriptions = [
+      ..._watchSubscriptions.values,
+      ..._skillSubscriptions.values,
+    ];
+    _watchSubscriptions.clear();
     _skillSubscriptions.clear();
     _activeSyncCancelToken?.cancel();
     final inFlight = _activeSyncFuture;

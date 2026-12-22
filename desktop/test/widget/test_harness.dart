@@ -430,6 +430,7 @@ class IsolatedWidgetSandbox {
       homeDirOverride: home,
       defaultAgentsDirOverride: agents,
       appDataDirOverride: state,
+      mcodeDataDirOverride: p.join(home, '.minimax'),
       toolDirOverride: baseToolDir,
       isIsolatedTestModeOverride: true,
     );

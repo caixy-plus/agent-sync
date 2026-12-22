@@ -171,6 +171,44 @@ class FakeAutoLaunchBridge implements AutoLaunchBridge {
   }
 }
 
+/// Models `AppAutoLauncherImplWindows`, where `isEnabled()` compares the
+/// Registry value against the args passed to the most recent `setup()` call.
+class _WindowsStyleAutoLaunchBridge implements AutoLaunchBridge {
+  List<String> _setupArgs = const <String>[];
+  List<String>? registeredArgs;
+
+  @override
+  void setup({
+    required String appName,
+    required String appPath,
+    List<String> args = const <String>[],
+  }) {
+    _setupArgs = List<String>.unmodifiable(args);
+  }
+
+  @override
+  Future<bool> isEnabled() async {
+    if (registeredArgs == null) return false;
+    if (registeredArgs!.length != _setupArgs.length) return false;
+    for (var i = 0; i < _setupArgs.length; i++) {
+      if (registeredArgs![i] != _setupArgs[i]) return false;
+    }
+    return true;
+  }
+
+  @override
+  Future<bool> enable() async {
+    registeredArgs = List<String>.unmodifiable(_setupArgs);
+    return true;
+  }
+
+  @override
+  Future<bool> disable() async {
+    registeredArgs = null;
+    return true;
+  }
+}
+
 EnvContext _testEnv({required bool isolated}) => EnvContext.fromEnvironment(
       environment: <String, String>{
         'HOME': '/sandbox/test-home',
@@ -320,6 +358,31 @@ void main() {
       expect(await liveCoord.setLaunchAtStartup(true), isTrue);
       expect(autoLive.calls, contains('enable'));
       expect(await liveCoord.isLaunchAtStartupEnabled(), isTrue);
+    });
+
+    test('setStartHiddenInTray checks isEnabled before setup so Windows-style Registry comparison re-enables with updated args', () async {
+      final win = FakeWindowBridge();
+      final tray = FakeTrayBridge();
+      final winAuto = _WindowsStyleAutoLaunchBridge();
+
+      final coord = WindowTrayCoordinator(
+        env: _testEnv(isolated: false),
+        windowBridge: win,
+        trayBridge: tray,
+        autoLaunchBridge: winAuto,
+        isMacOSOverride: false,
+      );
+      await coord.initialize(startHidden: false, startHiddenInTray: true);
+      expect(await coord.setLaunchAtStartup(true), isTrue);
+      expect(winAuto.registeredArgs, <String>['--hidden']);
+
+      await coord.setStartHiddenInTray(false);
+      expect(winAuto.registeredArgs, isEmpty);
+      expect(await coord.isLaunchAtStartupEnabled(), isTrue);
+
+      await coord.setStartHiddenInTray(true);
+      expect(winAuto.registeredArgs, <String>['--hidden']);
+      expect(await coord.isLaunchAtStartupEnabled(), isTrue);
     });
 
     testWidgets('AgentSyncApp pumps cleanly in Light & Dark modes without native plugins', (

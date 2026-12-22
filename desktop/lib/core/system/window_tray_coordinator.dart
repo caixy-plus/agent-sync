@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:agent_sync_core/agent_sync_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:launch_at_startup/launch_at_startup.dart';
 import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/window_manager.dart';
@@ -279,16 +280,24 @@ class RealTrayBridge implements TrayBridge {
 }
 
 class RealAutoLaunchBridge implements AutoLaunchBridge {
+  static const MethodChannel _macOsChannel = MethodChannel('launch_at_startup');
+  List<String> _args = const <String>[];
+
   @override
   void setup({
     required String appName,
     required String appPath,
     List<String> args = const <String>[],
   }) {
+    _args = List<String>.unmodifiable(args);
     // The Linux backend inserts the executable directly into the desktop
     // entry's Exec field. Escape both its quoted argument and string layers.
     var launchPath = appPath;
-    if (Platform.isLinux) {
+    if (Platform.isWindows &&
+        !appPath.startsWith('"') &&
+        !appPath.contains('WindowsApps')) {
+      launchPath = '"$appPath"';
+    } else if (Platform.isLinux) {
       final escaped = appPath
           .replaceAll(r'\', r'\\\\')
           .replaceAll('"', r'\\"')
@@ -304,7 +313,21 @@ class RealAutoLaunchBridge implements AutoLaunchBridge {
   Future<bool> isEnabled() => launchAtStartup.isEnabled();
 
   @override
-  Future<bool> enable() => launchAtStartup.enable();
+  Future<bool> enable() async {
+    if (Platform.isMacOS) {
+      // Bypass AppAutoLauncherImplMacOS.enable()'s early return when already
+      // enabled so toggling --hidden rewrites the LaunchAgent plist.
+      final res = await _macOsChannel.invokeMethod<bool>(
+        'launchAtStartupSetEnabled',
+        <String, Object>{
+          'setEnabledValue': true,
+          'startHidden': _args.contains('--hidden'),
+        },
+      );
+      return res ?? true;
+    }
+    return launchAtStartup.enable();
+  }
 
   @override
   Future<bool> disable() => launchAtStartup.disable();
@@ -349,6 +372,7 @@ class WindowTrayCoordinator with WindowListener, TrayListener {
   TrayActionDelegate? _delegate;
   bool _initialized = false;
   bool _minimizeToTrayOnClose = true;
+  bool _startHiddenInTray = true;
   TrayMenuSnapshot _snapshot = const TrayMenuSnapshot();
 
   bool get isInitialized => _initialized;
@@ -371,9 +395,11 @@ class WindowTrayCoordinator with WindowListener, TrayListener {
   Future<void> initialize({
     required bool startHidden,
     bool minimizeToTrayOnClose = true,
+    bool startHiddenInTray = true,
   }) async {
     if (_initialized) return;
     _minimizeToTrayOnClose = minimizeToTrayOnClose;
+    _startHiddenInTray = startHiddenInTray;
 
     await _window.ensureInitialized();
     _window.addListener(this);
@@ -426,11 +452,29 @@ class WindowTrayCoordinator with WindowListener, TrayListener {
       _autoLaunch.setup(
         appName: 'Agent Sync',
         appPath: Platform.resolvedExecutable,
-        args: const <String>['--hidden'],
+        args: _startHiddenInTray
+            ? const <String>['--hidden']
+            : const <String>[],
       );
     }
 
     _initialized = true;
+  }
+
+  Future<void> setStartHiddenInTray(bool value) async {
+    _startHiddenInTray = value;
+    if (env.isIsolatedTestMode) return;
+    // Check enabled state BEFORE updating setup() args so Windows Registry
+    // comparisons run against the currently registered value.
+    final wasEnabled = await _autoLaunch.isEnabled();
+    _autoLaunch.setup(
+      appName: 'Agent Sync',
+      appPath: Platform.resolvedExecutable,
+      args: value ? const <String>['--hidden'] : const <String>[],
+    );
+    if (wasEnabled) {
+      await _autoLaunch.enable();
+    }
   }
 
   Future<void> setMinimizeToTrayOnClose(bool value) async {
@@ -530,8 +574,12 @@ class WindowTrayCoordinator with WindowListener, TrayListener {
       return;
     }
     if (key == 'open_diff') {
-      unawaited(showMainWindow());
-      _delegate?.onOpenDiffRequested?.call();
+      final handler = _delegate?.onOpenDiffRequested;
+      if (handler != null) {
+        handler();
+      } else {
+        unawaited(showMainWindow());
+      }
       return;
     }
     if (key.startsWith('switch_profile:')) {
@@ -554,8 +602,12 @@ class WindowTrayCoordinator with WindowListener, TrayListener {
       return;
     }
     if (key == 'export_zip') {
-      unawaited(showMainWindow());
-      _delegate?.onExportZipRequested?.call();
+      final handler = _delegate?.onExportZipRequested;
+      if (handler != null) {
+        handler();
+      } else {
+        unawaited(showMainWindow());
+      }
       return;
     }
     if (key == 'toggle_watcher') {

@@ -56,8 +56,9 @@ class MainFlutterWindow: NSWindow {
       case "launchAtStartupSetEnabled":
         let args = call.arguments as? [String: Any]
         let enabled = (args?["setEnabledValue"] as? Bool) ?? false
+        let launchHidden = (args?["startHidden"] as? Bool) ?? true
         do {
-          try Self.setLaunchAgentEnabled(enabled)
+          try Self.setLaunchAgentEnabled(enabled, launchHidden: launchHidden)
           result(true)
         } catch {
           result(
@@ -82,12 +83,18 @@ class MainFlutterWindow: NSWindow {
   }
 
   private static func launchAgentPlistURL() -> URL {
-    FileManager.default.homeDirectoryForCurrentUser
+    let homeURL: URL
+    if let envHome = ProcessInfo.processInfo.environment["HOME"], !envHome.isEmpty {
+      homeURL = URL(fileURLWithPath: envHome, isDirectory: true)
+    } else {
+      homeURL = FileManager.default.homeDirectoryForCurrentUser
+    }
+    return homeURL
       .appendingPathComponent("Library/LaunchAgents", isDirectory: true)
       .appendingPathComponent("\(launchAgentLabel).plist", isDirectory: false)
   }
 
-  private static func setLaunchAgentEnabled(_ enabled: Bool) throws {
+  private static func setLaunchAgentEnabled(_ enabled: Bool, launchHidden: Bool) throws {
     let plistURL = launchAgentPlistURL()
     if !enabled {
       if FileManager.default.fileExists(atPath: plistURL.path) {
@@ -98,9 +105,13 @@ class MainFlutterWindow: NSWindow {
     guard let execPath = Bundle.main.executablePath else { return }
     let dirURL = plistURL.deletingLastPathComponent()
     try FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
+    var programArgs: [String] = [execPath]
+    if launchHidden {
+      programArgs.append("--hidden")
+    }
     let plist: [String: Any] = [
       "Label": launchAgentLabel,
-      "ProgramArguments": [execPath, "--hidden"],
+      "ProgramArguments": programArgs,
       "RunAtLoad": true,
     ]
     let data = try PropertyListSerialization.data(

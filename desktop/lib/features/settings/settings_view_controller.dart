@@ -80,10 +80,12 @@ class SettingsViewController extends Notifier<SettingsViewState> {
   bool _disposed = false;
   bool _bootstrapped = false;
   int _cliProbeGeneration = 0;
+  int _buildGen = 0;
 
   @override
   SettingsViewState build() {
     _disposed = false;
+    _buildGen++;
     _logSub?.cancel();
 
     final logService = ref.watch(appLogServiceProvider);
@@ -165,6 +167,7 @@ class SettingsViewController extends Notifier<SettingsViewState> {
     if (_disposed) return;
     final active = ref.read(workspaceControllerProvider).activeProfile;
     if (active == null) return;
+    final gen = _buildGen;
     try {
       final engine = ref.read(agentSyncEngineProvider);
       final status = await engine.watchStatus(agentsDir: active.path);
@@ -173,14 +176,18 @@ class SettingsViewController extends Notifier<SettingsViewState> {
               .read(launchdWatcherHelperProvider)
               .inspect(activeAgentsDir: active.path)
           : null;
-      if (_disposed) return;
+      if (_disposed || gen != _buildGen) return;
+      if (ref.read(workspaceControllerProvider).activeProfile?.path !=
+          active.path) {
+        return;
+      }
       state = state.copyWith(
         watchStatus: status,
         launchdInfo: launchd,
         clearLaunchdInfo: launchd == null,
       );
     } catch (err) {
-      if (_disposed) return;
+      if (_disposed || gen != _buildGen) return;
       state = state.copyWith(lastError: '读取监听服务状态失败：$err');
     }
   }
@@ -330,16 +337,24 @@ class SettingsViewController extends Notifier<SettingsViewState> {
     ref.read(appLogServiceProvider).clear();
   }
 
-  Future<String> exportLogsToFile(String outputPath) async {
-    final text = ref.read(appLogServiceProvider).exportText(
-          level: state.levelFilter,
-          category: state.categoryFilter,
-          query: state.logQuery,
-        );
-    final file = File(p.normalize(outputPath));
-    file.parent.createSync(recursive: true);
-    file.writeAsStringSync(text, flush: true);
-    return file.path;
+  Future<String?> exportLogsToFile(String outputPath) async {
+    try {
+      final text = ref.read(appLogServiceProvider).exportText(
+            level: state.levelFilter,
+            category: state.categoryFilter,
+            query: state.logQuery,
+          );
+      final file = File(p.normalize(outputPath));
+      file.parent.createSync(recursive: true);
+      file.writeAsStringSync(text, flush: true);
+      state = state.copyWith(clearLastError: true);
+      return file.path;
+    } catch (err) {
+      if (!_disposed) {
+        state = state.copyWith(lastError: '导出日志失败：$err');
+      }
+      return null;
+    }
   }
 
   void clearError() {

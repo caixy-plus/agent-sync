@@ -138,8 +138,12 @@ snapshot_host_paths() {
     "$real_home/.cursor" \
     "$real_home/.config/opencode" \
     "$real_home/.agents/skills" \
-    "$real_home/Library/LaunchAgents"
+    "$real_home/.minimax" \
+    "$real_home/Library/LaunchAgents" \
+    "${AGENT_SYNC_E2E_HOST_MINIMAX_DATA_DIR:-}" \
+    "${AGENT_SYNC_E2E_HOST_MAVIS_DATA_DIR:-}"
   do
+    [ -n "$target" ] || continue
     if [ ! -e "$target" ] && [ ! -L "$target" ]; then
       printf 'ABSENT|%s\n' "$target" >> "$out_file"
       continue
@@ -290,6 +294,8 @@ ISOLATED_STATE="$E2E_RUN_ROOT/state"
 mkdir -p "$ISOLATED_HOME" "$ISOLATED_STATE"
 
 export AGENT_SYNC_E2E_REAL_HOME="$REAL_HOME"
+export AGENT_SYNC_E2E_HOST_MINIMAX_DATA_DIR="${MINIMAX_DATA_DIR:-}"
+export AGENT_SYNC_E2E_HOST_MAVIS_DATA_DIR="${MAVIS_DATA_DIR:-}"
 export HOME="$ISOLATED_HOME"
 export AGENTS_DIR="$ISOLATED_HOME/.agent-config"
 export AGENT_SYNC_DESKTOP_STATE_DIR="$ISOLATED_STATE"

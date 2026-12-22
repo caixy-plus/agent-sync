@@ -107,7 +107,15 @@ static gboolean my_application_local_command_line(GApplication* application,
     return TRUE;
   }
 
-  g_application_activate(application);
+  gboolean is_hidden_remote =
+      g_application_get_is_remote(application) &&
+      self->dart_entrypoint_arguments != nullptr &&
+      g_strv_contains(
+          const_cast<const gchar* const*>(self->dart_entrypoint_arguments),
+          "--hidden");
+  if (!is_hidden_remote) {
+    g_application_activate(application);
+  }
   *exit_status = 0;
 
   return TRUE;

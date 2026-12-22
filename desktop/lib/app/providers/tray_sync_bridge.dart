@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui';
 
 import 'package:agent_sync_core/agent_sync_core.dart';
 import 'package:flutter/material.dart';
@@ -41,12 +42,20 @@ class _TraySyncHostState extends ConsumerState<TraySyncHost> {
   TrayActionDelegate? _boundDelegate;
   WindowTrayCoordinator? _boundCoordinator;
   StreamSubscription<String>? _notificationSubscription;
+  AppLifecycleListener? _lifecycleListener;
+  Future<void>? _disposeSidecarsFuture;
   bool _isSwitchingProfileFromTray = false;
 
   @override
   void initState() {
     super.initState();
     _bindHandlers();
+    _lifecycleListener = AppLifecycleListener(
+      onExitRequested: () async {
+        await _disposeSidecars();
+        return AppExitResponse.exit;
+      },
+    );
     final notifications = ref.read(skillSystemNotificationsProvider);
     _notificationSubscription = notifications.openedPaths.listen(
       (path) => unawaited(_openSkillChange(path)),
@@ -71,6 +80,8 @@ class _TraySyncHostState extends ConsumerState<TraySyncHost> {
 
   @override
   void dispose() {
+    _lifecycleListener?.dispose();
+    _lifecycleListener = null;
     unawaited(_notificationSubscription?.cancel());
     _boundCoordinator?.bindDelegate(null);
     _boundCoordinator = null;
@@ -101,7 +112,7 @@ class _TraySyncHostState extends ConsumerState<TraySyncHost> {
       },
       onOpenDiffRequested: () {
         if (!mounted) return;
-        ref.read(navigationProvider.notifier).goTo(AppTab.diff);
+        unawaited(_navigateGuardedFromTray(AppTab.diff));
       },
       onSwitchProfileRequested: (String profileId) {
         if (!mounted) return;
@@ -117,7 +128,7 @@ class _TraySyncHostState extends ConsumerState<TraySyncHost> {
       },
       onExportZipRequested: () {
         if (!mounted) return;
-        ref.read(navigationProvider.notifier).goTo(AppTab.backup);
+        unawaited(_navigateGuardedFromTray(AppTab.backup));
       },
       onToggleWatcherRequested: (bool enabled) {
         if (!mounted) return;
@@ -153,12 +164,41 @@ class _TraySyncHostState extends ConsumerState<TraySyncHost> {
     }
   }
 
-  Future<void> _disposeSidecars() async {
+  Future<void> _navigateGuardedFromTray(AppTab tab) async {
     if (!mounted) return;
-    await ref.read(directoryWatcherServiceProvider).dispose();
-    await ref.read(backupSchedulerProvider).dispose();
-    await ref.read(appLogServiceProvider).dispose();
-    await ref.read(profileManagerProvider).dispose();
+    final coordinator = ref.read(windowTrayCoordinatorProvider);
+    if (coordinator.isInitialized) await coordinator.showMainWindow();
+    if (!mounted) return;
+    await navigateWithGuard(context, ref, tab);
+  }
+
+  Future<void> _disposeSidecars() {
+    if (!mounted) return Future<void>.value();
+    final existing = _disposeSidecarsFuture;
+    if (existing != null) return existing;
+    Future<void>? tracked;
+    final run = Future<void>(() async {
+      Object? firstError;
+      for (final disposeFn in <Future<void> Function()>[
+        () => ref.read(directoryWatcherServiceProvider).dispose(),
+        () => ref.read(backupSchedulerProvider).dispose(),
+        () => ref.read(appLogServiceProvider).dispose(),
+        () => ref.read(profileManagerProvider).dispose(),
+      ]) {
+        try {
+          await disposeFn();
+        } catch (err) {
+          firstError ??= err;
+        }
+      }
+      if (firstError != null && identical(_disposeSidecarsFuture, tracked)) {
+        _disposeSidecarsFuture = null;
+        throw firstError;
+      }
+    });
+    tracked = run;
+    _disposeSidecarsFuture = run;
+    return run;
   }
 
   Future<void> _handleDoctorFromTray() async {
@@ -210,6 +250,7 @@ class _TraySyncHostState extends ConsumerState<TraySyncHost> {
         agent: agent,
         activeProfilePath: active.path,
         inTerminal: true,
+        separateConsole: true,
       ),
     );
     if (!result.launched) {

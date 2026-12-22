@@ -138,7 +138,24 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
       final profileManager = ref.read(profileManagerProvider);
       _registrySub = profileManager.changes.listen((ProfileRegistry updated) {
         if (_disposed) return;
-        state = state.copyWith(registry: updated);
+        final prevPath = state.activeProfile?.path;
+        final nextPath = updated.activeProfile?.path;
+        final pathChanged = (prevPath == null) != (nextPath == null) ||
+            (prevPath != null &&
+                nextPath != null &&
+                p.normalize(prevPath) != p.normalize(nextPath));
+        if (pathChanged) {
+          state = state.copyWith(
+            registry: updated,
+            agentStatuses: const <AgentTargetStatus>[],
+            clearActiveGitStatus: true,
+            clearBudgetMetrics: true,
+            clearDiffOverview: true,
+            clearLastDoctorReport: true,
+          );
+        } else {
+          state = state.copyWith(registry: updated);
+        }
       });
     }
 
@@ -263,7 +280,12 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
   }
 
   Future<void> refreshDiffOnly() async {
-    if (_disposed) return;
+    if (_disposed ||
+        state.isSyncing ||
+        state.isMutatingProfile ||
+        state.switchingProfileId != null) {
+      return;
+    }
     final gen = _inspectGen;
     final active = state.activeProfile;
     if (active == null) return;
@@ -271,7 +293,8 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
         await ref.read(workspaceInspectorProvider).inspectDiff(active.path);
     if (_disposed ||
         gen != _inspectGen ||
-        state.activeProfile?.path != active.path) {
+        state.activeProfile == null ||
+        p.normalize(state.activeProfile!.path) != p.normalize(active.path)) {
       return;
     }
     state = state.copyWith(diffOverview: diffOverview);
@@ -281,7 +304,7 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
   }
 
   Future<bool> syncNow({SyncScope scope = SyncScope.all}) async {
-    if (_disposed || state.isSyncing) return false;
+    if (_disposed || state.isSyncing || state.isMutatingProfile) return false;
     final active = state.activeProfile;
     if (active == null) return false;
 
@@ -301,6 +324,13 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
         scope: scope,
       );
       if (_disposed) return result.isSuccess;
+      if (state.activeProfile == null ||
+          p.normalize(state.activeProfile!.path) != p.normalize(active.path)) {
+        if (state.switchingProfileId == null && state.isSyncing) {
+          state = state.copyWith(isSyncing: false);
+        }
+        return result.isSuccess;
+      }
 
       if (!result.isSuccess) {
         logService.log(
@@ -310,12 +340,22 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
           exitCode: result.exitCode,
         );
         ++_inspectGen;
-        state = state.withError(WorkspaceError.fromSyncFailure(result));
+        final err = WorkspaceError.fromSyncFailure(result);
+        state = state.copyWith(
+          isSyncing: false,
+          lockBusy: err.lockBusy,
+          errorTitle: err.title,
+          errorMessage: err.message,
+          errorCommand: err.command,
+        );
         await refreshSnapshotOnly();
         return false;
       }
 
-      if (ref.read(activeAgentsDirHolderProvider).value != active.path) {
+      ref.read(directoryWatcherServiceProvider).markExternalSyncCompleted();
+      final holderPath = ref.read(activeAgentsDirHolderProvider).value;
+      if (holderPath == null ||
+          p.normalize(holderPath) != p.normalize(active.path)) {
         final inspector = ref.read(workspaceInspectorProvider);
         await inspector.syncSidecarServicesForActiveProfile(
           active.path,
@@ -343,8 +383,13 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
       return false;
     } catch (err) {
       if (_disposed) return false;
-      state = state.withError(
-        WorkspaceError(title: '同步执行异常', message: err.toString()),
+      final errObj = WorkspaceError(title: '同步执行异常', message: err.toString());
+      state = state.copyWith(
+        isSyncing: false,
+        lockBusy: errObj.lockBusy,
+        errorTitle: errObj.title,
+        errorMessage: errObj.message,
+        errorCommand: errObj.command,
       );
       return false;
     }
@@ -368,15 +413,22 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
         'Doctor completed: ${report.okCount} ok, ${report.warningCount} warn, ${report.failureCount} fail',
         exitCode: report.exitCode,
       );
-      state = state.copyWith(
-        isDoctorRunning: false,
-        lastDoctorReport: report,
-      );
+      if (state.activeProfile != null &&
+          p.normalize(state.activeProfile!.path) == p.normalize(active.path)) {
+        state = state.copyWith(
+          isDoctorRunning: false,
+          lastDoctorReport: report,
+        );
+      } else {
+        state = state.copyWith(isDoctorRunning: false);
+      }
       return report;
     } catch (err) {
       if (_disposed) return null;
-      state = state.withError(
-        WorkspaceError(title: '健康检查失败', message: err.toString()),
+      state = state.copyWith(
+        isDoctorRunning: false,
+        errorTitle: '健康检查失败',
+        errorMessage: err.toString(),
       );
       return null;
     }
@@ -388,7 +440,7 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
     required bool initGit,
     String? profileName,
   }) async {
-    if (_disposed) return false;
+    if (_disposed || state.isSyncing || state.isMutatingProfile) return false;
     ++_inspectGen;
     final cliRevision = _cliStatusesRevision;
     state = state.copyWith(isSyncing: true, clearError: true);
@@ -430,7 +482,7 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
     String? bundleProfileSlug,
     bool setActive = true,
   }) async {
-    if (_disposed) return false;
+    if (_disposed || state.isSyncing || state.isMutatingProfile) return false;
     ++_inspectGen;
     final cliRevision = _cliStatusesRevision;
     state = state.copyWith(isSyncing: setActive, clearError: true);
@@ -459,6 +511,7 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
           isSyncing: false,
           lastSyncedAt: setActive ? DateTime.now() : state.lastSyncedAt,
           lastSyncScope: setActive ? SyncScope.all : state.lastSyncScope,
+          clearLastDoctorReport: setActive,
           clearError: true,
         );
     return true;
@@ -484,11 +537,25 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
       clearError: true,
     );
 
+    final previousPath = state.activeProfile?.path;
     try {
+      // Stop watching old profile & shared $HOME targets BEFORE syncing the new profile.
+      await ref.read(directoryWatcherServiceProvider).stop();
+      if (_disposed) {
+        return const ProfileSwitchResult(
+          success: false,
+          lockBusy: false,
+          errorMessage: 'Workspace disposed during profile switch.',
+        );
+      }
+
       final result = await profileManager.switchProfile(profileId);
       if (_disposed) return result;
 
       if (!result.success) {
+        await inspector.syncSidecarServicesForActiveProfile(
+          result.activeProfile?.path ?? previousPath,
+        );
         await refreshSnapshotOnly();
         if (_disposed) return result;
         final detail = result.errorMessage?.trim();
@@ -516,6 +583,7 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
       state = state.copyWith(
         lastSyncedAt: DateTime.now(),
         lastSyncScope: SyncScope.all,
+        clearLastDoctorReport: true,
         clearError: true,
       );
       await refreshSnapshotOnly();
@@ -529,6 +597,21 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
         );
       }
       ++_inspectGen;
+      try {
+        final fallbackPath =
+            (await profileManager.loadRegistry()).activeProfile?.path ??
+                previousPath;
+        await inspector.syncSidecarServicesForActiveProfile(fallbackPath);
+      } catch (_) {
+        // Best-effort watcher restoration on switchProfile failure.
+      }
+      if (_disposed) {
+        return ProfileSwitchResult(
+          success: false,
+          lockBusy: false,
+          errorMessage: err.toString(),
+        );
+      }
       state = state.withError(
         WorkspaceError(title: '切换配置套异常', message: err.toString()),
       );
@@ -573,6 +656,7 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
       }
 
       if (isActive) {
+        ref.read(directoryWatcherServiceProvider).markExternalSyncCompleted();
         await inspector.syncSidecarServicesForActiveProfile(
           state.activeProfile?.path,
         );
@@ -649,6 +733,7 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
       if (_disposed) return res;
 
       if (isActive) {
+        ref.read(directoryWatcherServiceProvider).markExternalSyncCompleted();
         await inspector.syncSidecarServicesForActiveProfile(
           state.activeProfile?.path,
         );
@@ -742,7 +827,15 @@ class WorkspaceController extends Notifier<WorkspaceSnapshot> {
           LogCategory.lock,
           'Sync lock busy: $lockPath',
         );
-    state = state.withError(WorkspaceError.lockBusy(lockPath));
+    final err = WorkspaceError.lockBusy(lockPath);
+    state = state.copyWith(
+      isInitialLoading: false,
+      isSyncing: false,
+      lockBusy: err.lockBusy,
+      errorTitle: err.title,
+      errorMessage: err.message,
+      errorCommand: err.command,
+    );
   }
 
   void clearError() => dismissError();

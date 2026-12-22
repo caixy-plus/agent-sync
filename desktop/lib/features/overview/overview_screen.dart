@@ -43,6 +43,7 @@ class OverviewScreen extends ConsumerWidget {
         agent: agent,
         activeProfilePath: active.path,
         inTerminal: true,
+        separateConsole: true,
       ),
     );
     if (!context.mounted) return;

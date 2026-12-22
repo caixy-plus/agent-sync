@@ -90,10 +90,12 @@ class DiffPageState {
 /// prompt generation/delegation. Never invokes `--adopt` or mutates SSOT.
 class DiffController extends Notifier<DiffPageState> {
   bool _disposed = false;
+  int _buildGen = 0;
 
   @override
   DiffPageState build() {
     _disposed = false;
+    _buildGen++;
     ref.onDispose(() => _disposed = true);
     ref.watch(
       workspaceControllerProvider.select(
@@ -139,24 +141,25 @@ class DiffController extends Notifier<DiffPageState> {
       );
       return;
     }
+    final gen = _buildGen;
     state = state.copyWith(isLoadingGitHistory: true);
     try {
       final commits = await ref
           .read(profileGitServiceProvider)
           .readRecentCommitHistory(active.path, limit: 5);
-      if (_disposed) return;
+      if (_disposed || gen != _buildGen) return;
       if (ref.read(workspaceControllerProvider).activeProfile?.path !=
           active.path) {
         return;
       }
       state = state.copyWith(recentGitCommits: commits);
     } catch (_) {
-      if (_disposed) return;
+      if (_disposed || gen != _buildGen) return;
       state = state.copyWith(
         recentGitCommits: const <ProfileGitCommitRecord>[],
       );
     } finally {
-      if (!_disposed) {
+      if (!_disposed && gen == _buildGen) {
         state = state.copyWith(isLoadingGitHistory: false);
       }
     }
@@ -166,12 +169,10 @@ class DiffController extends Notifier<DiffPageState> {
     if (_disposed || state.isRescanning) return;
     final includeLocal = state.localInventory != null;
     final includeHistory = state.showRecentGitHistory;
+    final gen = _buildGen;
     final profile = ref.read(workspaceControllerProvider).activeProfile?.path;
     state = state.copyWith(isRescanning: true, clearLastError: true);
     try {
-      ref
-          .read(diffResolutionControllerProvider.notifier)
-          .ingestPendingReportsSync(profile);
       final scheduler = ref.read(backupSchedulerProvider);
       if (scheduler.currentState != null) {
         try {
@@ -180,24 +181,26 @@ class DiffController extends Notifier<DiffPageState> {
           // Ignore invalid schedule JSON during diff rescan.
         }
       }
+      if (_disposed || gen != _buildGen) return;
       await ref
           .read(workspaceControllerProvider.notifier)
           .refreshSnapshotOnly();
       if (!_disposed &&
+          gen == _buildGen &&
           includeLocal &&
           state.localInventory != null &&
           profile ==
               ref.read(workspaceControllerProvider).activeProfile?.path) {
         _loadLocalInventory();
       }
-      if (!_disposed && includeHistory) {
+      if (!_disposed && gen == _buildGen && includeHistory) {
         await reloadRecentGitHistory();
       }
     } catch (err) {
-      if (_disposed) return;
+      if (_disposed || gen != _buildGen) return;
       state = state.copyWith(lastError: '重新扫描差异失败：$err');
     } finally {
-      if (!_disposed) {
+      if (!_disposed && gen == _buildGen) {
         state = state.copyWith(isRescanning: false);
       }
     }
@@ -278,7 +281,10 @@ class DiffController extends Notifier<DiffPageState> {
     final active = snapshot.activeProfile;
     if (active == null) return basePrompt;
     final built = buildPrompt(snapshot);
-    if (built.isZeroDiff) return basePrompt;
+    final focus = effectiveFocus(snapshot);
+    if (built.isZeroDiff && focus != HandoffTaskFocus.createSkillOrRule) {
+      return basePrompt;
+    }
 
     final record = ref
         .read(diffResolutionControllerProvider.notifier)
@@ -342,8 +348,13 @@ class DiffController extends Notifier<DiffPageState> {
         !built.isZeroDiff || focus == HandoffTaskFocus.createSkillOrRule;
 
     DiffResolutionRecord? pendingRecord;
+    var createdFreshRecord = false;
     var promptToSend = basePrompt;
     if (shouldTrack) {
+      final existingIds = ref
+          .read(diffResolutionControllerProvider)
+          .map((r) => r.id)
+          .toSet();
       pendingRecord = ref
           .read(diffResolutionControllerProvider.notifier)
           .startHandoff(
@@ -354,6 +365,7 @@ class DiffController extends Notifier<DiffPageState> {
             userNote: state.customNote,
             diffOverviewOverride: state.localInventory ?? snapshot.diffOverview,
           );
+      createdFreshRecord = !existingIds.contains(pendingRecord.id);
       final reportPath = pendingRecord.reportFilePath;
       if (reportPath != null && reportPath.isNotEmpty) {
         promptToSend = AgentHandoffPromptBuilder.appendResolutionReportDirective(
@@ -372,6 +384,7 @@ class DiffController extends Notifier<DiffPageState> {
         // Ignore when ServicesBinding is uninitialized in pure unit tests.
       }
     }
+    final gen = _buildGen;
     state = state.copyWith(launchingAgent: agent, clearLastError: true);
     try {
       final launcher = ref.read(agentCliLauncherProvider);
@@ -381,14 +394,15 @@ class DiffController extends Notifier<DiffPageState> {
           activeProfilePath: active.path,
           prompt: promptToSend,
           inTerminal: true,
+          separateConsole: true,
         ),
       );
-      if (!result.launched && pendingRecord != null) {
+      if (!result.launched && pendingRecord != null && createdFreshRecord) {
         ref
             .read(diffResolutionControllerProvider.notifier)
             .discardRecord(pendingRecord.id);
       }
-      if (_disposed) return result;
+      if (_disposed || gen != _buildGen) return result;
       if (!result.launched) {
         state = state.copyWith(
           lastError: result.errorMessage ?? '启动 ${agent.displayName} 失败。',
@@ -396,17 +410,17 @@ class DiffController extends Notifier<DiffPageState> {
       }
       return result;
     } catch (err) {
-      if (pendingRecord != null) {
+      if (pendingRecord != null && createdFreshRecord) {
         ref
             .read(diffResolutionControllerProvider.notifier)
             .discardRecord(pendingRecord.id);
       }
-      if (!_disposed) {
+      if (!_disposed && gen == _buildGen) {
         state = state.copyWith(lastError: '启动 ${agent.displayName} 异常：$err');
       }
       return null;
     } finally {
-      if (!_disposed) {
+      if (!_disposed && gen == _buildGen) {
         state = state.copyWith(clearLaunchingAgent: true);
       }
     }

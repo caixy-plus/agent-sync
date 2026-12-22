@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:agent_sync_core/agent_sync_core.dart';
 import 'package:agent_sync_desktop/app/app.dart';
 import 'package:agent_sync_desktop/features/settings/settings_view_controller.dart';
+import 'package:agent_sync_desktop/shared/services/native_file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -200,5 +201,83 @@ void main() {
       await expectLater(debounceFut, completes);
       await expectLater(overrideFut, completes);
     });
+
+    test('ProcessNativeFilePicker passes Windows dialog inputs via env vars and exportLogsToFile surfaces write errors', () async {
+      final sandbox = IsolatedWidgetSandbox.create(seedWorkspace: true);
+      addTearDown(sandbox.dispose);
+
+      Map<String, String>? capturedEnv;
+      String? capturedScript;
+      final picker = ProcessNativeFilePicker(
+        runner: _CaptureRunner((exe, args, env) {
+          capturedEnv = env;
+          capturedScript = args.last;
+          return EngineResult(
+            exitCode: 0,
+            stdout: 'C:\\out.zip\n',
+            stderr: '',
+            duration: Duration.zero,
+            executable: exe,
+            arguments: args,
+          );
+        }),
+        isMacOSOverride: false,
+        isWindowsOverride: true,
+      );
+      final chosen = await picker.pickSaveFile(
+        initialDirectory: r'C:\Alice’s [Config]',
+        defaultFileName: 'Alice’s-backup.zip',
+        prompt: 'Save’s Backup',
+      );
+      expect(chosen, r'C:\out.zip');
+      expect(capturedScript, contains(r'Test-Path -LiteralPath $env:AGENT_SYNC_PICKER_INITIAL'));
+      expect(capturedScript, isNot(contains('Alice')));
+      expect(capturedEnv?['AGENT_SYNC_PICKER_FILE'], 'Alice’s-backup.zip');
+
+      final container = ProviderContainer(
+        overrides: [
+          envContextProvider.overrideWithValue(sandbox.env),
+          agentSyncEngineProvider.overrideWithValue(sandbox.engine),
+          nativeFilePickerProvider.overrideWithValue(sandbox.picker),
+          desktopOpenerProvider.overrideWithValue(sandbox.opener),
+        ],
+      );
+      addTearDown(container.dispose);
+      final sub = container.listen(settingsViewControllerProvider, (_, _) {});
+      addTearDown(sub.close);
+      await container.read(workspaceControllerProvider.notifier).bootstrap();
+
+      // Writing logs to an existing directory path must return null and populate lastError.
+      final res = await container
+          .read(settingsViewControllerProvider.notifier)
+          .exportLogsToFile(sandbox.tempRoot.path);
+      expect(res, isNull);
+      expect(
+        container.read(settingsViewControllerProvider).lastError,
+        contains('导出日志失败'),
+      );
+    });
   });
+}
+
+class _CaptureRunner implements ProcessRunner {
+  _CaptureRunner(this.onRun);
+
+  final EngineResult Function(
+    String executable,
+    List<String> arguments,
+    Map<String, String>? environment,
+  ) onRun;
+
+  @override
+  Future<EngineResult> run({
+    required String executable,
+    required List<String> arguments,
+    Map<String, String>? environment,
+    String? workingDirectory,
+    Duration timeout = const Duration(seconds: 60),
+    CancellationToken? cancelToken,
+  }) async {
+    return onRun(executable, arguments, environment);
+  }
 }
